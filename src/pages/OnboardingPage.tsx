@@ -15,6 +15,9 @@ import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFres
 import { useAuth } from '../context/AuthContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
 import { useTheme, normalizeHexColor } from '../context/ThemeContext';
+import { useFigureInput } from '../hooks/useFigureInput.js';
+import { FigureInput } from '../components/FigureInput.js';
+import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatNaira } from '../lib/plannerEngine';
 import type { DietType } from '../types/chowkart';
 
@@ -50,7 +53,11 @@ export const OnboardingPage: React.FC = () => {
 
   const [adults, setAdults] = useState(profile?.householdAdults || 1);
   const [children, setChildren] = useState(profile?.householdChildren || 0);
-  const [budgetNgn, setBudgetNgn] = useState(profile?.defaultBudgetNgn || 18000);
+  const budget = useFigureInput({
+    initial: profile?.defaultBudgetNgn || 18000,
+    ...FIGURE_LIMITS.budgetNgn,
+    noun: 'Budget',
+  });
   const [durationDays, setDurationDays] = useState(profile?.defaultDurationDays || 7);
 
   const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
@@ -77,9 +84,12 @@ export const OnboardingPage: React.FC = () => {
   };
 
   const handleFinish = async () => {
+    if (!budget.submit()) {
+      setStep(2);
+      return;
+    }
     setSaving(true);
     try {
-
       await saveUserProfile({
         fullName: fullName.trim() || 'ChowKart Shopper',
         themePreference: theme,
@@ -91,7 +101,7 @@ export const OnboardingPage: React.FC = () => {
         preferredMarketName: resolvedMarketName,
         householdAdults: adults,
         householdChildren: children,
-        defaultBudgetNgn: budgetNgn,
+        defaultBudgetNgn: budget.value ?? budget.lastValid ?? 18000,
         defaultDurationDays: durationDays,
         dietType,
         allergies,
@@ -306,16 +316,15 @@ export const OnboardingPage: React.FC = () => {
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold mb-1.5">Default Food Budget (₦)</label>
-                    <input
-                      type="number"
-                      min={1000}
-                      step={500}
-                      value={budgetNgn}
-                      onChange={(e) => setBudgetNgn(Math.max(1000, Number(e.target.value)))}
+                    <FigureInput
+                      id="onboarding-budget"
+                      field={budget}
                       className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-4 py-2.5 text-base font-mono-num font-bold min-h-[46px]"
                     />
                     <p className="text-[11px] text-[var(--ck-text-muted)] mt-1 font-mono-num">
-                      {formatNaira(budgetNgn)} across {durationDays} days
+                      {budget.value != null
+                        ? `${formatNaira(budget.value)} across ${durationDays} days`
+                        : `Enter a budget for ${durationDays} days`}
                     </p>
                   </div>
 
@@ -344,8 +353,12 @@ export const OnboardingPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setStep(3)}
-                    className="ck-btn-lift inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[46px]"
+                    onClick={() => {
+                      if (!budget.submit()) return;
+                      setStep(3);
+                    }}
+                    disabled={!budget.isValid}
+                    className="ck-btn-lift inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[46px] disabled:opacity-60"
                   >
                     <span>Continue</span>
                     <ArrowRight className="w-4 h-4" />
