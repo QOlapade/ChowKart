@@ -64,6 +64,47 @@ export interface GeneratedPlanResult {
   budgetMessage: string | null;
 }
 
+/** "2¾", "½", "3": quantities the way people say them at the market. */
+export function formatQty(qty: number): string {
+  const whole = Math.floor(qty + 1e-9);
+  const frac = Math.round((qty - whole) * 4) / 4;
+  const glyph = frac === 0.25 ? '¼' : frac === 0.5 ? '½' : frac === 0.75 ? '¾' : '';
+  if (glyph) return whole > 0 ? `${whole}${glyph}` : glyph;
+  if (Math.abs(qty - Math.round(qty)) < 1e-9) return String(Math.round(qty));
+  return String(Math.round(qty * 100) / 100);
+}
+
+const PLURAL: Record<string, string> = {
+  derica: 'dericas', mudu: 'mudus', 'paint rubber': 'paint rubbers', heap: 'heaps', bunch: 'bunches',
+  tuber: 'tubers', pack: 'packs', sachet: 'sachets', bottle: 'bottles', cups: 'cups', pieces: 'pieces', kg: 'kg',
+  congo: 'congos', reserve: 'reserve',
+};
+const SINGULAR: Record<string, string> = { pieces: 'piece', cups: 'cup' };
+
+/** "2¾ heaps", "1 piece", "½ derica". */
+export function formatQtyUnit(qty: number, unit: string): string {
+  const many = qty > 1 + 1e-9;
+  const u = many ? PLURAL[unit] || unit : SINGULAR[unit] || unit;
+  return `${formatQty(qty)} ${u}`;
+}
+
+/** How much −/+ changes an amount: whole pieces, half dericas, quarter heaps. */
+export function qtyStep(unit: string): number {
+  if (unit === 'pieces' || unit === 'tuber' || unit === 'sachet' || unit === 'pack') return 1;
+  if (unit === 'derica' || unit === 'mudu') return 0.5;
+  return 0.25;
+}
+
+/** Shopping order: category, then name. */
+const CATEGORY_ORDER = ['Grains & Staples', 'Proteins', 'Vegetables', 'Fruits', 'Oils & Seasonings', 'Other Essentials'];
+export function sortGroceryItems<T extends { category: string; name: string; isCustom?: boolean }>(items: T[]): T[] {
+  const rank = (c: string) => {
+    const i = CATEGORY_ORDER.indexOf(c);
+    return i === -1 ? CATEGORY_ORDER.length : i;
+  };
+  return [...items].sort((a, b) => rank(a.category) - rank(b.category) || a.name.localeCompare(b.name));
+}
+
 export function formatNaira(amount: number): string {
   const v = Math.round(amount);
   return `${v < 0 ? '-' : ''}₦${Math.abs(v).toLocaleString('en-NG')}`;
@@ -383,7 +424,7 @@ export function buildGroceryFromMeals(
     items.push(custom);
   }
 
-  return items;
+  return sortGroceryItems(items);
 }
 
 export function generatePlan(
@@ -561,6 +602,26 @@ export function computeBudgetRescueOptions(
   return options;
 }
 
+/**
+ * Swallows (eba, semo, amala, poundo, fufu, starch, tuwo) are heavy: they are
+ * eaten at lunch, never for breakfast or dinner, so a day never has two.
+ */
+const SWALLOW_FOODS = new Set([
+  'Semovita / Wheat Flour (1kg)', 'Amala Flour (Elubo Isu)', 'Poundo Yam Flour (1kg)', 'Fufu / Akpu (Wet Wrap)',
+  'Starch (Usi)', 'Maize Flour (Garin Masara)',
+]);
+const SWALLOW_WORDS = /\b(eba|semo|semovita|amala|poundo|pounded yam|fufu|akpu|starch|tuwo|swallow|iyan|wheat meal)\b/i;
+
+export function isSwallowMeal(t: Pick<MealTemplate, 'name' | 'ingredients'>): boolean {
+  return SWALLOW_WORDS.test(t.name) || t.ingredients.some((i) => SWALLOW_FOODS.has(i.itemName));
+}
+
+/** Can this recipe go in this meal slot? Heavy swallow meals only at lunch. */
+export function fitsSlot(t: MealTemplate, period: MealPeriod): boolean {
+  if (!t.periods.includes(period)) return false;
+  return period === 'Lunch' || !isSwallowMeal(t);
+}
+
 export function getAlternativeMealsForSlot(
   meal: PlannedMeal,
   dietType: DietType,
@@ -573,6 +634,7 @@ export function getAlternativeMealsForSlot(
 ): Array<{ template: MealTemplate; estMin: number; estMax: number }> {
   return SAMPLE_MEAL_TEMPLATES.filter((t) => {
     if (t.name === meal.name) return false;
+    if (meal.period !== 'Lunch' && isSwallowMeal(t)) return false;
     if (!isMealCompatible(t, dietType, allergies, dislikes)) return false;
     if (cheaperOnly && t.budgetTier === 'rich') return false;
     return true;

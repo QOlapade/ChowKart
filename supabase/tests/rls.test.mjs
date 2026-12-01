@@ -84,3 +84,35 @@ await t('A deletes own plan', true, A, `delete from plans where id='plan_a'`, (r
 await t('its items are gone too', true, ADM, `select count(*)::int c from grocery_items where plan_id='plan_a'`, (r) => r.rows[0].c === 0);
 await t('B cannot delete A thread', true, B, `delete from chowie_threads where id='t1'`, (r) => r.n === 0);
 await t('updated_at trigger works', true, A, `update profiles set full_name='Ada O' where id='${A}'`, (r) => r.n === 1);
+
+// ── Catalogue: foods & recipes ─────────────────────────────────────────────
+const ING = `'[{"itemName":"Rice (Local / Long Grain)","baseQty":0.15,"unit":"derica"}]'`;
+await t('starter catalogue is seeded', true, null, `select count(*)::int c from catalog_foods`, (r) => r.rows[0].c >= 40);
+await t('guests see published recipes', true, null, `select count(*)::int c from catalog_recipes`, (r) => r.rows[0].c >= 30);
+await t('guests cannot add foods', false, null, `insert into catalog_foods (name, category, default_unit) values ('Ugba', 'Proteins', 'wrap')`);
+await t('A adds a private food', true, A, `insert into catalog_foods (id, name, category, default_unit, price_min, price_max) values ('aaaaaaaa-0000-4000-8000-000000000001', 'Ugba (Oil Bean)', 'Proteins', 'wrap', 300, 400) returning owner_id, status`, (r) => r.rows[0].owner_id === A && r.rows[0].status === 'private');
+await t('A cannot publish own food', false, A, `insert into catalog_foods (name, category, default_unit, status) values ('Ugba 2', 'Proteins', 'wrap', 'approved')`);
+await t('A cannot add a food as B', true, A, `insert into catalog_foods (owner_id, name, category, default_unit) values ('${B}', 'Fake', 'Proteins', 'wrap') returning owner_id`, (r) => r.rows[0].owner_id === A);
+await t('A cannot approve by update', false, A, `update catalog_foods set status='approved' where name='Ugba (Oil Bean)'`);
+await t('A cannot write own review note', true, A, `update catalog_foods set review_note='looks great' where name='Ugba (Oil Bean)' returning review_note`, (r) => r.rows[0].review_note === null);
+await t('B cannot see A private food', true, B, `select * from catalog_foods where name='Ugba (Oil Bean)'`, (r) => r.rows.length === 0);
+await t('B cannot change A food', true, B, `update catalog_foods set name='hijack' where name='Ugba (Oil Bean)'`, (r) => r.n === 0);
+await t('A adds a private recipe', true, A, `insert into catalog_recipes (id, name, periods, base_servings, ingredients) values ('aaaaaaaa-0000-4000-8000-000000000002', 'Ugba Salad', array['Lunch'], 4, ${ING})`);
+await t('recipe needs at least one ingredient', false, A, `insert into catalog_recipes (name, periods, ingredients) values ('Empty', array['Lunch'], '[]')`);
+await t('bad meal period rejected', false, A, `insert into catalog_recipes (name, periods, ingredients) values ('Odd', array['Supper'], ${ING})`);
+await t('A submits recipe for review', true, A, `update catalog_recipes set status='submitted' where name='Ugba Salad'`, (r) => r.n === 1);
+await t('A cannot have two recipes with one name', false, A, `insert into catalog_recipes (name, periods, ingredients) values ('ugba salad', array['Lunch'], ${ING})`);
+await t('admin sees submitted recipe', true, ADM, `select status from catalog_recipes where name='Ugba Salad'`, (r) => r.rows[0]?.status === 'submitted');
+await t('admin sees the author', true, ADM, `select email from catalog_authors where id='${A}'`, (r) => r.rows[0]?.email === 'a@x.com');
+await t('B cannot see A in authors', true, B, `select * from catalog_authors where id='${A}'`, (r) => r.rows.length === 0);
+await t('admin publishes recipe', true, ADM, `update catalog_recipes set status='approved', review_note='Thanks!' where name='Ugba Salad' returning reviewed_by`, (r) => r.rows[0]?.reviewed_by === ADM);
+await t('B now sees the published recipe', true, B, `select * from catalog_recipes where name='Ugba Salad'`, (r) => r.rows.length === 1);
+await t('A cannot edit it once published', true, A, `update catalog_recipes set name='Changed' where name='Ugba Salad'`, (r) => r.n === 0);
+await t('A cannot delete it once published', true, A, `delete from catalog_recipes where name='Ugba Salad'`, (r) => r.n === 0);
+await t('two published foods cannot share a name', false, ADM, `insert into catalog_foods (name, category, default_unit, status) values ('amala flour (elubo isu)', 'Grains & Staples', 'derica', 'approved')`);
+await t('admin edits a starter food price', true, ADM, `update catalog_foods set price_min=1600 where name='Amala Flour (Elubo Isu)'`, (r) => r.n === 1);
+await t('admin rejects A food with a note', true, ADM, `update catalog_foods set status='rejected', review_note='Already listed as Ugba' where name='Ugba (Oil Bean)'`, (r) => r.n === 1);
+await t('A sees the rejection note', true, A, `select status, review_note from catalog_foods where name='Ugba (Oil Bean)'`, (r) => r.rows[0]?.review_note === 'Already listed as Ugba');
+await t('A deletes own rejected food', true, A, `delete from catalog_foods where name='Ugba (Oil Bean)'`, (r) => r.n === 1);
+await t('admin additions belong to ChowKart', true, ADM, `insert into catalog_foods (name, category, default_unit, status) values ('Ugu Seeds', 'Vegetables', 'cups', 'approved') returning owner_id`, (r) => r.rows[0].owner_id === null);
+await t('anon cannot run the guard function', false, null, `select public.guard_catalog_row()`);

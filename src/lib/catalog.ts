@@ -1,0 +1,285 @@
+/**
+ * The live food & recipe catalogue.
+ *
+ * The core foods and recipes ship in code (nigerianCatalog.ts). Everything
+ * else lives in the database (catalog_foods / catalog_recipes):
+ *   - the Nigerian starter set and anything admins add (status "approved"),
+ *   - each user's own foods and recipes (status "private" — only they see them —
+ *     or "submitted" for an admin to publish, or "rejected").
+ *
+ * applyCatalog() merges what the signed-in user can see into the shared
+ * FOOD_CATALOG / SAMPLE_MEAL_TEMPLATES / SAMPLE_MARKET_PRICES / FOOD_GROUPS
+ * lists, so the planner, grocery list, stock, nutrition and Chowie all use
+ * the same foods. A published database item with the same name as a core
+ * item replaces it (that is how admins edit the core recipes).
+ */
+import {
+  FOOD_CATALOG,
+  SAMPLE_MARKET_PRICES,
+  SAMPLE_MEAL_TEMPLATES,
+  buildSamplePrices,
+} from '../data/nigerianCatalog';
+import type {
+  DietType,
+  FoodCatalogItem,
+  GroceryCategory,
+  MealIngredientSpec,
+  MealPeriod,
+  MealTemplate,
+} from '../types/chowkart';
+import { FOOD_GROUPS, type FoodGroup } from './nutrition';
+
+export type CatalogStatus = 'private' | 'submitted' | 'approved' | 'rejected';
+
+export const CATALOG_STATUS_LABEL: Record<CatalogStatus, string> = {
+  private: 'Only you',
+  submitted: 'Waiting for review',
+  approved: 'Published',
+  rejected: 'Not published',
+};
+
+export const GROCERY_CATEGORIES: GroceryCategory[] = [
+  'Grains & Staples', 'Proteins', 'Vegetables', 'Fruits', 'Oils & Seasonings', 'Other Essentials',
+];
+
+/** Market units people can pick for a new food. */
+export const MARKET_UNITS = [
+  'derica', 'mudu', 'paint rubber', 'heap', 'bunch', 'cups', 'pieces', 'tuber', 'pack', 'sachet', 'bottle',
+  'tin', 'kg', 'litre', 'wrap', 'basket', 'bag',
+];
+
+export const FOOD_GROUP_LABEL: Record<FoodGroup, string> = {
+  energy: 'Energy (rice, yam, garri…)',
+  protein: 'Protein (beans, fish, meat, eggs…)',
+  vegetables: 'Vegetables',
+  fruit: 'Fruit',
+  fats: 'Oils & fats',
+};
+
+export const ALLERGEN_TAGS = ['nuts', 'dairy', 'eggs', 'fish', 'shellfish', 'gluten', 'soy'];
+
+export interface CatalogFoodRow {
+  id: string;
+  ownerId: string | null;
+  status: CatalogStatus;
+  name: string;
+  localAliases: string[];
+  category: GroceryCategory;
+  defaultUnit: string;
+  supportedUnits: string[];
+  unitMultipliers: Record<string, number>;
+  allergenTags: string[];
+  dietaryExclusion: DietType[];
+  foodGroups: FoodGroup[];
+  shelfLifeDays: number;
+  priceMin: number | null;
+  priceMax: number | null;
+  notes: string | null;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CatalogRecipeRow {
+  id: string;
+  ownerId: string | null;
+  status: CatalogStatus;
+  name: string;
+  periods: MealPeriod[];
+  baseServings: number;
+  ingredients: MealIngredientSpec[];
+  cookingSteps: string[];
+  dietTags: DietType[];
+  allergenTags: string[];
+  dislikeTags: string[];
+  budgetTier: 'budget' | 'moderate' | 'rich';
+  prepMinutes: number | null;
+  batchFriendly: boolean;
+  region: string | null;
+  notes: string | null;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function foodFromRow(row: CatalogFoodRow): FoodCatalogItem {
+  const units = row.supportedUnits.length ? row.supportedUnits : [row.defaultUnit];
+  return {
+    id: `db_${row.id}`,
+    name: row.name,
+    localAliases: row.localAliases,
+    category: row.category,
+    defaultUnit: row.defaultUnit,
+    supportedUnits: units.includes(row.defaultUnit) ? units : [row.defaultUnit, ...units],
+    unitMultipliers: { [row.defaultUnit]: 1, ...row.unitMultipliers },
+    allergenTags: row.allergenTags,
+    dietaryExclusion: row.dietaryExclusion,
+    shelfLifeDays: row.shelfLifeDays,
+  };
+}
+
+export function recipeFromRow(row: CatalogRecipeRow): MealTemplate {
+  return {
+    id: `db_${row.id}`,
+    name: row.name,
+    periods: row.periods,
+    baseServings: Math.max(1, row.baseServings),
+    ingredients: row.ingredients,
+    cookingSteps: row.cookingSteps,
+    dietTags: row.dietTags,
+    allergenTags: row.allergenTags,
+    dislikeTags: row.dislikeTags,
+    budgetTier: row.budgetTier,
+    prepMinutes: row.prepMinutes ?? undefined,
+    batchFriendly: row.batchFriendly,
+  };
+}
+
+/**
+ * Diet and allergen tags for a recipe, worked out from its ingredients so
+ * users don't have to get them right by hand. Halal is assumed (no pork in
+ * the catalogue).
+ */
+export function deriveRecipeTags(
+  ingredientNames: string[],
+  foods: FoodCatalogItem[] = FOOD_CATALOG
+): { dietTags: DietType[]; allergenTags: string[] } {
+  const allergens = new Set<string>();
+  const excluded = new Set<DietType>();
+  for (const name of ingredientNames) {
+    const food = foods.find((f) => f.name === name);
+    if (!food) continue;
+    food.allergenTags.forEach((a) => allergens.add(a));
+    food.dietaryExclusion.forEach((d) => excluded.add(d));
+    if (food.allergenTags.some((a) => a === 'fish' || a === 'shellfish')) {
+      excluded.add('vegetarian');
+      excluded.add('vegan');
+    }
+    if (food.allergenTags.some((a) => a === 'dairy' || a === 'eggs')) excluded.add('vegan');
+  }
+  const dietTags: DietType[] = ['none'];
+  for (const d of ['vegetarian', 'vegan', 'pescatarian'] as DietType[]) if (!excluded.has(d)) dietTags.push(d);
+  dietTags.push('halal');
+  return { dietTags, allergenTags: [...allergens].sort() };
+}
+
+// ── The registry ───────────────────────────────────────────────────────────
+
+const CORE_FOODS = [...FOOD_CATALOG];
+const CORE_RECIPES = [...SAMPLE_MEAL_TEMPLATES];
+const CORE_PRICES = [...SAMPLE_MARKET_PRICES];
+const CORE_GROUPS = { ...FOOD_GROUPS };
+
+let version = 0;
+const listeners = new Set<() => void>();
+
+/** Bumps every time the catalogue changes; use it to re-render. */
+export function catalogVersion(): number {
+  return version;
+}
+
+export function onCatalogChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function replaceContents<T>(target: T[], next: T[]) {
+  target.splice(0, target.length, ...next);
+}
+
+export function isCoreFood(name: string): boolean {
+  return CORE_FOODS.some((f) => f.name.toLowerCase() === name.trim().toLowerCase());
+}
+
+export function isCoreRecipe(name: string): boolean {
+  return CORE_RECIPES.some((r) => r.name.toLowerCase() === name.trim().toLowerCase());
+}
+
+export function coreRecipes(): MealTemplate[] {
+  return CORE_RECIPES;
+}
+
+export function coreFoods(): FoodCatalogItem[] {
+  return CORE_FOODS;
+}
+
+/**
+ * Put the database foods and recipes into the shared lists. Rows the user
+ * can't use (rejected ones) are skipped. Call with empty lists to go back to
+ * the core catalogue.
+ */
+export function applyCatalog(foodRows: CatalogFoodRow[], recipeRows: CatalogRecipeRow[]): void {
+  const usable = <T extends { status: CatalogStatus }>(rows: T[]) => rows.filter((r) => r.status !== 'rejected');
+  // Published rows first, so a user's own item never hides a published one with the same name.
+  const ordered = <T extends { status: CatalogStatus }>(rows: T[]) =>
+    [...usable(rows)].sort((a, b) => Number(b.status === 'approved') - Number(a.status === 'approved'));
+
+  const foods = [...CORE_FOODS];
+  const groups: Record<string, FoodGroup[]> = { ...CORE_GROUPS };
+  const priced: CatalogFoodRow[] = [];
+  for (const row of ordered(foodRows)) {
+    const item = foodFromRow(row);
+    const at = foods.findIndex((f) => f.name.toLowerCase() === row.name.toLowerCase());
+    if (at >= 0) {
+      if (row.status !== 'approved' || !isCoreFood(row.name)) continue; // first one wins
+      foods[at] = item; // an admin edit of a core food
+    } else {
+      foods.push(item);
+    }
+    groups[row.name] = row.foodGroups;
+    if (row.priceMin != null && row.priceMax != null) priced.push(row);
+  }
+
+  const recipes = [...CORE_RECIPES];
+  for (const row of ordered(recipeRows)) {
+    const item = { ...recipeFromRow(row), ownRecipe: row.status !== 'approved' || undefined };
+    const at = recipes.findIndex((r) => r.name.toLowerCase() === row.name.toLowerCase());
+    if (at >= 0) {
+      if (row.status !== 'approved' || !isCoreRecipe(row.name)) continue;
+      recipes[at] = item;
+    } else {
+      recipes.push(item);
+    }
+  }
+
+  // Sample prices for database foods. A published price for a core food replaces the core sample price.
+  const pricedNames = new Set(priced.map((r) => r.name));
+  const prices = [
+    ...CORE_PRICES.filter((p) => !pricedNames.has(p.foodItemName)),
+    ...buildSamplePrices(
+      priced.map((r) => ({
+        item: r.name,
+        category: r.category,
+        unit: r.defaultUnit,
+        min: r.priceMin as number,
+        max: r.priceMax as number,
+        trend: 'stable' as const,
+      })),
+      (marketId, i) => `sp_${marketId}_db_${priced[i].id}`,
+      'Typical Price'
+    ),
+  ];
+
+  replaceContents(FOOD_CATALOG, foods);
+  replaceContents(SAMPLE_MEAL_TEMPLATES, recipes);
+  replaceContents(SAMPLE_MARKET_PRICES, prices);
+  for (const k of Object.keys(FOOD_GROUPS)) delete FOOD_GROUPS[k];
+  Object.assign(FOOD_GROUPS, groups);
+
+  version += 1;
+  listeners.forEach((fn) => fn());
+}
+
+/** The recipe with this name, from the live catalogue. */
+export function findRecipe(name: string): MealTemplate | undefined {
+  return SAMPLE_MEAL_TEMPLATES.find((t) => t.name === name);
+}
+
+/** Recipe ingredient amounts typed for a whole pot → per-serving amounts are baseQty / baseServings. */
+export function cleanIngredients(rows: MealIngredientSpec[]): MealIngredientSpec[] {
+  return rows
+    .filter((r) => r.itemName.trim() && r.baseQty > 0)
+    .map((r) => ({ itemName: r.itemName.trim(), baseQty: Math.round(r.baseQty * 10000) / 10000, unit: r.unit }));
+}

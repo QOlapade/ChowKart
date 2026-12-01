@@ -6,13 +6,16 @@ import type {
   MealTemplate,
   PlannedMeal,
 } from '../types/chowkart';
-import { mealPlate, planBalance, PLATE_LABEL, type PlateGroup } from './nutrition.js';
+import { describeMissingGroups, mealPlate, planBalance, type PlateGroup } from './nutrition.js';
 import {
   buildGroceryFromMeals,
   formatNaira,
+  fitsSlot,
   householdServings,
   isMealCompatible,
+  isSwallowMeal,
   mealFieldsFromTemplate,
+  priceMealTemplate,
   recalculateGroceryTotals,
   type GeneratedPlanResult,
   type PlannerInput,
@@ -79,8 +82,9 @@ function periodSets(mealsPerDay: number): MealPeriod[][] {
 }
 
 function templatesForPeriod(pool: MealTemplate[], period: MealPeriod): MealTemplate[] {
-  const hits = pool.filter((m) => m.periods.includes(period));
-  return hits.length > 0 ? hits : pool;
+  // Swallows (eba, amala, fufu…) are heavy: lunch only, so never two in a day.
+  const hits = pool.filter((m) => fitsSlot(m, period));
+  return hits.length > 0 ? hits : pool.filter((m) => period === 'Lunch' || !isSwallowMeal(m));
 }
 
 function dayPlate(templates: MealTemplate[]): Set<PlateGroup> {
@@ -111,7 +115,8 @@ function enumeratePatterns(pool: MealTemplate[], periods: MealPeriod[], requireB
     const choices = templatesForPeriod(pool, period);
     const next: MealTemplate[][] = [];
     for (const prefix of combos) {
-      for (const t of choices) next.push([...prefix, t]);
+      // Never the same dish twice in one day.
+      for (const t of choices) if (!prefix.includes(t)) next.push([...prefix, t]);
     }
     combos = next;
   }
@@ -222,7 +227,46 @@ function costBasket(
 }
 
 function favouredHits(pattern: MealTemplate[]): number {
-  return pattern.filter((t) => FAVOURED_MEALS.includes(t.name)).length;
+  return pattern.filter((t) => FAVOURED_MEALS.includes(t.name) || t.ownRecipe).length;
+}
+
+/**
+ * With the full Nigerian catalogue there are thousands of breakfast × lunch ×
+ * dinner combinations, too many to price one by one. Keep a shortlist per meal
+ * time: the user's own recipes, recipes using food in stock, the favourites,
+ * the cheapest ones, then a spread across the price range so bigger budgets
+ * still get richer dishes.
+ */
+const SHORTLIST_PER_PERIOD = 9;
+export function shortlistMeals(
+  pool: MealTemplate[],
+  input: PlannerInput,
+  allPrices: MarketPrice[],
+  perPeriod = SHORTLIST_PER_PERIOD
+): MealTemplate[] {
+  if (pool.length <= perPeriod * 2) return pool;
+  const wanted = new Set([
+    ...(input.useFirst || []),
+    ...Object.keys(input.stockOnHand || {}).filter((k) => (input.stockOnHand?.[k] || 0) > 0),
+  ]);
+  const cost = new Map(
+    pool.map((t) => [t, priceMealTemplate(t, 1, input.pantryItems, input.marketId, allPrices).estimatedCostMax])
+  );
+  const keep = new Set<MealTemplate>();
+  for (const period of ALL_PERIODS) {
+    const options = templatesForPeriod(pool, period).sort((a, b) => (cost.get(a) || 0) - (cost.get(b) || 0) || a.name.localeCompare(b.name));
+    const picked: MealTemplate[] = [];
+    const add = (t: MealTemplate) => { if (!picked.includes(t) && picked.length < perPeriod) picked.push(t); };
+    options.filter((t) => t.ownRecipe).forEach((t) => picked.push(t)); // always try the user's own
+    options.filter((t) => t.ingredients.some((i) => wanted.has(i.itemName))).slice(0, 3).forEach(add);
+    options.filter((t) => FAVOURED_MEALS.includes(t.name)).forEach(add);
+    options.slice(0, 4).forEach(add); // cheapest
+    const rest = options.filter((t) => !picked.includes(t));
+    const room = Math.max(0, perPeriod - picked.length);
+    for (let i = 0; i < room && rest.length > 0; i++) add(rest[Math.floor(((i + 0.5) * rest.length) / room)]);
+    picked.forEach((t) => keep.add(t));
+  }
+  return pool.filter((t) => keep.has(t));
 }
 
 function stockHits(pattern: MealTemplate[], stockOnHand: Record<string, number>, useFirst: string[]): number {
@@ -428,7 +472,8 @@ function applyUseFirst(
       const period = basket.periods[slot];
       const alt = pool.find(
         (t) =>
-          (t.periods.includes(period) || templatesForPeriod(pool, period).includes(t)) &&
+          templatesForPeriod(pool, period).includes(t) &&
+          !day0.some((other, i) => i !== slot && other === t) &&
           t.ingredients.some((i) => i.itemName === item)
       );
       if (!alt) continue;
@@ -494,14 +539,6 @@ function annotateStockPantry(
   }
 }
 
-function describeMissing(groups: PlateGroup[]): string {
-  const labels = groups.map((g) => PLATE_LABEL[g].toLowerCase());
-  if (labels.length === 0) return '';
-  if (labels.length === 1) return labels[0];
-  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
-  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
-}
-
 function buildBudgetMessage(opts: {
   budget: number;
   requestedDays: number;
@@ -533,9 +570,9 @@ function buildBudgetMessage(opts: {
   if (missing.length > 0) {
     const dayBits = opts.dayMissing
       .filter((d) => d.missing.length > 0)
-      .map((d) => `${d.dayLabel} is missing ${describeMissing(d.missing)}`);
+      .map((d) => `${d.dayLabel} is missing ${describeMissingGroups(d.missing)}`);
     if (dayBits.length > 0) parts.push(`${dayBits.join('. ')}.`);
-    else parts.push(`The plan is missing ${describeMissing(missing)}.`);
+    else parts.push(`The plan is missing ${describeMissingGroups(missing)}.`);
   }
   if (opts.wantedLogistics && !opts.includedLogistics) {
     parts.push('Market transport, pepper grinding and gas reserve is not included because it would go over the budget.');
@@ -687,6 +724,7 @@ export function planListFirst(
 ): Omit<GeneratedPlanResult, 'plan'> & { durationDays: number; selectedDays: string[] } {
   const servings = householdServings(input.householdAdults, input.householdChildren);
   const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
+  compatibleMeals = shortlistMeals(compatibleMeals, input, allPrices);
   const wantLogistics = Boolean(input.includeLogisticsBuffer);
   // Choose meals without stock so the timetable stays stable; stock only reduces what is bought.
   const selectionInput: PlannerInput = { ...input, stockOnHand: {} };

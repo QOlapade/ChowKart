@@ -8,6 +8,8 @@ import {
   Menu,
   MessageCircleHeart,
   ShieldCheck,
+  BookOpen,
+  ChefHat,
   ShoppingBasket,
   SlidersHorizontal,
   Store,
@@ -119,6 +121,21 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
                 <span>Store & Price Admin</span>
               </NavLink>
             )}
+            {isAdmin && (
+              <NavLink
+                to="/admin/catalog"
+                className={({ isActive }) =>
+                  `inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-all whitespace-nowrap shrink-0 min-h-[40px] ${
+                    isActive
+                      ? 'bg-[var(--ck-depth)] text-white'
+                      : 'text-[var(--ck-text-muted)] hover:text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)]/75'
+                  }`
+                }
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span>Catalogue</span>
+              </NavLink>
+            )}
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
@@ -187,6 +204,16 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
                       <UserCircle2 className="w-4 h-4 text-[var(--ck-primary)]" />
                       <span>Profile, Pantry & Color Studio</span>
                     </Link>
+                    {!isGuest && (
+                      <Link
+                        to="/my-foods"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
+                      >
+                        <ChefHat className="w-4 h-4 text-[var(--ck-primary)]" />
+                        <span>My Foods & Recipes</span>
+                      </Link>
+                    )}
                     <Link
                       to="/market-mode"
                       onClick={() => setAccountMenuOpen(false)}
@@ -203,6 +230,16 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
                       >
                         <ShieldCheck className="w-4 h-4 text-[var(--ck-depth)]" />
                         <span>Store & Price Admin Console</span>
+                      </Link>
+                    )}
+                    {isAdmin && (
+                      <Link
+                        to="/admin/catalog"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
+                      >
+                        <BookOpen className="w-4 h-4 text-[var(--ck-depth)]" />
+                        <span>Food & Recipe Catalogue</span>
                       </Link>
                     )}
                   </div>
@@ -262,6 +299,26 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>Store & Price Admin</span>
+              </NavLink>
+            )}
+            {isAdmin && (
+              <NavLink
+                to="/admin/catalog"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>Food & Recipe Catalogue</span>
+              </NavLink>
+            )}
+            {!isGuest && (
+              <NavLink
+                to="/my-foods"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
+              >
+                <ChefHat className="w-4 h-4" />
+                <span>My Foods & Recipes</span>
               </NavLink>
             )}
           </div>

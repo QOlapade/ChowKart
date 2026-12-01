@@ -2,9 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ChefHat, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
+import { useCatalog } from '../context/CatalogContext';
 import { usePlan } from '../context/PlanContext';
 import { DayBalanceStrip } from '../components/BalancedEating';
-import { formatNaira, getAlternativeMealsForSlot, isMealCompatible } from '../lib/plannerEngine';
+import { formatNaira, getAlternativeMealsForSlot, isMealCompatible, isSwallowMeal } from '../lib/plannerEngine';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
 
 function getMealImage(name: string, period: MealPeriod): string {
@@ -38,6 +39,7 @@ export const MealsPage: React.FC = () => {
     markMealCooked,
     markMealNotCooked,
   } = usePlan();
+  const { version: catalogVersion } = useCatalog();
   const [cookNotice, setCookNotice] = useState<string | null>(null);
   const [cookingId, setCookingId] = useState<string | null>(null);
 
@@ -96,11 +98,14 @@ export const MealsPage: React.FC = () => {
   }, [replaceModalMeal, activePlan, marketPrices]);
 
   const manualCandidates = useMemo(() => {
-    if (!activePlan) return SAMPLE_MEAL_TEMPLATES;
-    return SAMPLE_MEAL_TEMPLATES.filter((t) =>
+    // Swallows are heavy: only offered for lunch.
+    const forSlot = SAMPLE_MEAL_TEMPLATES.filter((t) => !addSlot || addSlot.period === 'Lunch' || !isSwallowMeal(t));
+    if (!activePlan) return forSlot;
+    return forSlot.filter((t) =>
       isMealCompatible(t, activePlan.dietType, activePlan.allergies, activePlan.dislikes)
     );
-  }, [activePlan]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- SAMPLE_MEAL_TEMPLATES changes with the catalogue version
+  }, [activePlan, catalogVersion, addSlot]);
 
   if (!activePlan) {
     return (
@@ -485,6 +490,10 @@ export const MealsPage: React.FC = () => {
               </button>
             </div>
 
+            <p className="text-xs text-[var(--ck-text-muted)] mb-2">
+              Can’t find what you cook?{' '}
+              <Link to="/my-foods" className="font-semibold underline text-[var(--ck-primary)]">Add your own recipe</Link>
+            </p>
             <div className="space-y-2">
               {manualCandidates.map((tpl: MealTemplate) => (
                 <button

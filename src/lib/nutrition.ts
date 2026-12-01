@@ -21,6 +21,15 @@ export const PLATE_LABEL: Record<PlateGroup, string> = {
   vegFruit: 'Vegetables or fruit',
 };
 
+/** "protein", "energy food and protein", "energy food, protein and vegetables or fruit". */
+export function describeMissingGroups(groups: PlateGroup[]): string {
+  const labels = groups.map((g) => PLATE_LABEL[g].toLowerCase());
+  if (labels.length === 0) return '';
+  if (labels.length === 1) return labels[0];
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
+
 /** Food groups per catalog item. Onions, seasoning and tomato paste only add flavour. */
 export const FOOD_GROUPS: Record<string, FoodGroup[]> = {
   'Rice (Local / Long Grain)': ['energy'],

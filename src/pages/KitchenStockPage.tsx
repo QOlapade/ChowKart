@@ -1,11 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Bell, ChevronDown, Minus, Package, Plus, Trash2 } from 'lucide-react';
-import { FOOD_CATALOG } from '../data/nigerianCatalog';
+import { DEFAULT_MARKET_ID, FOOD_CATALOG } from '../data/nigerianCatalog';
+import { CookFromStock } from '../components/CookFromStock.js';
 import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
+import { useAuth } from '../context/AuthContext.js';
+import { usePlan } from '../context/PlanContext.js';
+import { useCatalog } from '../context/CatalogContext';
 import { useStock } from '../context/StockContext';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
+import { formatNaira } from '../lib/plannerEngine.js';
+import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
 import {
   batchStatus,
   canonicalItemName,
@@ -50,7 +56,28 @@ const input =
   'w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3 py-2 text-sm min-h-[42px]';
 
 export const KitchenStockPage: React.FC = () => {
-  const { groups, loading, addStock, updateStock, removeStock } = useStock();
+  const { profile } = useAuth();
+  const { marketPrices } = usePlan();
+  const { stock, groups, loading, addStock, updateStock, removeStock } = useStock();
+  const { version: catalogVersion } = useCatalog();
+  const cookFromStock = useMemo(
+    () =>
+      suggestMealsFromStock({
+        stock,
+        householdAdults: profile?.householdAdults || 1,
+        householdChildren: profile?.householdChildren || 0,
+        totalBudget: profile?.defaultBudgetNgn || 18000,
+        marketId: profile?.preferredMarketId || DEFAULT_MARKET_ID,
+        dietType: profile?.dietType || 'none',
+        allergies: profile?.allergies || [],
+        dislikes: profile?.dislikes || [],
+        pantryItems: profile?.pantryItems || [],
+        allPrices: marketPrices,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- catalogVersion: recipes and foods changed
+    [stock, profile, marketPrices, catalogVersion]
+  );
+  const stockBudgetLabel = `your ${formatNaira(profile?.defaultBudgetNgn || 18000)} default budget`;
   const [filter, setFilter] = useState<'all' | 'attention'>('all');
   const [open, setOpen] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -74,7 +101,8 @@ export const KitchenStockPage: React.FC = () => {
 
   const nameOptions = useMemo(
     () => [...new Set([...FOOD_CATALOG.map((f) => f.name), ...FOOD_CATALOG.flatMap((f) => f.localAliases)])],
-    []
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- FOOD_CATALOG changes with the catalogue version
+    [catalogVersion]
   );
 
   const active = groups.filter((g) => g.status !== 'empty');
@@ -149,6 +177,8 @@ export const KitchenStockPage: React.FC = () => {
           )}
         </div>
       </header>
+
+      <CookFromStock result={cookFromStock} budgetLabel={stockBudgetLabel} onStockPage />
 
       {message && (
         <p

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, Plus, Sparkles } from 'lucide-react';
 import {
@@ -8,6 +8,7 @@ import {
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
+import { CookFromStock } from '../components/CookFromStock.js';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
@@ -18,38 +19,59 @@ import { FigureInput } from '../components/FigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { planBalance, PLATE_LABEL } from '../lib/nutrition';
 import {
-  clampPlanDays,
   dayLabelsFor,
   DAYS_OF_WEEK,
   formatDayCount,
   RHYTHM_OPTIONS,
 } from '../lib/planningDays.js';
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
+import { nextPlannerSeed, type PlannerSeed } from '../lib/plannerSeed.js';
+import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
 import type { CookingStyle, DietType } from '../types/chowkart';
 
+/**
+ * Holds the form back until the profile has loaded, then mounts it once with a
+ * seed taken from that profile (see lib/plannerSeed.ts). No frame is drawn
+ * with the built-in defaults, and a later profile update cannot overwrite
+ * what the user has typed.
+ */
 export const PlannerPage: React.FC = () => {
-  const { user, profile, isGuest } = useAuth();
+  const { profile, profileLoading } = useAuth();
+  const seedRef = useRef<PlannerSeed | null>(null);
+  seedRef.current = nextPlannerSeed(seedRef.current, { profile, profileLoading });
+  if (!seedRef.current) {
+    return (
+      <p role="status" className="text-sm text-[var(--ck-text-muted)] py-10 text-center">
+        Loading your household details…
+      </p>
+    );
+  }
+  return <PlannerForm seed={seedRef.current} />;
+};
+
+const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
+  const { user, isGuest } = useAuth();
   const { marketPrices, createAndActivatePlan } = usePlan();
   const { plannerStock, stock } = useStock();
   const navigate = useNavigate();
 
   const [title, setTitle] = useState('');
   const adultsField = useFigureInput({
-    initial: profile?.householdAdults || 1,
+    initial: seed.adults,
     ...FIGURE_LIMITS.householdAdults,
     noun: 'Adults',
   });
   const childrenField = useFigureInput({
-    initial: profile?.householdChildren || 0,
+    initial: seed.children,
     ...FIGURE_LIMITS.householdChildren,
     noun: 'Children',
   });
   const budget = useFigureInput({
-    initial: profile?.defaultBudgetNgn || 18000,
+    initial: seed.budgetNgn,
     ...FIGURE_LIMITS.budgetNgn,
     noun: 'Budget',
   });
-  const initialDays = clampPlanDays(profile?.defaultDurationDays || 7);
+  const initialDays = seed.days;
   const daysField = useFigureInput({
     initial: initialDays,
     ...FIGURE_LIMITS.planningDays,
@@ -72,16 +94,16 @@ export const PlannerPage: React.FC = () => {
     resolvedMarketId,
     resolvedMarketName,
   } = useMarketPicker({
-    initialState: profile?.locationState || 'Lagos',
-    initialArea: profile?.locationArea || 'Ikeja / Ojodu / Berger',
-    initialMarketId: profile?.preferredMarketId,
+    initialState: seed.state,
+    initialArea: seed.area,
+    initialMarketId: seed.marketId,
   });
   const updatedLabel = useMarketUpdatedLabel();
 
-  const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
-  const [allergies, setAllergies] = useState<string[]>(profile?.allergies || []);
-  const [dislikes, setDislikes] = useState<string[]>(profile?.dislikes || []);
-  const [pantryItems, setPantryItems] = useState<string[]>(profile?.pantryItems || []);
+  const [dietType, setDietType] = useState<DietType>(seed.dietType);
+  const [allergies, setAllergies] = useState<string[]>(seed.allergies);
+  const [dislikes, setDislikes] = useState<string[]>(seed.dislikes);
+  const [pantryItems, setPantryItems] = useState<string[]>(seed.pantryItems);
   const [customPantryInput, setCustomPantryInput] = useState('');
   const [focusMode, setFocusMode] = useState<'balanced' | 'stretch_budget' | 'high_protein'>('balanced');
   const [cookingStyle, setCookingStyle] = useState<CookingStyle>('all');
@@ -141,6 +163,35 @@ export const PlannerPage: React.FC = () => {
     plannerStock,
     stock, // re-estimate when kitchen stock changes
   ]);
+
+  const cookFromStock = useMemo(
+    () =>
+      suggestMealsFromStock({
+        stock,
+        householdAdults: adultsField.lastValid ?? 1,
+        householdChildren: childrenField.lastValid ?? 0,
+        totalBudget: budget.lastValid ?? 18000,
+        marketId: resolvedMarketId,
+        dietType,
+        allergies,
+        dislikes,
+        pantryItems,
+        allPrices: marketPrices,
+      }),
+    [
+      stock,
+      adultsField.lastValid,
+      childrenField.lastValid,
+      budget.lastValid,
+      resolvedMarketId,
+      dietType,
+      allergies,
+      dislikes,
+      pantryItems,
+      marketPrices,
+    ]
+  );
+
 
   const toggleVal = (
     setter: React.Dispatch<React.SetStateAction<string[]>>,
@@ -728,6 +779,11 @@ export const PlannerPage: React.FC = () => {
               )}
             </div>
           </div>
+
+          <CookFromStock
+            result={cookFromStock}
+            budgetLabel={`your ${formatNaira(budget.lastValid ?? 18000)} budget`}
+          />
         </aside>
       </form>
     </div>
