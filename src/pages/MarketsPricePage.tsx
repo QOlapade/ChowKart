@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgeCheck, Plus, Search, Store, TrendingDown, TrendingUp } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { FOOD_CATALOG, NIGERIAN_STATES, NIGERIAN_UNIT_GUIDE } from '../data/nigerianCatalog';
+import { DEFAULT_MARKET_ID, FOOD_CATALOG, NIGERIAN_STATES, NIGERIAN_UNIT_GUIDE } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -23,7 +23,7 @@ export const MarketsPricePage: React.FC = () => {
   const [stateFilter, setStateFilter] = useState<string>('All');
   const [venueFilter, setVenueFilter] = useState<'All' | 'Open Market' | 'Supermarket' | 'Mini-Mart'>('All');
   const [selectedMarketId, setSelectedMarketId] = useState(
-    profile?.preferredMarketId || markets[0]?.id || 'mkt_mile12_lagos'
+    profile?.preferredMarketId || markets[0]?.id || DEFAULT_MARKET_ID
   );
   const [search, setSearch] = useState('');
   const [showContribute, setShowContribute] = useState(false);

@@ -55,6 +55,72 @@ export function formatNaira(amount: number): string {
   return `₦${Math.round(amount).toLocaleString('en-NG')}`;
 }
 
+export interface MealCostBreakdown {
+  pantryIngredients: string[];
+  neededIngredients: string[];
+  estimatedCostMin: number;
+  estimatedCostMax: number;
+}
+
+/**
+ * Single source of truth for pricing one meal: scales the template to the
+ * servings, skips anything already in the pantry (case-insensitive) and adds
+ * up the low and high cost of what still has to be bought.
+ */
+export function priceMealTemplate(
+  template: MealTemplate,
+  servings: number,
+  pantryItems: string[],
+  marketId: string,
+  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
+): MealCostBreakdown {
+  const pantryLower = new Set(pantryItems.map((p) => p.toLowerCase()));
+  const scale = servings / Math.max(1, template.baseServings);
+  const pantryIngredients: string[] = [];
+  const neededIngredients: string[] = [];
+  let estimatedCostMin = 0;
+  let estimatedCostMax = 0;
+  for (const ing of template.ingredients) {
+    if (pantryLower.has(ing.itemName.toLowerCase())) {
+      pantryIngredients.push(ing.itemName);
+      continue;
+    }
+    neededIngredients.push(ing.itemName);
+    const price = lookupItemPrice(ing.itemName, marketId, ing.unit, allPrices);
+    estimatedCostMin += Math.round(ing.baseQty * scale * price.unitPriceMin);
+    estimatedCostMax += Math.round(ing.baseQty * scale * price.unitPriceMax);
+  }
+  return { pantryIngredients, neededIngredients, estimatedCostMin, estimatedCostMax };
+}
+
+/** Tags shown on a planned meal, built the same way wherever a meal is set. */
+export function mealTagsFor(template: MealTemplate): string[] {
+  return [template.budgetTier, ...template.dietTags.filter((t) => t !== 'none')];
+}
+
+/** The meal fields that come from a template, for a given household size. */
+export function mealFieldsFromTemplate(
+  template: MealTemplate,
+  servings: number,
+  pantryItems: string[],
+  marketId: string,
+  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
+) {
+  return {
+    name: template.name,
+    servings,
+    ingredients: template.ingredients.map((i) => i.itemName),
+    ...priceMealTemplate(template, servings, pantryItems, marketId, allPrices),
+    cookingSteps: template.cookingSteps,
+    tags: mealTagsFor(template),
+  };
+}
+
+/** Servings per meal for a household (children count as 0.65 of an adult). */
+export function householdServings(adults: number, children: number): number {
+  return Math.max(1, Math.round(getHouseholdMultiplier(adults, children)));
+}
+
 export function getHouseholdMultiplier(adults: number, children: number): number {
   const effectivePeople = Math.max(1, adults) + Math.max(0, children) * 0.65;
   return effectivePeople;
@@ -292,7 +358,7 @@ export function generatePlan(
   planIdOverride?: string
 ): GeneratedPlanResult {
   const planId = planIdOverride || `plan_${Date.now()}`;
-  const servings = Math.max(1, Math.round(getHouseholdMultiplier(input.householdAdults, input.householdChildren)));
+  const servings = householdServings(input.householdAdults, input.householdChildren);
   const daysCount = Math.max(1, Math.min(14, input.durationDays));
   const dayLabels =
     input.selectedDays.length >= daysCount
@@ -330,7 +396,6 @@ export function generatePlan(
   };
 
   const periods: MealPeriod[] = ['Breakfast', 'Lunch', 'Dinner'];
-  const pantryLower = new Set(input.pantryItems.map((p) => p.toLowerCase()));
   const meals: PlannedMeal[] = [];
   const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
 
@@ -344,23 +409,6 @@ export function generatePlan(
         preferBudget || input.cookingStyle === 'batch' ? Math.min(pool.length, 3) : pool.length;
       const chosen = pool[(dayIndex + pIdx) % Math.max(1, rotationSpan)];
 
-      const scale = servings / Math.max(1, chosen.baseServings);
-      let mealMin = 0;
-      let mealMax = 0;
-      const pantryIngredients: string[] = [];
-      const neededIngredients: string[] = [];
-
-      for (const ing of chosen.ingredients) {
-        if (pantryLower.has(ing.itemName.toLowerCase())) {
-          pantryIngredients.push(ing.itemName);
-        } else {
-          neededIngredients.push(ing.itemName);
-          const price = lookupItemPrice(ing.itemName, input.marketId, ing.unit, allPrices);
-          mealMin += Math.round(ing.baseQty * scale * price.unitPriceMin);
-          mealMax += Math.round(ing.baseQty * scale * price.unitPriceMax);
-        }
-      }
-
       meals.push({
         id: `meal_${planId}_${dayIndex}_${period.toLowerCase()}`,
         planId,
@@ -368,15 +416,7 @@ export function generatePlan(
         dayIndex,
         dayLabel,
         period,
-        name: chosen.name,
-        servings,
-        ingredients: chosen.ingredients.map((i) => i.itemName),
-        pantryIngredients,
-        neededIngredients,
-        estimatedCostMin: mealMin,
-        estimatedCostMax: mealMax,
-        cookingSteps: chosen.cookingSteps,
-        tags: [chosen.budgetTier, ...chosen.dietTags.filter((t) => t !== 'none')],
+        ...mealFieldsFromTemplate(chosen, servings, input.pantryItems, input.marketId, allPrices),
       });
     });
   });
@@ -400,28 +440,10 @@ export function generatePlan(
         const periodPool = cheapPool.filter((m) => m.periods.includes(meal.period));
         const chosen = (periodPool.length > 0 ? periodPool : cheapPool)[idx % Math.max(1, periodPool.length || cheapPool.length)];
         if (chosen && chosen.name !== meal.name) {
-          const scale = meal.servings / Math.max(1, chosen.baseServings);
-          let mMin = 0;
-          let mMax = 0;
-          const pIngs: string[] = [];
-          const nIngs: string[] = [];
-          for (const ing of chosen.ingredients) {
-            if (pantryLower.has(ing.itemName.toLowerCase())) {
-              pIngs.push(ing.itemName);
-            } else {
-              nIngs.push(ing.itemName);
-              const price = lookupItemPrice(ing.itemName, input.marketId, ing.unit, allPrices);
-              mMin += Math.round(ing.baseQty * scale * price.unitPriceMin);
-              mMax += Math.round(ing.baseQty * scale * price.unitPriceMax);
-            }
-          }
-          meal.name = chosen.name;
-          meal.ingredients = chosen.ingredients.map((i) => i.itemName);
-          meal.pantryIngredients = pIngs;
-          meal.neededIngredients = nIngs;
-          meal.estimatedCostMin = mMin;
-          meal.estimatedCostMax = mMax;
-          meal.cookingSteps = chosen.cookingSteps;
+          Object.assign(
+            meal,
+            mealFieldsFromTemplate(chosen, meal.servings, input.pantryItems, input.marketId, allPrices)
+          );
         }
       });
       groceryItems = buildGroceryFromMeals(
@@ -581,7 +603,6 @@ export function getAlternativeMealsForSlot(
   cheaperOnly = false,
   allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
 ): Array<{ template: MealTemplate; estMin: number; estMax: number }> {
-  const pantryLower = new Set(pantryItems.map((p) => p.toLowerCase()));
   return SAMPLE_MEAL_TEMPLATES.filter((t) => {
     if (t.name === meal.name) return false;
     if (!isMealCompatible(t, dietType, allergies, dislikes)) return false;
@@ -589,16 +610,8 @@ export function getAlternativeMealsForSlot(
     return true;
   })
     .map((t) => {
-      const scale = meal.servings / Math.max(1, t.baseServings);
-      let estMin = 0;
-      let estMax = 0;
-      for (const ing of t.ingredients) {
-        if (pantryLower.has(ing.itemName.toLowerCase())) continue;
-        const p = lookupItemPrice(ing.itemName, marketId, ing.unit, allPrices);
-        estMin += Math.round(ing.baseQty * scale * p.unitPriceMin);
-        estMax += Math.round(ing.baseQty * scale * p.unitPriceMax);
-      }
-      return { template: t, estMin, estMax };
+      const cost = priceMealTemplate(t, meal.servings, pantryItems, marketId, allPrices);
+      return { template: t, estMin: cost.estimatedCostMin, estMax: cost.estimatedCostMax };
     })
     .sort((a, b) => (cheaperOnly ? a.estMax - b.estMax : 0));
 }

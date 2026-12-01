@@ -4,12 +4,13 @@ import { AlertTriangle, ArrowRight, Check, Plus, Sparkles } from 'lucide-react';
 import {
   COMMON_ALLERGIES,
   COMMON_DISLIKES,
-  NIGERIAN_LOCATIONS,
+  CUSTOM_MARKET_ID,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
+import { useMarketPicker } from '../hooks/useMarketPicker';
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
 import type { BudgetRescueOption, CookingStyle, DietType } from '../types/chowkart';
 
@@ -17,7 +18,7 @@ const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export const PlannerPage: React.FC = () => {
   const { user, profile, isGuest } = useAuth();
-  const { markets, marketPrices, createAndActivatePlan } = usePlan();
+  const { marketPrices, createAndActivatePlan } = usePlan();
   const navigate = useNavigate();
 
   const [title, setTitle] = useState('');
@@ -25,10 +26,25 @@ export const PlannerPage: React.FC = () => {
   const [children, setChildren] = useState(profile?.householdChildren || 0);
   const [budget, setBudget] = useState(profile?.defaultBudgetNgn || 18000);
   const [selectedDays, setSelectedDays] = useState<string[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
-  const [selectedState, setSelectedState] = useState(profile?.locationState || 'Lagos');
-  const [locationArea, setLocationArea] = useState(profile?.locationArea || 'Ikeja / Ojodu / Berger');
-  const [marketId, setMarketId] = useState(profile?.preferredMarketId || markets[0]?.id || 'mkt_mile12_lagos');
-  const [customMarketName, setCustomMarketName] = useState('');
+  const {
+    selectedState,
+    changeState,
+    area: locationArea,
+    setArea: setLocationArea,
+    marketId,
+    setMarketId,
+    customMarketName,
+    setCustomMarketName,
+    isCustomMarket,
+    stateAreas: stateLocations,
+    stateMarkets,
+    resolvedMarketId,
+    resolvedMarketName,
+  } = useMarketPicker({
+    initialState: profile?.locationState || 'Lagos',
+    initialArea: profile?.locationArea || 'Ikeja / Ojodu / Berger',
+    initialMarketId: profile?.preferredMarketId,
+  });
 
   const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
   const [allergies, setAllergies] = useState<string[]>(profile?.allergies || []);
@@ -41,22 +57,6 @@ export const PlannerPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const stateLocations = useMemo(
-    () => NIGERIAN_LOCATIONS.filter((l) => l.state === selectedState),
-    [selectedState]
-  );
-
-  const stateMarkets = useMemo(() => {
-    const inState = markets.filter((m) => m.state === selectedState);
-    return inState.length > 0 ? inState : markets;
-  }, [markets, selectedState]);
-
-  const activeMarket = markets.find((m) => m.id === marketId) || stateMarkets[0];
-  const resolvedMarketId = marketId === 'custom_market' ? (stateMarkets[0]?.id || markets[0]?.id || 'mkt_mile12_lagos') : activeMarket?.id || 'mkt_mile12_lagos';
-  const resolvedMarketName =
-    marketId === 'custom_market' && customMarketName.trim()
-      ? customMarketName.trim()
-      : activeMarket?.name || 'Local Market';
 
   const preview = useMemo(() => {
     return generatePlan(
@@ -130,7 +130,7 @@ export const PlannerPage: React.FC = () => {
       const nextDays = Number(opt.payload.newDurationDays) || 3;
       setSelectedDays((prev) => prev.slice(0, Math.max(1, nextDays)));
     } else if (opt.actionType === 'switch_market') {
-      const nextId = String(opt.payload.marketId || stateMarkets[0]?.id || 'mkt_mile12_lagos');
+      const nextId = String(opt.payload.marketId || resolvedMarketId);
       setMarketId(nextId);
     } else if (opt.actionType === 'swap_proteins') {
       setFocusMode('stretch_budget');
@@ -296,15 +296,7 @@ export const PlannerPage: React.FC = () => {
                 <select
                   id="plan-state"
                   value={selectedState}
-                  onChange={(e) => {
-                    const nextState = e.target.value;
-                    setSelectedState(nextState);
-                    const stateLoc = NIGERIAN_LOCATIONS.find((l) => l.state === nextState);
-                    const stateMeta = NIGERIAN_STATES.find((s) => s.state === nextState);
-                    setLocationArea(stateLoc?.area || stateMeta?.capitalOrHub || nextState);
-                    const firstMkt = markets.find((m) => m.state === nextState);
-                    setMarketId(firstMkt ? firstMkt.id : 'custom_market');
-                  }}
+                  onChange={(e) => changeState(e.target.value)}
                   className="w-full rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] px-3.5 py-3 text-sm min-h-[46px]"
                 >
                   {NIGERIAN_STATES.map((s) => (
@@ -351,11 +343,11 @@ export const PlannerPage: React.FC = () => {
                     {m.name} ({m.type} · {m.state})
                   </option>
                 ))}
-                <option value="custom_market">Other — Use my local market / supermarket</option>
+                <option value={CUSTOM_MARKET_ID}>Other — Use my local market / supermarket</option>
               </select>
             </div>
 
-            {marketId === 'custom_market' && (
+            {isCustomMarket && (
               <div>
                 <label className="block text-xs font-semibold mb-1.5">Your Market / Supermarket Name</label>
                 <input

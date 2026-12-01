@@ -13,6 +13,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  DEFAULT_MARKET_ID,
   FOOD_CATALOG,
   SAMPLE_MARKETS,
   SAMPLE_MARKET_PRICES,
@@ -32,7 +33,10 @@ import {
 import {
   buildGroceryFromMeals,
   generatePlan,
+  householdServings,
   lookupItemPrice,
+  mealFieldsFromTemplate,
+  priceMealTemplate,
   recalculateGroceryTotals,
   type PlannerInput,
 } from '../lib/plannerEngine';
@@ -45,6 +49,8 @@ import type {
   PlannedMeal,
 } from '../types/chowkart';
 import { useAuth } from './AuthContext';
+
+const TEMPLATE_BY_NAME = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
 
 interface UndoEntry {
   label: string;
@@ -740,12 +746,11 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const syncMealsAndGroceries = useCallback(
     async (plan: Plan, nextMeals: PlannedMeal[]) => {
-      const templateMap = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
       const nextItems = buildGroceryFromMeals(
         plan.id,
         plan.userId,
         nextMeals,
-        templateMap,
+        TEMPLATE_BY_NAME,
         plan.pantryItems || [],
         plan.marketId,
         marketPrices,
@@ -797,36 +802,20 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const replacePlannedMeal = useCallback(
     async (mealId: string, template: MealTemplate) => {
       if (!activePlan) return;
-      const pantryLower = new Set((activePlan.pantryItems || []).map((p) => p.toLowerCase()));
-      const nextMeals = meals.map((m) => {
-        if (m.id !== mealId) return m;
-        const scale = m.servings / Math.max(1, template.baseServings);
-        let costMin = 0;
-        let costMax = 0;
-        const pantryIngredients: string[] = [];
-        const neededIngredients: string[] = [];
-        for (const ing of template.ingredients) {
-          if (pantryLower.has(ing.itemName.toLowerCase())) {
-            pantryIngredients.push(ing.itemName);
-          } else {
-            neededIngredients.push(ing.itemName);
-            const p = lookupItemPrice(ing.itemName, activePlan.marketId, ing.unit, marketPrices);
-            costMin += Math.round(ing.baseQty * scale * p.unitPriceMin);
-            costMax += Math.round(ing.baseQty * scale * p.unitPriceMax);
-          }
-        }
-        return {
-          ...m,
-          name: template.name,
-          ingredients: template.ingredients.map((i) => i.itemName),
-          pantryIngredients,
-          neededIngredients,
-          estimatedCostMin: costMin,
-          estimatedCostMax: costMax,
-          cookingSteps: template.cookingSteps,
-          tags: [template.budgetTier, ...template.dietTags.filter((t) => t !== 'none')],
-        };
-      });
+      const nextMeals = meals.map((m) =>
+        m.id !== mealId
+          ? m
+          : {
+              ...m,
+              ...mealFieldsFromTemplate(
+                template,
+                m.servings,
+                activePlan.pantryItems || [],
+                activePlan.marketId,
+                marketPrices
+              ),
+            }
+      );
 
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
@@ -837,21 +826,15 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (mealId: string, newServings: number) => {
       if (!activePlan) return;
       const clamped = Math.max(1, Math.min(20, newServings));
-      const templateMap = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
       const nextMeals = meals.map((m) => {
         if (m.id !== mealId) return m;
-        const tpl = templateMap.get(m.name);
+        const tpl = TEMPLATE_BY_NAME.get(m.name);
         if (!tpl) return { ...m, servings: clamped };
-        const scale = clamped / Math.max(1, tpl.baseServings);
-        let costMin = 0;
-        let costMax = 0;
-        for (const ing of tpl.ingredients) {
-          if (m.pantryIngredients.includes(ing.itemName)) continue;
-          const p = lookupItemPrice(ing.itemName, activePlan.marketId, ing.unit, marketPrices);
-          costMin += Math.round(ing.baseQty * scale * p.unitPriceMin);
-          costMax += Math.round(ing.baseQty * scale * p.unitPriceMax);
-        }
-        return { ...m, servings: clamped, estimatedCostMin: costMin, estimatedCostMax: costMax };
+        return {
+          ...m,
+          servings: clamped,
+          ...priceMealTemplate(tpl, clamped, activePlan.pantryItems || [], activePlan.marketId, marketPrices),
+        };
       });
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
@@ -870,22 +853,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addManualMeal = useCallback(
     async (dayIndex: number, dayLabel: string, period: PlannedMeal['period'], template: MealTemplate) => {
       if (!activePlan) return;
-      const servings = Math.max(1, activePlan.householdAdults + Math.round(activePlan.householdChildren * 0.65));
-      const pantryLower = new Set((activePlan.pantryItems || []).map((p) => p.toLowerCase()));
-      const scale = servings / Math.max(1, template.baseServings);
-      let costMin = 0;
-      let costMax = 0;
-      const pantryIngredients: string[] = [];
-      const neededIngredients: string[] = [];
-      for (const ing of template.ingredients) {
-        if (pantryLower.has(ing.itemName.toLowerCase())) pantryIngredients.push(ing.itemName);
-        else {
-          neededIngredients.push(ing.itemName);
-          const p = lookupItemPrice(ing.itemName, activePlan.marketId, ing.unit, marketPrices);
-          costMin += Math.round(ing.baseQty * scale * p.unitPriceMin);
-          costMax += Math.round(ing.baseQty * scale * p.unitPriceMax);
-        }
-      }
+      const servings = householdServings(activePlan.householdAdults, activePlan.householdChildren);
       const newMeal: PlannedMeal = {
         id: `meal_${activePlan.id}_${dayIndex}_${period.toLowerCase()}_${Date.now()}`,
         planId: activePlan.id,
@@ -893,15 +861,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dayIndex,
         dayLabel,
         period,
-        name: template.name,
-        servings,
-        ingredients: template.ingredients.map((i) => i.itemName),
-        pantryIngredients,
-        neededIngredients,
-        estimatedCostMin: costMin,
-        estimatedCostMax: costMax,
-        cookingSteps: template.cookingSteps,
-        tags: [template.budgetTier],
+        ...mealFieldsFromTemplate(template, servings, activePlan.pantryItems || [], activePlan.marketId, marketPrices),
       };
       const filtered = meals.filter((m) => !(m.dayIndex === dayIndex && m.period === period));
       const nextMeals = [...filtered, newMeal].sort((a, b) => a.dayIndex - b.dayIndex);
@@ -958,7 +918,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         householdAdults: overrides?.householdAdults ?? activePlan?.householdAdults ?? profile?.householdAdults ?? 1,
         householdChildren: overrides?.householdChildren ?? activePlan?.householdChildren ?? profile?.householdChildren ?? 0,
         locationArea: overrides?.locationArea ?? activePlan?.locationArea ?? profile?.locationArea ?? 'Ikeja / Ojodu / Berger',
-        marketId: overrides?.marketId ?? activePlan?.marketId ?? profile?.preferredMarketId ?? markets[0]?.id ?? 'mkt_mile12_lagos',
+        marketId: overrides?.marketId ?? activePlan?.marketId ?? profile?.preferredMarketId ?? markets[0]?.id ?? DEFAULT_MARKET_ID,
         marketName: overrides?.marketName ?? activePlan?.marketName ?? profile?.preferredMarketName ?? markets[0]?.name ?? 'Mile 12 International Market',
         dietType: overrides?.dietType ?? activePlan?.dietType ?? profile?.dietType ?? 'none',
         allergies: overrides?.allergies ?? activePlan?.allergies ?? profile?.allergies ?? [],

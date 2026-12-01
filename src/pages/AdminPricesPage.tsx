@@ -10,7 +10,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { BadgeCheck, Check, Flag, ShieldAlert, Store, X } from 'lucide-react';
-import { NIGERIAN_STATES } from '../data/nigerianCatalog';
+import { DEFAULT_MARKET_ID, NIGERIAN_STATES } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -26,7 +26,7 @@ export const AdminPricesPage: React.FC = () => {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   // Admin Add/Update Price Form
-  const [mktId, setMktId] = useState(markets[0]?.id || 'mkt_mile12_lagos');
+  const [mktId, setMktId] = useState(markets[0]?.id || DEFAULT_MARKET_ID);
   const [itemName, setItemName] = useState('');
   const [category, setCategory] = useState<GroceryCategory>('Grains & Staples');
   const [unit, setUnit] = useState('derica');
