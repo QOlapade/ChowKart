@@ -1,0 +1,459 @@
+import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
+import { usePlan } from '../context/PlanContext';
+import { formatNaira, getAlternativeMealsForSlot, isMealCompatible } from '../lib/plannerEngine';
+import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
+
+function getMealImage(name: string, period: MealPeriod): string {
+  const lower = name.toLowerCase();
+  if (lower.includes('jollof') || lower.includes('rice') || lower.includes('stew')) {
+    return '/src/assets/images/meal_jollof_plantain_1795900704846.jpg';
+  }
+  if (lower.includes('egusi') || lower.includes('okro') || lower.includes('efo') || lower.includes('swallow') || lower.includes('semo') || lower.includes('garri') || lower.includes('amala')) {
+    return '/src/assets/images/meal_egusi_swallow_1795900705324.jpg';
+  }
+  if (lower.includes('beans') || lower.includes('ewa') || lower.includes('plantain') || lower.includes('yam') || lower.includes('egg')) {
+    return '/src/assets/images/meal_beans_plantain_1795900705708.jpg';
+  }
+  if (period === 'Breakfast') {
+    return '/src/assets/images/culinary_vessel_craft_1795903313744.jpg';
+  }
+  return '/src/assets/images/atelier_nigerian_table_1795903312032.jpg';
+}
+
+export const MealsPage: React.FC = () => {
+  const {
+    activePlan,
+    meals,
+    marketPrices,
+    replacePlannedMeal,
+    updateMealServings,
+    removePlannedMeal,
+    addManualMeal,
+    regenerateDayMeals,
+    regenerateEntirePlan,
+  } = usePlan();
+
+  const [activeDayIdx, setActiveDayIdx] = useState(0);
+  const [detailMeal, setDetailMeal] = useState<PlannedMeal | null>(null);
+  const [replaceModalMeal, setReplaceModalMeal] = useState<{
+    meal: PlannedMeal;
+    cheaperOnly: boolean;
+  } | null>(null);
+  const [addSlot, setAddSlot] = useState<{ dayIndex: number; dayLabel: string; period: MealPeriod } | null>(
+    null
+  );
+  const [busy, setBusy] = useState(false);
+
+  const days = useMemo(() => {
+    if (!activePlan) return [];
+    return activePlan.selectedDays.length > 0
+      ? activePlan.selectedDays
+      : Array.from({ length: activePlan.durationDays }, (_, i) => `Day ${i + 1}`);
+  }, [activePlan]);
+
+  const alternatives = useMemo(() => {
+    if (!replaceModalMeal || !activePlan) return [];
+    return getAlternativeMealsForSlot(
+      replaceModalMeal.meal,
+      activePlan.dietType,
+      activePlan.allergies,
+      activePlan.dislikes,
+      activePlan.pantryItems,
+      activePlan.marketId,
+      replaceModalMeal.cheaperOnly,
+      marketPrices
+    );
+  }, [replaceModalMeal, activePlan, marketPrices]);
+
+  const manualCandidates = useMemo(() => {
+    if (!activePlan) return SAMPLE_MEAL_TEMPLATES;
+    return SAMPLE_MEAL_TEMPLATES.filter((t) =>
+      isMealCompatible(t, activePlan.dietType, activePlan.allergies, activePlan.dislikes)
+    );
+  }, [activePlan]);
+
+  if (!activePlan) {
+    return (
+      <div className="ck-panel rounded-3xl p-10 text-center space-y-4 max-w-xl mx-auto mt-6">
+        <p className="text-xs font-semibold text-[var(--ck-primary)]">Culinary Menu</p>
+        <h1 className="font-editorial text-3xl font-bold">No meal timetable yet</h1>
+        <p className="text-sm text-[var(--ck-text-muted)] max-w-md mx-auto leading-relaxed">
+          Build a budget plan to generate Nigerian Breakfast, Lunch, and Dinner schedules linked directly to your grocery basket.
+        </p>
+        <Link
+          to="/planner"
+          className="ck-btn-lift inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[46px]"
+        >
+          <span>Create a Plan</span>
+        </Link>
+      </div>
+    );
+  }
+
+  const periods: MealPeriod[] = ['Breakfast', 'Lunch', 'Dinner'];
+
+  const renderMealCard = (meal: PlannedMeal | undefined, dayIndex: number, dayLabel: string, period: MealPeriod) => {
+    if (!meal) {
+      return (
+        <div
+          key={`${dayIndex}_${period}`}
+          className="rounded-3xl border border-dashed border-[var(--ck-border-strong)] bg-[var(--ck-surface-alt)]/45 p-5 flex flex-col items-center justify-center text-center gap-3 min-h-[240px]"
+        >
+          <p className="text-xs font-medium text-[var(--ck-text-muted)]">{period} · Open slot</p>
+          <button
+            type="button"
+            onClick={() => setAddSlot({ dayIndex, dayLabel, period })}
+            className="ck-btn-lift inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-xs font-semibold min-h-[40px]"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add dish</span>
+          </button>
+        </div>
+      );
+    }
+
+    const imgPath = getMealImage(meal.name, meal.period);
+
+    return (
+      <article
+        key={meal.id}
+        className="ck-panel rounded-3xl overflow-hidden flex flex-col justify-between group"
+      >
+        <div className="relative h-36 overflow-hidden border-b border-[var(--ck-border)] bg-[var(--ck-surface-alt)]">
+          <img
+            src={imgPath}
+            alt={meal.name}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+          <div className="absolute bottom-2.5 left-3.5 right-3.5 flex items-center justify-between text-[11px] font-semibold text-white">
+            <span>{meal.period}</span>
+            <span className="font-mono-num">
+              {formatNaira(meal.estimatedCostMin)}–{formatNaira(meal.estimatedCostMax)}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-3.5 flex-1 flex flex-col justify-between">
+          <div className="space-y-1">
+            <h3 className="font-editorial font-bold text-base leading-snug">{meal.name}</h3>
+            <p className="text-xs text-[var(--ck-text-muted)]">
+              {meal.servings} serving(s) · {meal.neededIngredients.length} to buy
+              {meal.pantryIngredients.length > 0 ? ` · ${meal.pantryIngredients.length} in pantry` : ''}
+            </p>
+          </div>
+
+          <div className="space-y-2.5 pt-3 border-t border-[var(--ck-border)]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--ck-text-muted)]">Servings</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void updateMealServings(meal.id, meal.servings - 1)}
+                  className="w-8 h-8 rounded-lg border border-[var(--ck-border)] bg-[var(--ck-bg)] font-bold"
+                >
+                  −
+                </button>
+                <span className="font-mono-num font-semibold w-5 text-center">{meal.servings}</span>
+                <button
+                  type="button"
+                  onClick={() => void updateMealServings(meal.id, meal.servings + 1)}
+                  className="w-8 h-8 rounded-lg border border-[var(--ck-border)] bg-[var(--ck-bg)] font-bold"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDetailMeal(meal)}
+                className="px-2.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] text-xs font-semibold min-h-[38px] hover:bg-[var(--ck-surface-alt)]"
+              >
+                Recipe
+              </button>
+              <button
+                type="button"
+                onClick={() => setReplaceModalMeal({ meal, cheaperOnly: false })}
+                className="px-2.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] text-xs font-semibold min-h-[38px] hover:bg-[var(--ck-surface-alt)]"
+              >
+                Swap
+              </button>
+              <button
+                type="button"
+                onClick={() => setReplaceModalMeal({ meal, cheaperOnly: true })}
+                className="px-2.5 py-2 rounded-xl border border-[var(--ck-primary)] text-[var(--ck-primary)] text-xs font-semibold min-h-[38px] inline-flex items-center justify-center gap-1 hover:bg-[var(--ck-success-bg)]"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Cheaper</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void removePlannedMeal(meal.id)}
+                className="px-2.5 py-2 rounded-xl border border-[var(--ck-border)] text-[var(--ck-danger)] text-xs font-semibold min-h-[38px] inline-flex items-center justify-center gap-1 hover:bg-[var(--ck-danger-bg)]"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Remove</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-[var(--ck-text-muted)]">
+            Every swap updates your grocery ledger automatically while keeping shared staples balanced.
+          </p>
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">Culinary Timetable</h1>
+        </div>
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await regenerateEntirePlan();
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="ck-btn-lift inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-xs font-semibold min-h-[42px] whitespace-nowrap shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+          <span>Regenerate Full Plan</span>
+        </button>
+      </div>
+
+      {/* Mobile Day Selector Tabs */}
+      <div className="lg:hidden space-y-4">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {days.map((d, idx) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => setActiveDayIdx(idx)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 min-h-[40px] border ${
+                activeDayIdx === idx
+                  ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]'
+                  : 'bg-[var(--ck-surface)] border-[var(--ck-border)] text-[var(--ck-text-muted)]'
+              }`}
+            >
+              {d}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between">
+          <h2 className="font-editorial text-xl font-bold">{days[activeDayIdx]}</h2>
+          <button
+            type="button"
+            onClick={() => void regenerateDayMeals(activeDayIdx)}
+            className="text-xs font-semibold text-[var(--ck-primary)] hover:underline"
+          >
+            Refresh day
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          {periods.map((period) => {
+            const meal = meals.find((m) => m.dayIndex === activeDayIdx && m.period === period);
+            return renderMealCard(meal, activeDayIdx, days[activeDayIdx] || `Day ${activeDayIdx + 1}`, period);
+          })}
+        </div>
+      </div>
+
+      {/* Desktop Weekly Timetable Layout */}
+      <div className="hidden lg:block space-y-8">
+        {days.map((dayLabel, dayIndex) => (
+          <section key={`${dayLabel}_${dayIndex}`} className="space-y-3.5">
+            <div className="flex items-center justify-between border-b border-[var(--ck-border)] pb-2.5">
+              <div className="flex items-baseline gap-3">
+                <span className="font-mono-num text-xs font-semibold text-[var(--ck-primary)]">
+                  0{dayIndex + 1}
+                </span>
+                <h2 className="font-editorial text-xl font-bold">{dayLabel}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => void regenerateDayMeals(dayIndex)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ck-primary)] hover:underline"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh {dayLabel}</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-5">
+              {periods.map((period) => {
+                const meal = meals.find((m) => m.dayIndex === dayIndex && m.period === period);
+                return renderMealCard(meal, dayIndex, dayLabel, period);
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {/* Meal Details Modal */}
+      {detailMeal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+          <div className="ck-panel w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold text-[var(--ck-primary)]">
+                  {detailMeal.dayLabel} · {detailMeal.period} · {detailMeal.servings} serving(s)
+                </p>
+                <h3 className="font-editorial text-2xl font-bold mt-1">{detailMeal.name}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailMeal(null)}
+                className="px-3 py-1.5 rounded-xl border border-[var(--ck-border)] text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-4 rounded-2xl bg-[var(--ck-bg)] border border-[var(--ck-border)] space-y-1.5">
+                <p className="font-bold">Already in Pantry</p>
+                {detailMeal.pantryIngredients.length > 0 ? (
+                  <ul className="list-disc pl-4 space-y-0.5 text-[var(--ck-text-muted)]">
+                    {detailMeal.pantryIngredients.map((i) => (
+                      <li key={i}>{i}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-[var(--ck-text-muted)]">None from this meal</p>
+                )}
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[var(--ck-bg)] border border-[var(--ck-border)] space-y-1.5">
+                <p className="font-bold">Ingredients to Buy</p>
+                <ul className="list-disc pl-4 space-y-0.5 text-[var(--ck-text-muted)]">
+                  {detailMeal.neededIngredients.map((i) => (
+                    <li key={i}>{i}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {detailMeal.cookingSteps.length > 0 && (
+              <div className="space-y-2 pt-1">
+                <h4 className="font-editorial font-bold text-base">Kitchen Method</h4>
+                <ol className="list-decimal pl-5 space-y-1.5 text-sm text-[var(--ck-text-muted)] leading-relaxed">
+                  {detailMeal.cookingSteps.map((step, i) => (
+                    <li key={i}>{step}</li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Replace / Cheaper Alternative Modal */}
+      {replaceModalMeal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+          <div className="ck-panel w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-editorial text-xl font-bold">
+                  {replaceModalMeal.cheaperOnly ? 'Cheaper Alternatives' : 'Swap Dish'}
+                </h3>
+                <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">
+                  Replacing {replaceModalMeal.meal.name} · {replaceModalMeal.meal.dayLabel}{' '}
+                  {replaceModalMeal.meal.period}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplaceModalMeal(null)}
+                className="px-3 py-1.5 rounded-xl border border-[var(--ck-border)] text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {alternatives.map(({ template, estMin, estMax }) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  onClick={async () => {
+                    await replacePlannedMeal(replaceModalMeal.meal.id, template);
+                    setReplaceModalMeal(null);
+                  }}
+                  className="w-full text-left p-4 rounded-2xl border border-[var(--ck-border)] bg-[var(--ck-bg)] hover:bg-[var(--ck-surface-alt)] flex items-center justify-between gap-3 transition-colors"
+                >
+                  <div>
+                    <p className="font-semibold text-sm">{template.name}</p>
+                    <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">
+                      {template.ingredients.length} ingredients · {template.budgetTier}
+                    </p>
+                  </div>
+                  <span className="font-mono-num text-xs font-bold shrink-0">
+                    {formatNaira(estMin)}–{formatNaira(estMax)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Meal Add Modal */}
+      {addSlot && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+          <div className="ck-panel w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl p-6 space-y-4">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="font-editorial text-xl font-bold">
+                  Add Dish · {addSlot.dayLabel} {addSlot.period}
+                </h3>
+                <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">
+                  Filtered by your diet, allergies, and dislikes.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddSlot(null)}
+                className="px-3 py-1.5 rounded-xl border border-[var(--ck-border)] text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {manualCandidates.map((tpl: MealTemplate) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={async () => {
+                    await addManualMeal(addSlot.dayIndex, addSlot.dayLabel, addSlot.period, tpl);
+                    setAddSlot(null);
+                  }}
+                  className="w-full text-left p-4 rounded-2xl border border-[var(--ck-border)] bg-[var(--ck-bg)] hover:bg-[var(--ck-surface-alt)] transition-colors"
+                >
+                  <p className="font-semibold text-sm">{tpl.name}</p>
+                  <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">
+                    {tpl.ingredients.map((i) => i.itemName.split('(')[0].trim()).join(', ')}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

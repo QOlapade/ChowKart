@@ -1,0 +1,242 @@
+import React from 'react';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
+import { AppShell } from './components/AppShell';
+import { ChowKartLogo } from './components/ChowKartLogo';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { PlanProvider } from './context/PlanContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { AdminPricesPage } from './pages/AdminPricesPage';
+import { LoginPage, RegisterPage } from './pages/AuthPages';
+import { ChowiePage } from './pages/ChowiePage';
+import { GroceryListPage } from './pages/GroceryListPage';
+import { HomePage } from './pages/HomePage';
+import { MarketModePage } from './pages/MarketModePage';
+import { MarketsPricePage } from './pages/MarketsPricePage';
+import { MealsPage } from './pages/MealsPage';
+import { OnboardingPage } from './pages/OnboardingPage';
+import { PlannerPage } from './pages/PlannerPage';
+import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
+import { WelcomePage } from './pages/WelcomePage';
+
+const FullScreenLoader: React.FC = () => (
+  <div className="min-h-screen bg-[var(--ck-bg)] text-[var(--ck-text)] flex flex-col items-center justify-center p-6 gap-4">
+    <ChowKartLogo />
+    <p className="text-sm text-[var(--ck-text-muted)]">Loading your kitchen plan…</p>
+  </div>
+);
+
+const RootRedirect: React.FC = () => {
+  const { user, isGuest, authReady, profile, profileLoading } = useAuth();
+  if (!authReady && !isGuest) return <FullScreenLoader />;
+  if (user && profileLoading) return <FullScreenLoader />;
+  if (user || isGuest) {
+    if (profile && !profile.onboardingCompleted) {
+      return <Navigate to="/onboarding" replace />;
+    }
+    return <Navigate to="/home" replace />;
+  }
+  return <Navigate to="/welcome" replace />;
+};
+
+const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, isGuest, authReady, profile, profileLoading } = useAuth();
+  if (!authReady && !isGuest) return <FullScreenLoader />;
+  if (user && profileLoading) return <FullScreenLoader />;
+  if (user || isGuest) {
+    if (profile && !profile.onboardingCompleted) {
+      return <Navigate to="/onboarding" replace />;
+    }
+    return <Navigate to="/home" replace />;
+  }
+  return <>{children}</>;
+};
+
+const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, isGuest, authReady } = useAuth();
+  if (!authReady && !isGuest) return <FullScreenLoader />;
+  if (!user && !isGuest) return <Navigate to="/welcome" replace />;
+  return <AppShell>{children}</AppShell>;
+};
+
+const OnboardingRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, isGuest, authReady } = useAuth();
+  if (!authReady && !isGuest) return <FullScreenLoader />;
+  if (!user && !isGuest) return <Navigate to="/welcome" replace />;
+  return <>{children}</>;
+};
+
+const MarketsRoute: React.FC = () => {
+  const { user, isGuest, authReady } = useAuth();
+  if (!authReady && !isGuest) return <FullScreenLoader />;
+  if (user || isGuest) {
+    return (
+      <AppShell>
+        <MarketsPricePage />
+      </AppShell>
+    );
+  }
+  return (
+    <div className="min-h-screen bg-[var(--ck-bg)] text-[var(--ck-text)] flex flex-col">
+      <header className="w-full max-w-6xl mx-auto px-4 lg:px-8 h-16 flex items-center justify-between gap-4 border-b border-[var(--ck-border)] bg-[var(--ck-surface)]">
+        <Link to="/welcome">
+          <ChowKartLogo />
+        </Link>
+        <div className="flex items-center gap-3">
+          <Link to="/login" className="text-sm font-medium text-[var(--ck-text-muted)] hover:text-[var(--ck-text)]">
+            Sign in
+          </Link>
+          <Link
+            to="/register"
+            className="px-4 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[40px] inline-flex items-center"
+          >
+            Create account
+          </Link>
+        </div>
+      </header>
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-8 py-6">
+        <MarketsPricePage />
+      </main>
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <ThemeProvider>
+        <AuthProvider>
+          <PlanProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/" element={<RootRedirect />} />
+                <Route
+                  path="/welcome"
+                  element={
+                    <PublicOnlyRoute>
+                      <WelcomePage />
+                    </PublicOnlyRoute>
+                  }
+                />
+                <Route
+                  path="/register"
+                  element={
+                    <PublicOnlyRoute>
+                      <RegisterPage />
+                    </PublicOnlyRoute>
+                  }
+                />
+                <Route
+                  path="/login"
+                  element={
+                    <PublicOnlyRoute>
+                      <LoginPage />
+                    </PublicOnlyRoute>
+                  }
+                />
+                <Route
+                  path="/onboarding"
+                  element={
+                    <OnboardingRoute>
+                      <OnboardingPage />
+                    </OnboardingRoute>
+                  }
+                />
+                <Route
+                  path="/home"
+                  element={
+                    <ProtectedRoute>
+                      <HomePage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/planner"
+                  element={
+                    <ProtectedRoute>
+                      <PlannerPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/plan"
+                  element={
+                    <ProtectedRoute>
+                      <PlannerPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/grocery-list"
+                  element={
+                    <ProtectedRoute>
+                      <GroceryListPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/grocery"
+                  element={
+                    <ProtectedRoute>
+                      <GroceryListPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/meals"
+                  element={
+                    <ProtectedRoute>
+                      <MealsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/market-mode"
+                  element={
+                    <ProtectedRoute>
+                      <MarketModePage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/chowie"
+                  element={
+                    <ProtectedRoute>
+                      <ChowiePage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="/markets" element={<MarketsRoute />} />
+                <Route
+                  path="/profile"
+                  element={
+                    <ProtectedRoute>
+                      <ProfileSettingsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings"
+                  element={
+                    <ProtectedRoute>
+                      <ProfileSettingsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/prices"
+                  element={
+                    <ProtectedRoute>
+                      <AdminPricesPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </BrowserRouter>
+          </PlanProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
+  );
+}

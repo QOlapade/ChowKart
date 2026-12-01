@@ -1,0 +1,41 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="512" height="512" rx="112" fill="#F8F0E4"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#086A36" stroke-opacity="0.14" stroke-width="4"/>
+
+  {/* Centered ChowKart Emblem: Green 3-Check Clipboard + Golden Mango K-Cart */}
+  <g transform="translate(62, 114)">
+    {/* Green Clipboard */}
+    <rect x="10" y="32" width="144" height="194" rx="24" fill="#FFFFFF" stroke="#086A36" stroke-width="16"/>
+    <rect x="52" y="14" width="60" height="30" rx="13" fill="#086A36"/>
+    <circle cx="82" cy="14" r="12" fill="#086A36"/>
+
+    <path d="M36 92L48 104L71 78" stroke="#086A36" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="84" y="86" width="48" height="13" rx="6.5" fill="#086A36"/>
+
+    <path d="M36 138L48 150L71 124" stroke="#086A36" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="84" y="132" width="48" height="13" rx="6.5" fill="#086A36"/>
+
+    <path d="M36 184L48 196L71 170" stroke="#086A36" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="84" y="178" width="48" height="13" rx="6.5" fill="#086A36"/>
+
+    {/* Golden K-Cart */}
+    <g transform="translate(174, 16)">
+      <path d="M8 22H52C62 22 69 29 72 40L90 176H208" stroke="#F9A602" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M100 132L208 42" stroke="#F9A602" stroke-width="32" stroke-linecap="round"/>
+      <path d="M82 104H218L204 174H92L82 104Z" fill="#F9A602" stroke="#F9A602" stroke-width="6" stroke-linejoin="round"/>
+
+      <rect x="100" y="116" width="22" height="17" rx="4" fill="#FFFDF8"/>
+      <rect x="129" y="116" width="22" height="17" rx="4" fill="#FFFDF8"/>
+      <rect x="158" y="116" width="22" height="17" rx="4" fill="#FFFDF8"/>
+      <rect x="187" y="116" width="20" height="17" rx="4" fill="#FFFDF8"/>
+
+      <rect x="103" y="142" width="20" height="17" rx="4" fill="#FFFDF8"/>
+      <rect x="131" y="142" width="20" height="17" rx="4" fill="#FFFDF8"/>
+      <rect x="159" y="142" width="20" height="17" rx="4" fill="#FFFDF8"/>
+      <rect x="186" y="142" width="18" height="17" rx="4" fill="#FFFDF8"/>
+
+      <circle cx="112" cy="212" r="17" fill="#FFFDF8" stroke="#F9A602" stroke-width="13"/>
+      <circle cx="182" cy="212" r="17" fill="#FFFDF8" stroke="#F9A602" stroke-width="13"/>
+    </g>
+  </g>
+</svg>

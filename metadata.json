@@ -1,0 +1,6 @@
+{
+  "name": "ChowKart",
+  "description": "Structure makes good food effortless. Nigerian food budgeting, grocery planning, local market price intelligence, and meal management.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
