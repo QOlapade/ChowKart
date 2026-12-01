@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
-import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
+import { formatNaira } from '../lib/plannerEngine';
 import type {
   ChowieMessage,
   ChowieThread,
@@ -126,49 +126,7 @@ export const ChowiePage: React.FC = () => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, sending]);
 
-  const userContextPayload = useMemo(() => {
-    const totals = activePlan ? recalculateGroceryTotals(groceryItems, activePlan.totalBudget) : null;
-    return {
-      location: profile?.locationState
-        ? `${profile.locationArea}, ${profile.locationState}`
-        : activePlan?.locationArea || 'Nigeria',
-      preferredMarket: profile?.preferredMarketName || activePlan?.marketName || 'Local Market',
-      household: {
-        adults: activePlan?.householdAdults ?? profile?.householdAdults ?? 1,
-        children: activePlan?.householdChildren ?? profile?.householdChildren ?? 0,
-      },
-      dietType: activePlan?.dietType ?? profile?.dietType ?? 'none',
-      allergies: activePlan?.allergies ?? profile?.allergies ?? [],
-      dislikes: activePlan?.dislikes ?? profile?.dislikes ?? [],
-      pantryItems: activePlan?.pantryItems ?? profile?.pantryItems ?? [],
-      activePlan: activePlan
-        ? {
-            title: activePlan.title,
-            totalBudgetNgn: activePlan.totalBudget,
-            durationDays: activePlan.durationDays,
-            estimatedMinTotalNgn: totals?.estimatedMinTotal ?? activePlan.estimatedMinTotal,
-            estimatedMaxTotalNgn: totals?.estimatedMaxTotal ?? activePlan.estimatedMaxTotal,
-            remainingAtMaxEstimateNgn: totals?.remainingAtMaxEstimate ?? 0,
-            groceryItems: groceryItems.map((g) => ({
-              name: g.name,
-              category: g.category,
-              quantity: g.quantity,
-              unit: g.unit,
-              lineTotalMin: g.lineTotalMin,
-              lineTotalMax: g.lineTotalMax,
-              isPurchased: g.isPurchased,
-            })),
-            meals: meals.map((m) => ({
-              day: m.dayLabel,
-              period: m.period,
-              name: m.name,
-              servings: m.servings,
-              estRangeNgn: [m.estimatedCostMin, m.estimatedCostMax],
-            })),
-          }
-        : null,
-    };
-  }, [activePlan, groceryItems, meals, profile]);
+  const [memoryNote, setMemoryNote] = useState<string | null>(null);
 
   const startNewThread = () => {
     setActiveThreadId(null);
@@ -264,15 +222,19 @@ export const ChowiePage: React.FC = () => {
             'Content-Type': 'application/json',
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
+          // Chowie loads everything the user saved in the app on the server, from their own account.
           body: JSON.stringify({
             messages: historyForApi,
-            context: userContextPayload,
+            activePlanId: activePlan?.id ?? null,
+            threadId,
           }),
         });
 
         const data = (await res.json()) as {
           reply?: string;
           proposedActions?: ProposedChowieAction[];
+          memoriesSaved?: string[];
+          memoriesForgotten?: string[];
           error?: string;
           message?: string;
         };
@@ -283,6 +245,17 @@ export const ChowiePage: React.FC = () => {
           setSending(false);
           return;
         }
+
+        const saved = Array.isArray(data.memoriesSaved) ? data.memoriesSaved : [];
+        const forgotten = Array.isArray(data.memoriesForgotten) ? data.memoriesForgotten : [];
+        setMemoryNote(
+          saved.length + forgotten.length > 0
+            ? [
+                ...saved.map((f) => `Chowie will remember: ${f}`),
+                ...forgotten.map((f) => `Chowie forgot: ${f}`),
+              ].join(' · ')
+            : null
+        );
 
         const assistantMsgId = `msg_${Date.now()}_a`;
         const proposed = Array.isArray(data.proposedActions) ? data.proposedActions : [];
@@ -324,7 +297,6 @@ export const ChowiePage: React.FC = () => {
       messages,
       sending,
       user,
-      userContextPayload,
     ]
   );
 
@@ -618,6 +590,14 @@ export const ChowiePage: React.FC = () => {
             </div>
           )}
 
+          {memoryNote && (
+            <p role="status" className="mx-1 rounded-xl border border-[var(--ck-primary)] px-3 py-2 text-xs font-medium text-[var(--ck-primary)]">
+              {memoryNote}{' '}
+              <Link to="/profile#chowie-memory" className="underline font-semibold">
+                Manage
+              </Link>
+            </p>
+          )}
           {lastError && (
             <div
               role="alert"

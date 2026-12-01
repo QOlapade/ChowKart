@@ -9,6 +9,7 @@ import {
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
+import { ChowieMemoryPanel } from '../components/ChowieMemoryPanel';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
@@ -485,6 +486,8 @@ export const ProfileSettingsPage: React.FC = () => {
           </div>
         )}
       </section>
+
+      <ChowieMemoryPanel />
 
       {/* Privacy & Account Controls */}
       <section className="ck-panel rounded-3xl p-6 space-y-4">

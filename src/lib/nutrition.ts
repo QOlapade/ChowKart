@@ -1,0 +1,242 @@
+import { FOOD_CATALOG, SAMPLE_MARKET_PRICES } from '../data/nigerianCatalog';
+import type { DietType, GroceryItem, MarketPrice, MealTemplate, PlannedMeal } from '../types/chowkart';
+import { lookupItemPrice } from './plannerEngine';
+
+/**
+ * Balanced eating, the simple way: every day should include
+ *  - an ENERGY food (rice, garri, yam, bread…),
+ *  - a PROTEIN food (eggs, fish, beans, chicken…), and
+ *  - VEGETABLES or FRUIT (ugu, okro, tomatoes, oranges…).
+ * This follows the "plate" idea in Nigeria's food-based dietary guidelines.
+ * When money is tight we swap to a cheaper food in the SAME group (e.g. chicken
+ * → eggs or panla fish), never drop the group.
+ */
+
+export type FoodGroup = 'energy' | 'protein' | 'vegetables' | 'fruit' | 'fats';
+export type PlateGroup = 'energy' | 'protein' | 'vegFruit';
+
+export const PLATE_LABEL: Record<PlateGroup, string> = {
+  energy: 'Energy food',
+  protein: 'Protein',
+  vegFruit: 'Vegetables or fruit',
+};
+
+/** Food groups per catalog item. Onions, seasoning and tomato paste only add flavour. */
+export const FOOD_GROUPS: Record<string, FoodGroup[]> = {
+  'Rice (Local / Long Grain)': ['energy'],
+  'Honey Beans (Oloyin)': ['protein', 'energy'],
+  'Garri (Ijebu / Yellow)': ['energy'],
+  'Yam (Medium Tuber)': ['energy'],
+  'Ripe Plantain': ['energy', 'fruit'],
+  'Spaghetti (500g Pack)': ['energy'],
+  'Semovita / Wheat Flour (1kg)': ['energy'],
+  'Instant Noodles (Super Pack)': ['energy'],
+  'Agege / Sliced Bread (Loaf)': ['energy'],
+  'Ogi / Akamu (Fresh Pap Wrap)': ['energy'],
+  'Fresh Tomatoes': ['vegetables'],
+  'Tatashe & Rodo (Pepper Mix)': ['vegetables'],
+  'Red Onions': [],
+  'Ugu (Fluted Pumpkin Leaves)': ['vegetables'],
+  'Fresh Okro': ['vegetables'],
+  'Egusi (Ground Melon Seeds)': ['protein', 'fats'],
+  'Red Palm Oil (75cl Bottle)': ['fats'],
+  'Groundnut / Vegetable Oil (75cl)': ['fats'],
+  'Eggs (Fresh Poultry)': ['protein'],
+  'Titus / Mackerel Fish': ['protein'],
+  'Panla / Hake Fish (Budget)': ['protein'],
+  'Chicken (Frozen Cuts)': ['protein'],
+  'Ground Crayfish': ['protein'],
+  'Seasoning Cubes & Salt Pack': [],
+  'Tomato Paste (70g Sachet)': [],
+  'Roasted Groundnut & Milk Sachet': ['protein', 'fats'],
+  'Sweet Oranges / Watermelon Slice': ['fruit'],
+};
+
+/** Crayfish is used in small amounts: it adds protein but doesn't make a meal's protein on its own. */
+const LIGHT_PROTEIN = new Set(['Ground Crayfish']);
+
+export function groupsOf(itemName: string): FoodGroup[] {
+  return FOOD_GROUPS[itemName] || [];
+}
+
+/** Which plate groups a meal covers. */
+export function mealPlate(ingredients: string[]): Set<PlateGroup> {
+  const plate = new Set<PlateGroup>();
+  for (const name of ingredients) {
+    const g = groupsOf(name);
+    if (g.includes('energy')) plate.add('energy');
+    if (g.includes('protein') && !LIGHT_PROTEIN.has(name)) plate.add('protein');
+    if (g.includes('vegetables') || g.includes('fruit')) plate.add('vegFruit');
+  }
+  return plate;
+}
+
+export interface DayBalance {
+  dayIndex: number;
+  dayLabel: string;
+  covered: PlateGroup[];
+  missing: PlateGroup[];
+  balanced: boolean;
+}
+
+const ALL_GROUPS: PlateGroup[] = ['energy', 'protein', 'vegFruit'];
+
+/** Check each planned day for energy, protein and vegetables/fruit. */
+export function planBalance(meals: Pick<PlannedMeal, 'dayIndex' | 'dayLabel' | 'ingredients'>[]): DayBalance[] {
+  const days = new Map<number, { label: string; plate: Set<PlateGroup> }>();
+  for (const m of meals) {
+    const d = days.get(m.dayIndex) || { label: m.dayLabel, plate: new Set<PlateGroup>() };
+    for (const g of mealPlate(m.ingredients)) d.plate.add(g);
+    days.set(m.dayIndex, d);
+  }
+  return [...days.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([dayIndex, d]) => {
+      const missing = ALL_GROUPS.filter((g) => !d.plate.has(g));
+      return { dayIndex, dayLabel: d.label, covered: ALL_GROUPS.filter((g) => d.plate.has(g)), missing, balanced: missing.length === 0 };
+    });
+}
+
+// ── Affordable alternatives ───────────────────────────────────────────────
+
+/**
+ * A normal adult portion of each food that can stand in for another in its
+ * group (main proteins, vegetables, fruit), used to compare value for money.
+ * Egusi and groundnut count towards a balanced plate but aren't offered as
+ * swaps: they're soup bases and snacks, not a main protein.
+ */
+const PORTION: Record<string, { qty: number; unit: string; label: string }> = {
+  'Eggs (Fresh Poultry)': { qty: 2, unit: 'pieces', label: '2 eggs' },
+  'Titus / Mackerel Fish': { qty: 0.5, unit: 'pieces', label: '½ titus fish' },
+  'Panla / Hake Fish (Budget)': { qty: 0.5, unit: 'pieces', label: '½ panla fish' },
+  'Chicken (Frozen Cuts)': { qty: 0.2, unit: 'kg', label: '200 g chicken' },
+  'Honey Beans (Oloyin)': { qty: 0.35, unit: 'derica', label: 'a plate of beans (⅓ derica)' },
+  'Ugu (Fluted Pumpkin Leaves)': { qty: 0.25, unit: 'bunch', label: '¼ bunch ugu' },
+  'Fresh Okro': { qty: 0.25, unit: 'heap', label: '¼ heap okro' },
+  'Fresh Tomatoes': { qty: 0.1, unit: 'paint rubber', label: 'a few tomatoes' },
+  'Tatashe & Rodo (Pepper Mix)': { qty: 0.25, unit: 'heap', label: '¼ heap pepper mix' },
+  'Sweet Oranges / Watermelon Slice': { qty: 0.25, unit: 'heap', label: '2 oranges' },
+  'Ripe Plantain': { qty: 0.2, unit: 'bunch', label: '1 plantain' },
+};
+
+export interface PortionCost {
+  itemName: string;
+  group: 'protein' | 'vegFruit';
+  portion: string;
+  /** Mid-range price of one portion at the user's market. */
+  costPerPortion: number;
+}
+
+/** Can this person eat this food? (diet, allergies, dislikes) */
+export function foodAllowed(itemName: string, dietType: DietType, allergies: string[], dislikes: string[]): boolean {
+  const food = FOOD_CATALOG.find((f) => f.name === itemName);
+  if (!food) return true;
+  if (dietType !== 'none' && food.dietaryExclusion.includes(dietType)) return false;
+  const words = [food.name, ...food.localAliases].map((w) => w.toLowerCase());
+  const hit = (list: string[]) =>
+    list.some((raw) => {
+      const a = raw.toLowerCase().trim();
+      return a.length > 0 && (food.allergenTags.some((t) => t.includes(a) || a.includes(t)) || words.some((w) => w.includes(a)));
+    });
+  return !hit(allergies) && !hit(dislikes);
+}
+
+/** Proteins and vegetables/fruit the person can eat, cheapest portion first, at their market. */
+export function affordableChoices(
+  marketId: string,
+  dietType: DietType,
+  allergies: string[],
+  dislikes: string[],
+  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
+): PortionCost[] {
+  const out: PortionCost[] = [];
+  for (const [itemName, p] of Object.entries(PORTION)) {
+    if (!foodAllowed(itemName, dietType, allergies, dislikes)) continue;
+    const groups = groupsOf(itemName);
+    const group = groups.includes('protein') ? 'protein' : groups.includes('vegetables') || groups.includes('fruit') ? 'vegFruit' : null;
+    if (!group) continue;
+    const price = lookupItemPrice(itemName, marketId, p.unit, allPrices);
+    const mid = (price.unitPriceMin + price.unitPriceMax) / 2;
+    out.push({ itemName, group, portion: p.label, costPerPortion: Math.round((mid * p.qty) / 10) * 10 });
+  }
+  return out.sort((a, b) => a.costPerPortion - b.costPerPortion);
+}
+
+export interface SwapSuggestion {
+  fromItem: string;
+  toItem: string;
+  group: 'protein' | 'vegFruit';
+  /** Same number of portions, in the new food's unit. */
+  quantity: number;
+  unit: string;
+  unitPriceMin: number;
+  unitPriceMax: number;
+  saveMin: number;
+  saveMax: number;
+  why: string;
+}
+
+/**
+ * For each pricey protein or vegetable on a grocery list, the cheapest food
+ * from the same group that gives the same number of portions and saves money.
+ */
+export function cheaperSwaps(
+  items: Pick<GroceryItem, 'name' | 'quantity' | 'unit' | 'lineTotalMin' | 'lineTotalMax' | 'isPurchased'>[],
+  marketId: string,
+  dietType: DietType,
+  allergies: string[],
+  dislikes: string[],
+  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
+): SwapSuggestion[] {
+  const choices = affordableChoices(marketId, dietType, allergies, dislikes, allPrices);
+  const onList = new Set(items.map((i) => i.name));
+  const out: SwapSuggestion[] = [];
+
+  for (const item of items) {
+    if (item.isPurchased) continue;
+    const from = PORTION[item.name];
+    if (!from || item.unit !== from.unit) continue;
+    const group = groupsOf(item.name).includes('protein') ? 'protein' : 'vegFruit';
+    const portions = item.quantity / from.qty;
+    const currentPerPortion = (item.lineTotalMin + item.lineTotalMax) / 2 / Math.max(portions, 0.01);
+
+    const best = choices.find(
+      (c) => c.group === group && c.itemName !== item.name && !onList.has(c.itemName) && c.costPerPortion < currentPerPortion * 0.8
+    );
+    if (!best) continue;
+    const to = PORTION[best.itemName];
+    const qtyRaw = portions * to.qty;
+    const quantity = ['pieces', 'sachet'].includes(to.unit) ? Math.max(1, Math.ceil(qtyRaw)) : Math.max(0.25, Math.ceil(qtyRaw * 4) / 4);
+    const price = lookupItemPrice(best.itemName, marketId, to.unit, allPrices);
+    const newMin = Math.round(quantity * price.unitPriceMin);
+    const newMax = Math.round(quantity * price.unitPriceMax);
+    const saveMin = Math.max(0, item.lineTotalMin - newMin);
+    const saveMax = Math.max(0, item.lineTotalMax - newMax);
+    if (saveMax < 300) continue;
+    out.push({
+      fromItem: item.name,
+      toItem: best.itemName,
+      group,
+      quantity,
+      unit: to.unit,
+      unitPriceMin: price.unitPriceMin,
+      unitPriceMax: price.unitPriceMax,
+      saveMin,
+      saveMax,
+      why:
+        group === 'protein'
+          ? `Same number of protein portions (${Math.round(portions)}) for less money.`
+          : `Same number of vegetable portions (${Math.round(portions)}) for less money.`,
+    });
+  }
+  return out.sort((a, b) => b.saveMax - a.saveMax);
+}
+
+/** Meals that would fill a missing group, cheapest first (used to fix an unbalanced day). */
+export function mealsThatAdd(
+  group: PlateGroup,
+  pool: MealTemplate[],
+  costOf: (t: MealTemplate) => number
+): MealTemplate[] {
+  return pool.filter((t) => mealPlate(t.ingredients.map((i) => i.itemName)).has(group)).sort((a, b) => costOf(a) - costOf(b));
+}
