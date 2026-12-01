@@ -14,6 +14,7 @@ import {
 import { NIGERIAN_BUDGET_TIPS, NIGERIAN_PANTRY_STAPLES } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
+import { StockAlerts } from '../components/StockAlerts';
 import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
 
 function getMealThumbnail(name: string): string {
@@ -120,6 +121,8 @@ export const HomePage: React.FC = () => {
           )}
         </div>
       </header>
+
+      <StockAlerts />
 
       {/* Main Budget Sanctuary Hero */}
       {loadingPlan ? (

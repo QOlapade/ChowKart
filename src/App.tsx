@@ -3,9 +3,11 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ChowKartLogo } from './components/ChowKartLogo';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { KitchenStockPage } from './pages/KitchenStockPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { PlanProvider } from './context/PlanContext';
+import { StockProvider } from './context/StockContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AdminPricesPage } from './pages/AdminPricesPage';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
@@ -107,6 +109,7 @@ export default function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
+          <StockProvider>
           <PlanProvider>
             <BrowserRouter>
               <Routes>
@@ -185,6 +188,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/kitchen-stock"
+                  element={
+                    <ProtectedRoute>
+                      <KitchenStockPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="/meals"
                   element={
                     <ProtectedRoute>
@@ -237,6 +248,7 @@ export default function App() {
               </Routes>
             </BrowserRouter>
           </PlanProvider>
+          </StockProvider>
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

@@ -14,6 +14,7 @@ import {
   UserCircle2,
   WifiOff,
   X,
+  Package,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
@@ -25,6 +26,7 @@ const PRIMARY_NAV = [
   { to: '/planner', label: 'Planner', icon: SlidersHorizontal },
   { to: '/grocery-list', label: 'Groceries', icon: ShoppingBasket },
   { to: '/meals', label: 'Meals', icon: CalendarDays },
+  { to: '/kitchen-stock', label: 'Stock', icon: Package },
   { to: '/markets', label: 'Markets', icon: Store },
   { to: '/chowie', label: 'Chowie', icon: MessageCircleHeart },
 ];
@@ -310,13 +312,14 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
 
       <nav
         aria-label="Mobile quick navigation"
-        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-2 py-1.5 grid grid-cols-5 gap-1"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-2 py-1.5 grid grid-cols-6 gap-1"
       >
         {[
           { to: '/home', label: 'Kitchen', icon: Home },
           { to: '/planner', label: 'Plan', icon: SlidersHorizontal },
           { to: '/grocery-list', label: 'List', icon: ShoppingBasket },
           { to: '/meals', label: 'Meals', icon: CalendarDays },
+          { to: '/kitchen-stock', label: 'Stock', icon: Package },
           { to: '/chowie', label: 'Chowie', icon: MessageCircleHeart },
         ].map((item) => {
           const Icon = item.icon;

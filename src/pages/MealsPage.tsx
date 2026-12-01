@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { CheckCircle2, ChefHat, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { usePlan } from '../context/PlanContext';
 import { formatNaira, getAlternativeMealsForSlot, isMealCompatible } from '../lib/plannerEngine';
@@ -34,7 +34,33 @@ export const MealsPage: React.FC = () => {
     addManualMeal,
     regenerateDayMeals,
     regenerateEntirePlan,
+    markMealCooked,
+    markMealNotCooked,
   } = usePlan();
+  const [cookNotice, setCookNotice] = useState<string | null>(null);
+  const [cookingId, setCookingId] = useState<string | null>(null);
+
+  const toggleCooked = async (meal: PlannedMeal) => {
+    setCookingId(meal.id);
+    try {
+      if (meal.cookedAt) {
+        await markMealNotCooked(meal.id);
+        setCookNotice(`${meal.name}: ingredients put back in your kitchen stock.`);
+      } else {
+        const { missing } = await markMealCooked(meal.id);
+        setCookNotice(
+          missing.length > 0
+            ? `Marked as cooked. Used what was in stock; not in your stock: ${missing.join(', ')}.`
+            : `Marked as cooked. Ingredients taken out of your kitchen stock.`
+        );
+      }
+    } catch (err) {
+      setCookNotice(err instanceof Error ? `Could not update: ${err.message}` : 'Could not update. Please try again.');
+    } finally {
+      setCookingId(null);
+      setTimeout(() => setCookNotice(null), 5000);
+    }
+  };
 
   const [activeDayIdx, setActiveDayIdx] = useState(0);
   const [detailMeal, setDetailMeal] = useState<PlannedMeal | null>(null);
@@ -148,6 +174,20 @@ export const MealsPage: React.FC = () => {
           </div>
 
           <div className="space-y-2.5 pt-3 border-t border-[var(--ck-border)]">
+            <button
+              type="button"
+              disabled={cookingId === meal.id}
+              onClick={() => void toggleCooked(meal)}
+              aria-pressed={Boolean(meal.cookedAt)}
+              className={`w-full px-3 py-2 rounded-xl text-xs font-semibold min-h-[40px] inline-flex items-center justify-center gap-1.5 disabled:opacity-60 ${
+                meal.cookedAt
+                  ? 'bg-[var(--ck-success-bg)] text-[var(--ck-success-text)] border border-[var(--ck-primary)]'
+                  : 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)]'
+              }`}
+            >
+              {meal.cookedAt ? <CheckCircle2 className="w-3.5 h-3.5" /> : <ChefHat className="w-3.5 h-3.5" />}
+              <span>{meal.cookedAt ? 'Cooked · tap to undo' : 'Mark as cooked'}</span>
+            </button>
             <div className="flex items-center justify-between text-xs">
               <span className="text-[var(--ck-text-muted)]">Servings</span>
               <div className="flex items-center gap-1.5">
@@ -234,6 +274,15 @@ export const MealsPage: React.FC = () => {
           <span>Regenerate Full Plan</span>
         </button>
       </div>
+
+      {cookNotice && (
+        <p role="status" className="rounded-2xl border border-[var(--ck-primary)] p-3 text-xs font-medium text-[var(--ck-primary)]">
+          {cookNotice}{' '}
+          <Link to="/kitchen-stock" className="underline font-semibold">
+            See kitchen stock
+          </Link>
+        </p>
+      )}
 
       {/* Mobile Day Selector Tabs */}
       <div className="lg:hidden space-y-4">
