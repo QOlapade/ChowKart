@@ -20,7 +20,8 @@
     "test:figures": "tsx --test tests/figureInputs.test.ts",
     "test:days": "tsx --test tests/planningDays.test.ts",
     "test:stocksuggest": "tsx --test tests/stockSuggestions.test.ts",
-    "test:plannerseed": "tsx --test tests/plannerSeed.test.ts"
+    "test:plannerseed": "tsx --test tests/plannerSeed.test.ts",
+    "build:catalog-seed": "tsx scripts/build-catalog-seed.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

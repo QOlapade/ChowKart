@@ -142,6 +142,8 @@ export interface MealTemplate {
   prepMinutes?: number;
   batchFriendly?: boolean;
   imagePath?: string;
+  /** The signed-in user's own (unpublished) recipe: the planner tries these first. */
+  ownRecipe?: boolean;
 }
 
 export interface Plan {

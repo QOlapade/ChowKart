@@ -18,7 +18,7 @@ import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { downloadGroceryListImage, formatGroceryListForShare } from '../lib/exportImage';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
-import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
+import { formatNaira, formatQty, qtyStep, recalculateGroceryTotals } from '../lib/plannerEngine';
 import type { GroceryCategory, GroceryItem } from '../types/chowkart';
 
 const CATEGORIES: Array<'All' | GroceryCategory> = [
@@ -413,7 +413,7 @@ export const GroceryListPage: React.FC = () => {
                             onClick={() =>
                               void updateGroceryItem(
                                 item.id,
-                                { quantity: Math.max(0.5, Number((item.quantity - 0.5).toFixed(2))) },
+                                { quantity: Math.max(qtyStep(item.unit), Number((item.quantity - qtyStep(item.unit)).toFixed(2))) },
                                 `Updated ${item.name}`
                               )
                             }
@@ -423,14 +423,14 @@ export const GroceryListPage: React.FC = () => {
                             −
                           </button>
                           <span className="font-mono-num text-sm font-semibold w-10 text-center">
-                            {item.quantity}
+                            {formatQty(item.quantity)}
                           </span>
                           <button
                             type="button"
                             onClick={() =>
                               void updateGroceryItem(
                                 item.id,
-                                { quantity: Number((item.quantity + 0.5).toFixed(2)) },
+                                { quantity: Number((item.quantity + qtyStep(item.unit)).toFixed(2)) },
                                 `Updated ${item.name}`
                               )
                             }

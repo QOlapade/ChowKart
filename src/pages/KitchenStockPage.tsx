@@ -6,6 +6,7 @@ import { CookFromStock } from '../components/CookFromStock.js';
 import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
 import { useAuth } from '../context/AuthContext.js';
 import { usePlan } from '../context/PlanContext.js';
+import { useCatalog } from '../context/CatalogContext';
 import { useStock } from '../context/StockContext';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
@@ -58,6 +59,7 @@ export const KitchenStockPage: React.FC = () => {
   const { profile } = useAuth();
   const { marketPrices } = usePlan();
   const { stock, groups, loading, addStock, updateStock, removeStock } = useStock();
+  const { version: catalogVersion } = useCatalog();
   const cookFromStock = useMemo(
     () =>
       suggestMealsFromStock({
@@ -72,7 +74,8 @@ export const KitchenStockPage: React.FC = () => {
         pantryItems: profile?.pantryItems || [],
         allPrices: marketPrices,
       }),
-    [stock, profile, marketPrices]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- catalogVersion: recipes and foods changed
+    [stock, profile, marketPrices, catalogVersion]
   );
   const stockBudgetLabel = `your ${formatNaira(profile?.defaultBudgetNgn || 18000)} default budget`;
   const [filter, setFilter] = useState<'all' | 'attention'>('all');
@@ -98,7 +101,8 @@ export const KitchenStockPage: React.FC = () => {
 
   const nameOptions = useMemo(
     () => [...new Set([...FOOD_CATALOG.map((f) => f.name), ...FOOD_CATALOG.flatMap((f) => f.localAliases)])],
-    []
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- FOOD_CATALOG changes with the catalogue version
+    [catalogVersion]
   );
 
   const active = groups.filter((g) => g.status !== 'empty');
