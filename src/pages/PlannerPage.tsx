@@ -12,6 +12,7 @@ import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFres
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
+import { useStock } from '../context/StockContext';
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
 import type { BudgetRescueOption, CookingStyle, DietType } from '../types/chowkart';
 
@@ -20,6 +21,7 @@ const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export const PlannerPage: React.FC = () => {
   const { user, profile, isGuest } = useAuth();
   const { marketPrices, createAndActivatePlan } = usePlan();
+  const { plannerStock, stock } = useStock();
   const navigate = useNavigate();
 
   const [title, setTitle] = useState('');
@@ -63,6 +65,7 @@ export const PlannerPage: React.FC = () => {
   const preview = useMemo(() => {
     return generatePlan(
       {
+        ...plannerStock(),
         userId: user?.uid || 'guest',
         title: title.trim() || undefined,
         totalBudget: Math.max(500, Number(budget) || 500),
@@ -102,6 +105,8 @@ export const PlannerPage: React.FC = () => {
     cookingStyle,
     includeLogisticsBuffer,
     marketPrices,
+    plannerStock,
+    stock, // re-estimate when kitchen stock changes
   ]);
 
   const toggleVal = (

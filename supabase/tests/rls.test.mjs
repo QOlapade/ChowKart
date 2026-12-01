@@ -65,6 +65,14 @@ await t('A creates thread', true, A, `insert into chowie_threads (id,title) valu
 await t('A posts in own thread', true, A, `insert into chowie_messages (thread_id,id,role,content) values ('t1','m1','user','hello')`);
 await t('B cannot read A messages', true, B, `select * from chowie_messages`, (r) => r.rows.length === 0);
 await t('B cannot post into A thread', false, B, `insert into chowie_messages (thread_id,id,role,content) values ('t1','m2','user','hi')`);
+await t('A adds kitchen stock', true, A, `insert into kitchen_stock (id,item_name,quantity,unit,expires_on) values ('k1','Rice',3,'derica','2027-03-01')`);
+await t('B cannot see A stock', true, B, `select * from kitchen_stock`, (r) => r.rows.length === 0);
+await t('B cannot change A stock', true, B, `update kitchen_stock set quantity=0 where id='k1'`, (r) => r.n === 0);
+await t('B cannot add stock as A', false, B, `insert into kitchen_stock (id,user_id,item_name,quantity,unit) values ('k2','${A}','Rice',1,'derica')`);
+await t('negative stock rejected', false, A, `update kitchen_stock set quantity=-1 where id='k1'`);
+await t('A cannot give stock to B', false, A, `update kitchen_stock set user_id='${B}' where id='k1'`);
+await t('same shopping item cannot be stocked twice', false, A, `insert into kitchen_stock (id,item_name,quantity,unit,source,source_ref) values ('k3','Rice',1,'derica','market','plan_a:i1'), ('k4','Rice',1,'derica','market','plan_a:i1')`);
+await t('A marks own meal cooked', true, A, `insert into meals (plan_id,id,day_index,day_label,period,name,servings,cooked_at,stock_deductions) values ('plan_a','m9',0,'Mon','Lunch','Jollof',2,now(),'[{"stockId":"k1","quantity":1}]')`);
 await t('A deletes own plan', true, A, `delete from plans where id='plan_a'`, (r) => r.n === 1);
 await t('its items are gone too', true, ADM, `select count(*)::int c from grocery_items where plan_id='plan_a'`, (r) => r.rows[0].c === 0);
 await t('B cannot delete A thread', true, B, `delete from chowie_threads where id='t1'`, (r) => r.n === 0);

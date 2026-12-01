@@ -206,6 +206,10 @@ export interface PlannedMeal {
   estimatedCostMax: number;
   cookingSteps: string[];
   tags: string[];
+  /** When the meal was marked as cooked (its ingredients then came out of kitchen stock). */
+  cookedAt?: string | null;
+  /** What cooking took from kitchen stock, so it can be put back. */
+  stockDeductions?: Array<{ stockId: string; quantity: number }>;
 }
 
 export interface BudgetRescueOption {

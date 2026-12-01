@@ -15,6 +15,7 @@ import type {
   Plan,
   PlannedMeal,
 } from '../types/chowkart';
+import { convertQty, defaultUnitFor } from './kitchenStock';
 
 export interface PlannerInput {
   userId: string;
@@ -34,6 +35,10 @@ export interface PlannerInput {
   focusMode?: 'balanced' | 'stretch_budget' | 'high_protein' | 'quick_student';
   cookingStyle?: CookingStyle;
   includeLogisticsBuffer?: boolean;
+  /** Food already in the kitchen, per item, in each food's default unit. Only the rest is bought. */
+  stockOnHand?: Record<string, number>;
+  /** Foods expiring soon: meals that use them are picked first. */
+  useFirst?: string[];
 }
 
 export interface GeneratedPlanResult {
@@ -276,7 +281,8 @@ export function buildGroceryFromMeals(
   pantryItems: string[],
   marketId: string,
   allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES,
-  existingItems: GroceryItem[] = []
+  existingItems: GroceryItem[] = [],
+  stockOnHand: Record<string, number> = {}
 ): GroceryItem[] {
   const pantryLower = new Set(pantryItems.map((p) => p.toLowerCase()));
   const aggregated = new Map<
@@ -315,6 +321,16 @@ export function buildGroceryFromMeals(
   const existingByName = new Map(existingItems.map((i) => [i.name, i]));
   const items: GroceryItem[] = [];
   let idx = 0;
+
+  // Subtract what is already in the kitchen; only buy the rest.
+  for (const [name, entry] of aggregated) {
+    const have = stockOnHand[name];
+    if (!have) continue;
+    const haveInUnit = convertQty(name, have, defaultUnitFor(name), entry.unit);
+    if (haveInUnit === null) continue;
+    entry.rawQty -= haveInUnit;
+    if (entry.rawQty <= 0.05) aggregated.delete(name);
+  }
 
   for (const [, entry] of aggregated) {
     const catalog = FOOD_CATALOG.find((f) => f.name === entry.name);
@@ -376,6 +392,10 @@ export function generatePlan(
     input.focusMode === 'stretch_budget' ||
     input.totalBudget / Math.max(1, daysCount * servings) < 1600;
 
+  // Foods about to expire: each one goes into the earliest meal slot that can use it.
+  const pendingUseFirst = new Set(input.useFirst || []);
+  const useFirstMealIds = new Set<string>();
+  const stockOnHand = input.stockOnHand || {};
   const sortPool = (pool: MealTemplate[]) => {
     return [...pool].sort((a, b) => {
       if (input.cookingStyle === 'quick') {
@@ -407,7 +427,15 @@ export function generatePlan(
       // Encourage ingredient reuse by cycling a tight rotation for budget or batch mode
       const rotationSpan =
         preferBudget || input.cookingStyle === 'batch' ? Math.min(pool.length, 3) : pool.length;
-      const chosen = pool[(dayIndex + pIdx) % Math.max(1, rotationSpan)];
+      let chosen = pool[(dayIndex + pIdx) % Math.max(1, rotationSpan)];
+      if (pendingUseFirst.size > 0) {
+        const useUp = pool.find((m) => m.ingredients.some((i) => pendingUseFirst.has(i.itemName)));
+        if (useUp) {
+          chosen = useUp;
+          useFirstMealIds.add(`meal_${planId}_${dayIndex}_${period.toLowerCase()}`);
+          for (const i of useUp.ingredients) pendingUseFirst.delete(i.itemName);
+        }
+      }
 
       meals.push({
         id: `meal_${planId}_${dayIndex}_${period.toLowerCase()}`,
@@ -428,7 +456,9 @@ export function generatePlan(
     templateByName,
     input.pantryItems,
     input.marketId,
-    allPrices
+    allPrices,
+    [],
+    stockOnHand
   );
 
   // If over budget, attempt automatic protein/meal optimization first (without violating allergies)
@@ -437,6 +467,7 @@ export function generatePlan(
     const cheapPool = fallbackPool.filter((m) => m.budgetTier === 'budget');
     if (cheapPool.length >= 2) {
       meals.forEach((meal, idx) => {
+        if (useFirstMealIds.has(meal.id)) return; // keep meals that use up food about to expire
         const periodPool = cheapPool.filter((m) => m.periods.includes(meal.period));
         const chosen = (periodPool.length > 0 ? periodPool : cheapPool)[idx % Math.max(1, periodPool.length || cheapPool.length)];
         if (chosen && chosen.name !== meal.name) {
@@ -453,7 +484,9 @@ export function generatePlan(
         templateByName,
         input.pantryItems,
         input.marketId,
-        allPrices
+        allPrices,
+        [],
+        stockOnHand
       );
       totals = recalculateGroceryTotals(groceryItems, input.totalBudget);
     }
@@ -482,6 +515,25 @@ export function generatePlan(
       isCustom: true,
     });
     totals = recalculateGroceryTotals(groceryItems, input.totalBudget);
+  }
+
+  // Foods the kitchen already has enough of count as "from your kitchen" in each meal.
+  if (Object.keys(stockOnHand).length > 0) {
+    const needed = new Map<string, number>();
+    for (const meal of meals) {
+      const t = templateByName.get(meal.name);
+      if (!t) continue;
+      const scale = meal.servings / Math.max(1, t.baseServings);
+      for (const ing of t.ingredients) needed.set(ing.itemName, (needed.get(ing.itemName) || 0) + ing.baseQty * scale);
+    }
+    const covered = [...needed].filter(([name, qty]) => (stockOnHand[name] || 0) >= qty - 0.05).map(([name]) => name);
+    if (covered.length > 0) {
+      const effectivePantry = [...input.pantryItems, ...covered];
+      for (const meal of meals) {
+        const t = templateByName.get(meal.name);
+        if (t) Object.assign(meal, priceMealTemplate(t, meal.servings, effectivePantry, input.marketId, allPrices));
+      }
+    }
   }
 
   const isOverBudget = totals.estimatedMaxTotal > input.totalBudget;

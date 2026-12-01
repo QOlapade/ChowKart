@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:db": "node supabase/tests/rls.test.mjs"
+    "test:db": "node supabase/tests/rls.test.mjs",
+    "test:stock": "tsx --test tests/kitchenStock.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

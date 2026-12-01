@@ -8,6 +8,8 @@ import {
 } from '../data/nigerianCatalog';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
+import { planCooking, restoreCooking } from '../lib/kitchenStock';
+import { useStock } from './StockContext';
 import {
   cacheMarketPricesOffline,
   cachePlanOffline,
@@ -128,6 +130,8 @@ interface PlanContextValue {
   ) => Promise<void>;
   undoLastGroceryAction: () => Promise<void>;
   toggleMarketPurchase: (itemId: string, isPurchased: boolean, actualPaid?: number | null) => Promise<void>;
+  markMealCooked: (mealId: string) => Promise<{ missing: string[] }>;
+  markMealNotCooked: (mealId: string) => Promise<void>;
   replacePlannedMeal: (mealId: string, template: MealTemplate) => Promise<void>;
   updateMealServings: (mealId: string, newServings: number) => Promise<void>;
   removePlannedMeal: (mealId: string) => Promise<void>;
@@ -141,6 +145,7 @@ const PlanContext = createContext<PlanContextValue | null>(null);
 
 export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isGuest, profile } = useAuth();
+  const { stock, plannerStock, setQuantities, addFromPurchase, removeFromPurchase } = useStock();
   const isOnline = useOnlineStatus();
 
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -375,7 +380,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const createAndActivatePlan = useCallback(
     async (input: Omit<PlannerInput, 'userId'>) => {
       const uid = user?.uid || 'guest';
-      const generated = generatePlan({ ...input, userId: uid }, marketPrices);
+      // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
+      const generated = generatePlan({ ...plannerStock(), ...input, userId: uid }, marketPrices);
       if (generated.noCompatibleMeals) {
         throw new Error(
           'No meals match your allergies, diet and dislikes yet. Please adjust your selections and try again.'
@@ -421,7 +427,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         overBudgetByMax: generated.overBudgetByMax,
       };
     },
-    [isGuest, marketPrices, user]
+    [isGuest, marketPrices, plannerStock, user]
   );
 
   const pushUndo = useCallback(
@@ -633,6 +639,17 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       setGroceryItems(nextItems);
 
+      // Bought food goes into kitchen stock; un-ticking takes it back out.
+      const target = groceryItems.find((i) => i.id === itemId);
+      if (target && target.isPurchased !== isPurchased) {
+        try {
+          if (isPurchased) await addFromPurchase(activePlan.id, { ...target, isPurchased });
+          else await removeFromPurchase(activePlan.id, itemId);
+        } catch (err) {
+          console.error('Could not update kitchen stock', err);
+        }
+      }
+
       if (isGuest || !user) {
         await persistPlanTotals(activePlan, nextItems);
         return;
@@ -660,7 +677,43 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await dbUpdate('grocery_items', { plan_id: activePlan.id, id: itemId }, { isPurchased, actualPaid: nextPaid });
       await persistPlanTotals(activePlan, nextItems);
     },
-    [activePlan, groceryItems, isGuest, isOnline, meals, persistPlanTotals, user]
+    [activePlan, addFromPurchase, groceryItems, isGuest, isOnline, meals, persistPlanTotals, removeFromPurchase, user]
+  );
+
+  /** Mark a meal as cooked: its ingredients come out of kitchen stock (oldest use-by first). */
+  const markMealCooked = useCallback(
+    async (mealId: string): Promise<{ missing: string[] }> => {
+      const meal = meals.find((m) => m.id === mealId);
+      if (!activePlan || !meal || meal.cookedAt) return { missing: [] };
+      const template = TEMPLATE_BY_NAME.get(meal.name);
+      if (!template) return { missing: [] };
+      const pantryLower = new Set((activePlan.pantryItems || []).map((p) => p.toLowerCase()));
+      const cooking = planCooking(stock, template, meal.servings);
+      await setQuantities(cooking.updates);
+      const patch = { cookedAt: new Date().toISOString(), stockDeductions: cooking.taken };
+      setMeals((prev) => prev.map((m) => (m.id === mealId ? { ...m, ...patch } : m)));
+      if (!isGuest && user && isOnline) {
+        await dbUpdate('meals', { plan_id: activePlan.id, id: mealId }, patch);
+      }
+      // Staples the user always keeps (seasoning, salt…) aren't tracked, so don't report them missing.
+      return { missing: cooking.missing.filter((n) => !pantryLower.has(n.toLowerCase())) };
+    },
+    [activePlan, isGuest, isOnline, meals, setQuantities, stock, user]
+  );
+
+  /** Undo "cooked": put back exactly what was taken from stock. */
+  const markMealNotCooked = useCallback(
+    async (mealId: string) => {
+      const meal = meals.find((m) => m.id === mealId);
+      if (!activePlan || !meal || !meal.cookedAt) return;
+      await setQuantities(restoreCooking(stock, meal.stockDeductions || []));
+      const patch = { cookedAt: null, stockDeductions: [] };
+      setMeals((prev) => prev.map((m) => (m.id === mealId ? { ...m, ...patch } : m)));
+      if (!isGuest && user && isOnline) {
+        await dbUpdate('meals', { plan_id: activePlan.id, id: mealId }, patch);
+      }
+    },
+    [activePlan, isGuest, isOnline, meals, setQuantities, stock, user]
   );
 
   const syncMealsAndGroceries = useCallback(
@@ -858,6 +911,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         replaceGroceryItem,
         undoLastGroceryAction,
         toggleMarketPurchase,
+        markMealCooked,
+        markMealNotCooked,
         replacePlannedMeal,
         updateMealServings,
         removePlannedMeal,
