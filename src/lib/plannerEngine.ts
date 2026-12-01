@@ -17,6 +17,7 @@ import type {
 } from '../types/chowkart';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
 import { planListFirst } from './listFirst.js';
+import { clampPlanDays, formatDayCount } from './planningDays.js';
 
 export interface PlannerInput {
   userId: string;
@@ -391,7 +392,7 @@ export function generatePlan(
   planIdOverride?: string
 ): GeneratedPlanResult {
   const planId = planIdOverride || `plan_${Date.now()}`;
-  const requestedDays = Math.max(1, Math.min(14, input.durationDays));
+  const requestedDays = clampPlanDays(input.durationDays);
   const dayLabels =
     input.selectedDays.length >= requestedDays
       ? input.selectedDays.slice(0, requestedDays)
@@ -529,7 +530,7 @@ export function computeBudgetRescueOptions(
     const ratio = (input.durationDays - shorterDays) / input.durationDays;
     options.push({
       id: 'rescue_reduce_days',
-      title: `Shorten plan from ${input.durationDays} days to ${shorterDays} days`,
+      title: `Shorten plan from ${formatDayCount(input.durationDays)} to ${formatDayCount(shorterDays)}`,
       description: 'Focuses your budget on fewer days with fuller meals and zero shortfall.',
       estimatedSavingsMin: Math.round(currentMin * ratio),
       estimatedSavingsMax: Math.round(currentMax * ratio),

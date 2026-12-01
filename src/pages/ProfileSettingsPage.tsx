@@ -17,6 +17,7 @@ import { useMarketPicker } from '../hooks/useMarketPicker';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FigureInput } from '../components/FigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
+import { formatDayCount, RHYTHM_OPTIONS, rhythmLabelFor } from '../lib/planningDays.js';
 import { normalizeHexColor, useTheme } from '../context/ThemeContext';
 import { formatNaira } from '../lib/plannerEngine';
 import type { DietType, ThemeId } from '../types/chowkart';
@@ -57,6 +58,12 @@ export const ProfileSettingsPage: React.FC = () => {
     ...FIGURE_LIMITS.householdChildren,
     noun: 'Children',
   });
+  const budget = useFigureInput({
+    initial: profile?.defaultBudgetNgn || 18000,
+    ...FIGURE_LIMITS.budgetNgn,
+    noun: 'Budget',
+  });
+  const [durationDays, setDurationDays] = useState(profile?.defaultDurationDays || 7);
   const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
   const [allergies, setAllergies] = useState<string[]>(profile?.allergies || []);
   const [dislikes, setDislikes] = useState<string[]>(profile?.dislikes || []);
@@ -98,7 +105,8 @@ export const ProfileSettingsPage: React.FC = () => {
     e.preventDefault();
     const adultsOk = adultsField.submit();
     const childrenOk = childrenField.submit();
-    if (!adultsOk || !childrenOk) return;
+    const budgetOk = budget.submit();
+    if (!adultsOk || !childrenOk || !budgetOk) return;
     setSaving(true);
     setSavedMsg(null);
     try {
@@ -111,6 +119,8 @@ export const ProfileSettingsPage: React.FC = () => {
         preferredMarketName: resolvedMarketName,
         householdAdults: adultsField.value!,
         householdChildren: childrenField.value!,
+        defaultBudgetNgn: budget.value!,
+        defaultDurationDays: durationDays,
         dietType,
         allergies,
         dislikes,
@@ -378,6 +388,39 @@ export const ProfileSettingsPage: React.FC = () => {
           </div>
         </div>
 
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold mb-1.5">Default Food Budget (₦)</label>
+            <FigureInput
+              id="settings-budget"
+              field={budget}
+              className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm font-mono-num min-h-[44px]"
+            />
+            <p className="text-[11px] text-[var(--ck-text-muted)] mt-1 font-mono-num">
+              {budget.value != null
+                ? `${formatNaira(budget.value)} across ${formatDayCount(durationDays)}`
+                : `Enter a budget for ${formatDayCount(durationDays)}`}
+            </p>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1.5">Default Rhythm</label>
+            <select
+              value={durationDays}
+              onChange={(e) => setDurationDays(Number(e.target.value))}
+              className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+            >
+              {RHYTHM_OPTIONS.map((opt) => (
+                <option key={opt.days} value={opt.days}>
+                  {opt.label}
+                </option>
+              ))}
+              {!RHYTHM_OPTIONS.some((opt) => opt.days === durationDays) && (
+                <option value={durationDays}>{rhythmLabelFor(durationDays)}</option>
+              )}
+            </select>
+          </div>
+        </div>
+
         <div className="space-y-2.5 pt-2 border-t border-[var(--ck-border)]">
           <p className="text-xs font-semibold">Saved Kitchen Pantry</p>
           <div className="flex flex-wrap gap-2">
@@ -446,7 +489,7 @@ export const ProfileSettingsPage: React.FC = () => {
         <div className="flex justify-end pt-2">
           <button
             type="submit"
-            disabled={saving || !adultsField.isValid || !childrenField.isValid}
+            disabled={saving || !adultsField.isValid || !childrenField.isValid || !budget.isValid}
             className="ck-btn-lift px-6 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]"
           >
             {saving ? 'Saving…' : 'Save Preferences'}

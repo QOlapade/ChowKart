@@ -40,6 +40,8 @@ export const FIGURE_LIMITS = {
   stockLowAt: { min: 0, max: 10_000, integer: false, optional: true },
   /** Existing min={0} max={20} on admin "verified stalls / branches". */
   vendorCount: { min: 0, max: 20, integer: true },
+  /** Planner custom planning-days field. Matches the DB check (1–31 days). */
+  planningDays: { min: 1, max: 31, integer: true },
 } as const satisfies Record<string, FigureLimits>;
 
 const NAIRA = new Intl.NumberFormat('en-NG');

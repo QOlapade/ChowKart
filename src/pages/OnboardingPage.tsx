@@ -18,6 +18,7 @@ import { useTheme, normalizeHexColor } from '../context/ThemeContext';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FigureInput } from '../components/FigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
+import { formatDayCount, RHYTHM_OPTIONS, rhythmLabelFor } from '../lib/planningDays.js';
 import { formatNaira } from '../lib/plannerEngine';
 import type { DietType } from '../types/chowkart';
 
@@ -323,8 +324,8 @@ export const OnboardingPage: React.FC = () => {
                     />
                     <p className="text-[11px] text-[var(--ck-text-muted)] mt-1 font-mono-num">
                       {budget.value != null
-                        ? `${formatNaira(budget.value)} across ${durationDays} days`
-                        : `Enter a budget for ${durationDays} days`}
+                        ? `${formatNaira(budget.value)} across ${formatDayCount(durationDays)}`
+                        : `Enter a budget for ${formatDayCount(durationDays)}`}
                     </p>
                   </div>
 
@@ -335,10 +336,14 @@ export const OnboardingPage: React.FC = () => {
                       onChange={(e) => setDurationDays(Number(e.target.value))}
                       className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[46px]"
                     >
-                      <option value={3}>3-Day Mini Run</option>
-                      <option value={5}>5-Day Work/School Week</option>
-                      <option value={7}>7-Day Full Week</option>
-                      <option value={14}>14-Day Bi-Weekly Stockup</option>
+                      {RHYTHM_OPTIONS.map((opt) => (
+                        <option key={opt.days} value={opt.days}>
+                          {opt.label}
+                        </option>
+                      ))}
+                      {!RHYTHM_OPTIONS.some((opt) => opt.days === durationDays) && (
+                        <option value={durationDays}>{rhythmLabelFor(durationDays)}</option>
+                      )}
                     </select>
                   </div>
                 </div>
