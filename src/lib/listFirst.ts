@@ -6,7 +6,7 @@ import type {
   MealTemplate,
   PlannedMeal,
 } from '../types/chowkart';
-import { mealPlate, planBalance, PLATE_LABEL, type PlateGroup } from './nutrition.js';
+import { describeMissingGroups, mealPlate, planBalance, type PlateGroup } from './nutrition.js';
 import {
   buildGroceryFromMeals,
   formatNaira,
@@ -494,14 +494,6 @@ function annotateStockPantry(
   }
 }
 
-function describeMissing(groups: PlateGroup[]): string {
-  const labels = groups.map((g) => PLATE_LABEL[g].toLowerCase());
-  if (labels.length === 0) return '';
-  if (labels.length === 1) return labels[0];
-  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
-  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
-}
-
 function buildBudgetMessage(opts: {
   budget: number;
   requestedDays: number;
@@ -533,9 +525,9 @@ function buildBudgetMessage(opts: {
   if (missing.length > 0) {
     const dayBits = opts.dayMissing
       .filter((d) => d.missing.length > 0)
-      .map((d) => `${d.dayLabel} is missing ${describeMissing(d.missing)}`);
+      .map((d) => `${d.dayLabel} is missing ${describeMissingGroups(d.missing)}`);
     if (dayBits.length > 0) parts.push(`${dayBits.join('. ')}.`);
-    else parts.push(`The plan is missing ${describeMissing(missing)}.`);
+    else parts.push(`The plan is missing ${describeMissingGroups(missing)}.`);
   }
   if (opts.wantedLogistics && !opts.includedLogistics) {
     parts.push('Market transport, pepper grinding and gas reserve is not included because it would go over the budget.');
