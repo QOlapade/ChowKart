@@ -8,6 +8,7 @@ import {
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
+import { CookFromStock } from '../components/CookFromStock.js';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
@@ -25,6 +26,7 @@ import {
   RHYTHM_OPTIONS,
 } from '../lib/planningDays.js';
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
+import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
 import type { CookingStyle, DietType } from '../types/chowkart';
 
 export const PlannerPage: React.FC = () => {
@@ -141,6 +143,35 @@ export const PlannerPage: React.FC = () => {
     plannerStock,
     stock, // re-estimate when kitchen stock changes
   ]);
+
+  const cookFromStock = useMemo(
+    () =>
+      suggestMealsFromStock({
+        stock,
+        householdAdults: adultsField.lastValid ?? 1,
+        householdChildren: childrenField.lastValid ?? 0,
+        totalBudget: budget.lastValid ?? 18000,
+        marketId: resolvedMarketId,
+        dietType,
+        allergies,
+        dislikes,
+        pantryItems,
+        allPrices: marketPrices,
+      }),
+    [
+      stock,
+      adultsField.lastValid,
+      childrenField.lastValid,
+      budget.lastValid,
+      resolvedMarketId,
+      dietType,
+      allergies,
+      dislikes,
+      pantryItems,
+      marketPrices,
+    ]
+  );
+
 
   const toggleVal = (
     setter: React.Dispatch<React.SetStateAction<string[]>>,
@@ -728,6 +759,11 @@ export const PlannerPage: React.FC = () => {
               )}
             </div>
           </div>
+
+          <CookFromStock
+            result={cookFromStock}
+            budgetLabel={`your ${formatNaira(budget.lastValid ?? 18000)} budget`}
+          />
         </aside>
       </form>
     </div>
