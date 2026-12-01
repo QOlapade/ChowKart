@@ -14,6 +14,9 @@ import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFres
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
+import { useFigureInput } from '../hooks/useFigureInput.js';
+import { FigureInput } from '../components/FigureInput.js';
+import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { normalizeHexColor, useTheme } from '../context/ThemeContext';
 import { formatNaira } from '../lib/plannerEngine';
 import type { DietType, ThemeId } from '../types/chowkart';
@@ -44,8 +47,16 @@ export const ProfileSettingsPage: React.FC = () => {
     allowCustom: false,
   });
   const updatedLabel = useMarketUpdatedLabel();
-  const [adults, setAdults] = useState(profile?.householdAdults || 1);
-  const [children, setChildren] = useState(profile?.householdChildren || 0);
+  const adultsField = useFigureInput({
+    initial: profile?.householdAdults || 1,
+    ...FIGURE_LIMITS.householdAdults,
+    noun: 'Adults',
+  });
+  const childrenField = useFigureInput({
+    initial: profile?.householdChildren || 0,
+    ...FIGURE_LIMITS.householdChildren,
+    noun: 'Children',
+  });
   const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
   const [allergies, setAllergies] = useState<string[]>(profile?.allergies || []);
   const [dislikes, setDislikes] = useState<string[]>(profile?.dislikes || []);
@@ -85,6 +96,9 @@ export const ProfileSettingsPage: React.FC = () => {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const adultsOk = adultsField.submit();
+    const childrenOk = childrenField.submit();
+    if (!adultsOk || !childrenOk) return;
     setSaving(true);
     setSavedMsg(null);
     try {
@@ -95,8 +109,8 @@ export const ProfileSettingsPage: React.FC = () => {
         locationArea: resolvedArea,
         preferredMarketId: resolvedMarketId,
         preferredMarketName: resolvedMarketName,
-        householdAdults: adults,
-        householdChildren: children,
+        householdAdults: adultsField.value!,
+        householdChildren: childrenField.value!,
         dietType,
         allergies,
         dislikes,
@@ -334,23 +348,17 @@ export const ProfileSettingsPage: React.FC = () => {
         <div className="grid sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-semibold mb-1.5">Adults</label>
-            <input
-              type="number"
-              min={1}
-              max={15}
-              value={adults}
-              onChange={(e) => setAdults(Math.max(1, Number(e.target.value)))}
+            <FigureInput
+              id="settings-adults"
+              field={adultsField}
               className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm font-mono-num min-h-[44px]"
             />
           </div>
           <div>
             <label className="block text-xs font-semibold mb-1.5">Children</label>
-            <input
-              type="number"
-              min={0}
-              max={15}
-              value={children}
-              onChange={(e) => setChildren(Math.max(0, Number(e.target.value)))}
+            <FigureInput
+              id="settings-children"
+              field={childrenField}
               className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm font-mono-num min-h-[44px]"
             />
           </div>
@@ -438,7 +446,7 @@ export const ProfileSettingsPage: React.FC = () => {
         <div className="flex justify-end pt-2">
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || !adultsField.isValid || !childrenField.isValid}
             className="ck-btn-lift px-6 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]"
           >
             {saving ? 'Saving…' : 'Save Preferences'}

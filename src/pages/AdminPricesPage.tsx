@@ -4,6 +4,9 @@ import { DEFAULT_MARKET_ID, NIGERIAN_STATES } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
+import { FigureInput } from '../components/FigureInput.js';
+import { useFigureInput } from '../hooks/useFigureInput.js';
+import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatNaira } from '../lib/plannerEngine';
 import type { GroceryCategory, PriceContribution } from '../types/chowkart';
 
@@ -20,8 +23,8 @@ export const AdminPricesPage: React.FC = () => {
   const [itemName, setItemName] = useState('');
   const [category, setCategory] = useState<GroceryCategory>('Grains & Staples');
   const [unit, setUnit] = useState('derica');
-  const [priceMin, setPriceMin] = useState(1400);
-  const [priceMax, setPriceMax] = useState(1650);
+  const priceMin = useFigureInput({ initial: 1400, ...FIGURE_LIMITS.priceNgn, noun: 'Min price' });
+  const priceMax = useFigureInput({ initial: 1650, ...FIGURE_LIMITS.priceNgn, noun: 'Max price' });
   const [verificationStatus, setVerificationStatus] = useState<
     'Verified Price' | 'Partner Supermarket' | 'Sample Price'
   >('Partner Supermarket');
@@ -33,7 +36,7 @@ export const AdminPricesPage: React.FC = () => {
   const [newMktArea, setNewMktArea] = useState('');
   const [newMktAddress, setNewMktAddress] = useState('');
   const [newMktPartnerStatus, setNewMktPartnerStatus] = useState<'Partnered' | 'Pending' | 'Baseline'>('Partnered');
-  const [newMktVendors, setNewMktVendors] = useState(1);
+  const newMktVendors = useFigureInput({ initial: 1, ...FIGURE_LIMITS.vendorCount, noun: 'Verified stalls' });
 
   const loadContributions = useCallback(async () => {
     const { data, error } = await supabase
@@ -110,6 +113,9 @@ export const AdminPricesPage: React.FC = () => {
   const handleSaveAdminPrice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemName.trim()) return;
+    const minOk = priceMin.submit();
+    const maxOk = priceMax.submit();
+    if (!minOk || !maxOk) return;
     const mkt = markets.find((m) => m.id === mktId) || markets[0];
     const id = `mp_${Date.now()}`;
     try {
@@ -122,8 +128,8 @@ export const AdminPricesPage: React.FC = () => {
           foodItemName: itemName.trim(),
           category,
           unit,
-          priceMin: Number(priceMin),
-          priceMax: Math.max(Number(priceMin), Number(priceMax)),
+          priceMin: priceMin.value!,
+          priceMax: Math.max(priceMin.value!, priceMax.value!),
           previousPriceAvg: null,
           priceTrend: 'stable',
           verificationStatus,
@@ -143,6 +149,7 @@ export const AdminPricesPage: React.FC = () => {
   const handleSaveMarket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMktName.trim() || !newMktArea.trim()) return;
+    if (!newMktVendors.submit()) return;
     const stateMeta = NIGERIAN_STATES.find((s) => s.state === newMktState);
     const id = `mkt_${Date.now()}`;
     try {
@@ -157,7 +164,7 @@ export const AdminPricesPage: React.FC = () => {
           ...(newMktAddress.trim() ? { address: newMktAddress.trim() } : {}),
           partnerStatus: newMktPartnerStatus,
           isVerified: newMktPartnerStatus === 'Partnered',
-          verifiedVendorsCount: Math.max(0, Math.min(20, Number(newMktVendors) || 1)),
+          verifiedVendorsCount: newMktVendors.value!,
           lastUpdated: new Date().toISOString().slice(0, 10),
         })
       );
@@ -310,12 +317,9 @@ export const AdminPricesPage: React.FC = () => {
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1.5">Verified Stalls / Branches</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={20}
-                  value={newMktVendors}
-                  onChange={(e) => setNewMktVendors(Number(e.target.value))}
+                <FigureInput
+                  id="new-market-vendors"
+                  field={newMktVendors}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3 py-2.5 text-sm font-mono-num min-h-[44px]"
                 />
               </div>
@@ -324,7 +328,8 @@ export const AdminPricesPage: React.FC = () => {
             <div className="sm:col-span-2 flex justify-end">
               <button
                 type="submit"
-                className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]"
+                disabled={!newMktVendors.isValid}
+                className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px] disabled:opacity-60"
               >
                 Onboard Store to Directory
               </button>
@@ -431,28 +436,25 @@ export const AdminPricesPage: React.FC = () => {
           </div>
           <div>
             <label className="block text-xs font-semibold mb-1.5">Min Price (₦)</label>
-            <input
-              type="number"
-              min={0}
-              value={priceMin}
-              onChange={(e) => setPriceMin(Number(e.target.value))}
+            <FigureInput
+              id="admin-price-min"
+              field={priceMin}
               className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm font-mono-num min-h-[44px]"
             />
           </div>
           <div>
             <label className="block text-xs font-semibold mb-1.5">Max Price (₦)</label>
-            <input
-              type="number"
-              min={0}
-              value={priceMax}
-              onChange={(e) => setPriceMax(Number(e.target.value))}
+            <FigureInput
+              id="admin-price-max"
+              field={priceMax}
               className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm font-mono-num min-h-[44px]"
             />
           </div>
           <div className="sm:col-span-2 flex justify-end">
             <button
               type="submit"
-              className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]"
+              disabled={!priceMin.isValid || !priceMax.isValid}
+              className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px] disabled:opacity-60"
             >
               Publish Price Record
             </button>

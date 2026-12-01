@@ -2,11 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgeCheck, Plus, Search, Store, TrendingDown, TrendingUp } from 'lucide-react';
 import { DEFAULT_MARKET_ID, FOOD_CATALOG, NIGERIAN_STATES, NIGERIAN_UNIT_GUIDE } from '../data/nigerianCatalog';
+import { FigureInput } from '../components/FigureInput.js';
 import { MarketFreshness } from '../components/MarketFreshness';
+import { useFigureInput } from '../hooks/useFigureInput.js';
 import { isOlderThan14Days } from '../lib/marketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { supabase, throwDbError, toRow } from '../lib/supabase';
+import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatNaira } from '../lib/plannerEngine';
 import type { GroceryCategory } from '../types/chowkart';
 
@@ -28,8 +31,8 @@ export const MarketsPricePage: React.FC = () => {
   );
   const [contribItem, setContribItem] = useState('Rice (Local / Long Grain)');
   const [contribUnit, setContribUnit] = useState('derica');
-  const [contribMin, setContribMin] = useState(1400);
-  const [contribMax, setContribMax] = useState(1650);
+  const contribMin = useFigureInput({ initial: 1400, ...FIGURE_LIMITS.priceNgn, noun: 'Low price' });
+  const contribMax = useFigureInput({ initial: 1650, ...FIGURE_LIMITS.priceNgn, noun: 'High price' });
   const [contribDate, setContribDate] = useState(new Date().toISOString().slice(0, 10));
   const [contribNotes, setContribNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -60,6 +63,9 @@ export const MarketsPricePage: React.FC = () => {
   const handleSubmitContribution = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || isGuest) return;
+    const minOk = contribMin.submit();
+    const maxOk = contribMax.submit();
+    if (!minOk || !maxOk) return;
     setSubmitting(true);
     setSubmitStatus(null);
     const id = `pc_${Date.now()}`;
@@ -77,8 +83,8 @@ export const MarketsPricePage: React.FC = () => {
           itemName: contribItem.trim(),
           category: cat,
           unit: contribUnit,
-          priceMin: Math.max(0, Number(contribMin)),
-          priceMax: Math.max(Number(contribMin), Number(contribMax)),
+          priceMin: contribMin.value!,
+          priceMax: Math.max(contribMin.value!, contribMax.value!),
           dateObserved: contribDate,
           notes: contribNotes.trim().slice(0, 300),
           moderationStatus: 'pending',
@@ -242,23 +248,19 @@ export const MarketsPricePage: React.FC = () => {
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Observed Low Price (₦)</label>
-                <input
-                  type="number"
-                  min={0}
+                <FigureInput
+                  id="contrib-price-min"
+                  field={contribMin}
                   required
-                  value={contribMin}
-                  onChange={(e) => setContribMin(Number(e.target.value))}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm font-mono-num min-h-[44px]"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Observed High Price (₦)</label>
-                <input
-                  type="number"
-                  min={0}
+                <FigureInput
+                  id="contrib-price-max"
+                  field={contribMax}
                   required
-                  value={contribMax}
-                  onChange={(e) => setContribMax(Number(e.target.value))}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm font-mono-num min-h-[44px]"
                 />
               </div>
@@ -285,7 +287,7 @@ export const MarketsPricePage: React.FC = () => {
               <div className="sm:col-span-2 flex justify-end">
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || !contribMin.isValid || !contribMax.isValid}
                   className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]"
                 >
                   {submitting ? 'Submitting…' : 'Submit for Moderation'}

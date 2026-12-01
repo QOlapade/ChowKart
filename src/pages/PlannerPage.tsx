@@ -12,7 +12,10 @@ import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFres
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
+import { useFigureInput } from '../hooks/useFigureInput.js';
 import { useStock } from '../context/StockContext';
+import { FigureInput } from '../components/FigureInput.js';
+import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { planBalance, PLATE_LABEL } from '../lib/nutrition';
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
 import type { CookingStyle, DietType } from '../types/chowkart';
@@ -26,9 +29,21 @@ export const PlannerPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [title, setTitle] = useState('');
-  const [adults, setAdults] = useState(profile?.householdAdults || 1);
-  const [children, setChildren] = useState(profile?.householdChildren || 0);
-  const [budget, setBudget] = useState(profile?.defaultBudgetNgn || 18000);
+  const adultsField = useFigureInput({
+    initial: profile?.householdAdults || 1,
+    ...FIGURE_LIMITS.householdAdults,
+    noun: 'Adults',
+  });
+  const childrenField = useFigureInput({
+    initial: profile?.householdChildren || 0,
+    ...FIGURE_LIMITS.householdChildren,
+    noun: 'Children',
+  });
+  const budget = useFigureInput({
+    initial: profile?.defaultBudgetNgn || 18000,
+    ...FIGURE_LIMITS.budgetNgn,
+    noun: 'Budget',
+  });
   const [selectedDays, setSelectedDays] = useState<string[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
   const {
     selectedState,
@@ -69,11 +84,11 @@ export const PlannerPage: React.FC = () => {
         ...plannerStock(),
         userId: user?.uid || 'guest',
         title: title.trim() || undefined,
-        totalBudget: Math.max(500, Number(budget) || 500),
+        totalBudget: budget.lastValid ?? 18000,
         durationDays: Math.max(1, selectedDays.length),
         selectedDays: selectedDays.length > 0 ? selectedDays : ['Mon'],
-        householdAdults: adults,
-        householdChildren: children,
+        householdAdults: adultsField.lastValid ?? 1,
+        householdChildren: childrenField.lastValid ?? 0,
         locationArea: `${locationArea}, ${selectedState}`,
         marketId: resolvedMarketId,
         marketName: resolvedMarketName,
@@ -90,10 +105,10 @@ export const PlannerPage: React.FC = () => {
   }, [
     user?.uid,
     title,
-    budget,
+    budget.lastValid,
     selectedDays,
-    adults,
-    children,
+    adultsField.lastValid,
+    childrenField.lastValid,
     locationArea,
     selectedState,
     resolvedMarketId,
@@ -136,16 +151,20 @@ export const PlannerPage: React.FC = () => {
   const handleGenerateAndSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (preview.noCompatibleMeals) return;
+    const budgetOk = budget.submit();
+    const adultsOk = adultsField.submit();
+    const childrenOk = childrenField.submit();
+    if (!budgetOk || !adultsOk || !childrenOk) return;
     setSaveError(null);
     setSaving(true);
     try {
       await createAndActivatePlan({
         title: title.trim() || undefined,
-        totalBudget: Math.max(500, Number(budget) || 500),
+        totalBudget: budget.value!,
         durationDays: Math.max(1, selectedDays.length),
         selectedDays,
-        householdAdults: adults,
-        householdChildren: children,
+        householdAdults: adultsField.value!,
+        householdChildren: childrenField.value!,
         locationArea: `${locationArea}, ${selectedState}`,
         marketId: resolvedMarketId,
         marketName: resolvedMarketName,
@@ -198,13 +217,9 @@ export const PlannerPage: React.FC = () => {
                 <label htmlFor="plan-budget" className="block text-xs font-semibold mb-1.5">
                   Available Budget (₦)
                 </label>
-                <input
+                <FigureInput
                   id="plan-budget"
-                  type="number"
-                  min={1000}
-                  step={500}
-                  value={budget}
-                  onChange={(e) => setBudget(Number(e.target.value))}
+                  field={budget}
                   className="w-full rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] px-4 py-3 text-base font-mono-num font-bold min-h-[46px]"
                 />
               </div>
@@ -229,13 +244,9 @@ export const PlannerPage: React.FC = () => {
                 <label htmlFor="plan-adults" className="block text-xs font-semibold mb-1.5">
                   Adults
                 </label>
-                <input
+                <FigureInput
                   id="plan-adults"
-                  type="number"
-                  min={1}
-                  max={15}
-                  value={adults}
-                  onChange={(e) => setAdults(Math.max(1, Number(e.target.value)))}
+                  field={adultsField}
                   className="w-full rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] px-4 py-3 text-sm font-mono-num min-h-[46px]"
                 />
               </div>
@@ -243,13 +254,9 @@ export const PlannerPage: React.FC = () => {
                 <label htmlFor="plan-children" className="block text-xs font-semibold mb-1.5">
                   Children
                 </label>
-                <input
+                <FigureInput
                   id="plan-children"
-                  type="number"
-                  min={0}
-                  max={15}
-                  value={children}
-                  onChange={(e) => setChildren(Math.max(0, Number(e.target.value)))}
+                  field={childrenField}
                   className="w-full rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] px-4 py-3 text-sm font-mono-num min-h-[46px]"
                 />
               </div>
@@ -553,12 +560,12 @@ export const PlannerPage: React.FC = () => {
                     className="font-mono-num text-lg font-bold mt-0.5"
                     style={{
                       color:
-                        preview.plan.estimatedMaxTotal > budget
+                        preview.plan.estimatedMaxTotal > (budget.lastValid ?? 18000)
                           ? 'var(--ck-danger)'
                           : 'var(--ck-primary)',
                     }}
                   >
-                    {formatNaira(budget - preview.plan.estimatedMaxTotal)}
+                    {formatNaira((budget.lastValid ?? 18000) - preview.plan.estimatedMaxTotal)}
                   </p>
                 </div>
               </div>
@@ -627,14 +634,14 @@ export const PlannerPage: React.FC = () => {
                 >
                   <Sparkles className="w-4 h-4 shrink-0" />
                   <span>
-                    Safe within your {formatNaira(budget)} budget even at the upper estimate.
+                    Safe within your {formatNaira(budget.lastValid ?? 18000)} budget even at the upper estimate.
                   </span>
                 </div>
               )}
 
               <button
                 type="submit"
-                disabled={saving || preview.noCompatibleMeals}
+                disabled={saving || preview.noCompatibleMeals || !budget.isValid || !adultsField.isValid || !childrenField.isValid}
                 className="ck-btn-lift w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px] disabled:opacity-60"
               >
                 <span>{saving ? 'Saving Plan…' : 'Save & Open Grocery List'}</span>

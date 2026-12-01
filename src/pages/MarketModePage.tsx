@@ -2,7 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Check, Wifi, WifiOff } from 'lucide-react';
 import { usePlan } from '../context/PlanContext';
+import { FigureInput } from '../components/FigureInput.js';
+import { useFigureInput } from '../hooks/useFigureInput.js';
 import { useOnlineStatus } from '../hooks/usePWA';
+import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
 import type { GroceryItem } from '../types/chowkart';
 
@@ -12,7 +15,7 @@ export const MarketModePage: React.FC = () => {
 
   const [tab, setTab] = useState<'remaining' | 'purchased' | 'all'>('remaining');
   const [priceModalItem, setPriceModalItem] = useState<GroceryItem | null>(null);
-  const [paidInput, setPaidInput] = useState('');
+  const paidInput = useFigureInput({ initial: '', ...FIGURE_LIMITS.paidNgn, noun: 'Amount paid' });
 
   const totals = useMemo(() => {
     if (!activePlan) return null;
@@ -53,14 +56,14 @@ export const MarketModePage: React.FC = () => {
   const openPricePrompt = (item: GroceryItem) => {
     const mid = Math.round((item.lineTotalMin + item.lineTotalMax) / 2);
     setPriceModalItem(item);
-    setPaidInput(String(item.actualPaid ?? mid));
+    paidInput.reset(item.actualPaid ?? mid);
   };
 
   const confirmPurchaseWithPrice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!priceModalItem) return;
-    const num = paidInput.trim() === '' ? null : Math.max(0, Number(paidInput));
-    await toggleMarketPurchase(priceModalItem.id, true, num);
+    if (!paidInput.submit()) return;
+    await toggleMarketPurchase(priceModalItem.id, true, paidInput.value);
     setPriceModalItem(null);
   };
 
@@ -259,13 +262,10 @@ export const MarketModePage: React.FC = () => {
               <label htmlFor="actual-paid-input" className="block text-xs font-semibold mb-1.5">
                 Actual amount paid at stall (₦)
               </label>
-              <input
+              <FigureInput
                 id="actual-paid-input"
-                type="number"
-                min={0}
+                field={paidInput}
                 autoFocus
-                value={paidInput}
-                onChange={(e) => setPaidInput(e.target.value)}
                 className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-4 py-3 text-xl font-mono-num font-bold min-h-[52px]"
               />
             </div>
@@ -280,7 +280,8 @@ export const MarketModePage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="ck-btn-lift py-3 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px]"
+                disabled={!paidInput.isValid}
+                className="ck-btn-lift py-3 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px] disabled:opacity-60"
               >
                 Mark Purchased
               </button>

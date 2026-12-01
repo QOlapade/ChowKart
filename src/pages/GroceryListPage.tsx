@@ -14,7 +14,10 @@ import {
 import { FOOD_CATALOG } from '../data/nigerianCatalog';
 import { getSupportedUnitsForItem, usePlan } from '../context/PlanContext';
 import { CheaperSwapsCard } from '../components/BalancedEating';
+import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
+import { useFigureInput } from '../hooks/useFigureInput.js';
 import { downloadGroceryListImage, formatGroceryListForShare } from '../lib/exportImage';
+import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
 import type { GroceryCategory, GroceryItem } from '../types/chowkart';
 
@@ -52,17 +55,17 @@ export const GroceryListPage: React.FC = () => {
   // Add Custom Item Form
   const [customName, setCustomName] = useState('');
   const [customCategory, setCustomCategory] = useState<GroceryCategory>('Grains & Staples');
-  const [customQty, setCustomQty] = useState(1);
   const [customUnit, setCustomUnit] = useState('derica');
-  const [customPriceMin, setCustomPriceMin] = useState(500);
-  const [customPriceMax, setCustomPriceMax] = useState(800);
+  const customQty = useFigureInput({ initial: 1, ...FIGURE_LIMITS.groceryQuantity, noun: 'Quantity' });
+  const customPriceMin = useFigureInput({ initial: 500, ...FIGURE_LIMITS.priceNgn, noun: 'Min price' });
+  const customPriceMax = useFigureInput({ initial: 800, ...FIGURE_LIMITS.priceNgn, noun: 'Max price' });
 
   // Replace Item Form
   const [repName, setRepName] = useState('');
-  const [repQty, setRepQty] = useState(1);
   const [repUnit, setRepUnit] = useState('pieces');
-  const [repMin, setRepMin] = useState(500);
-  const [repMax, setRepMax] = useState(800);
+  const repQty = useFigureInput({ initial: 1, ...FIGURE_LIMITS.groceryQuantity, noun: 'Quantity' });
+  const repMin = useFigureInput({ initial: 500, ...FIGURE_LIMITS.priceNgn, noun: 'Min price' });
+  const repMax = useFigureInput({ initial: 800, ...FIGURE_LIMITS.priceNgn, noun: 'Max price' });
 
   const totals = useMemo(() => {
     if (!activePlan) return null;
@@ -140,28 +143,39 @@ export const GroceryListPage: React.FC = () => {
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customName.trim()) return;
+    const qtyOk = customQty.submit();
+    const minOk = customPriceMin.submit();
+    const maxOk = customPriceMax.submit();
+    if (!qtyOk || !minOk || !maxOk) return;
     await addCustomGroceryItem({
       name: customName.trim(),
       category: customCategory,
-      quantity: Math.max(0.5, Number(customQty) || 1),
+      quantity: customQty.value!,
       unit: customUnit.trim() || 'pieces',
-      unitPriceMin: Math.max(0, Number(customPriceMin) || 0),
-      unitPriceMax: Math.max(0, Number(customPriceMax) || Number(customPriceMin) || 0),
+      unitPriceMin: customPriceMin.value!,
+      unitPriceMax: customPriceMax.value!,
     });
     setCustomName('');
+    customQty.reset(1);
+    customPriceMin.reset(500);
+    customPriceMax.reset(800);
     setShowAddModal(false);
   };
 
   const handleReplaceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!replaceTarget || !repName.trim()) return;
+    const qtyOk = repQty.submit();
+    const minOk = repMin.submit();
+    const maxOk = repMax.submit();
+    if (!qtyOk || !minOk || !maxOk) return;
     await replaceGroceryItem(replaceTarget.id, {
       name: repName.trim(),
       category: replaceTarget.category,
-      quantity: Math.max(0.5, Number(repQty) || 1),
+      quantity: repQty.value!,
       unit: repUnit,
-      unitPriceMin: Math.max(0, Number(repMin) || 0),
-      unitPriceMax: Math.max(0, Number(repMax) || Number(repMin) || 0),
+      unitPriceMin: repMin.value!,
+      unitPriceMax: repMax.value!,
     });
     setReplaceTarget(null);
   };
@@ -454,16 +468,17 @@ export const GroceryListPage: React.FC = () => {
                           {item.isPurchased && (
                             <div className="no-print mt-1 flex items-center justify-end gap-1">
                               <span className="text-[11px] text-[var(--ck-text-muted)]">Paid ₦</span>
-                              <input
-                                type="number"
-                                min={0}
-                                value={item.actualPaid ?? ''}
+                              <BlurCommitFigureInput
+                                id={`paid-${item.id}`}
+                                initial={item.actualPaid ?? ''}
+                                limits={FIGURE_LIMITS.paidNgn}
+                                noun="Amount paid"
                                 placeholder="0"
-                                onChange={(e) => {
-                                  const val = e.target.value === '' ? null : Number(e.target.value);
+                                aria-label="Amount paid"
+                                className="w-20 rounded-md border border-[var(--ck-border)] bg-[var(--ck-surface)] px-1.5 py-0.5 text-xs font-mono-num text-right"
+                                onCommit={(val) => {
                                   void toggleMarketPurchase(item.id, true, val);
                                 }}
-                                className="w-20 rounded-md border border-[var(--ck-border)] bg-[var(--ck-surface)] px-1.5 py-0.5 text-xs font-mono-num text-right"
                               />
                             </div>
                           )}
@@ -476,10 +491,10 @@ export const GroceryListPage: React.FC = () => {
                             onClick={() => {
                               setReplaceTarget(item);
                               setRepName(item.name);
-                              setRepQty(item.quantity);
+                              repQty.reset(item.quantity);
                               setRepUnit(item.unit);
-                              setRepMin(item.unitPriceMin);
-                              setRepMax(item.unitPriceMax);
+                              repMin.reset(item.unitPriceMin);
+                              repMax.reset(item.unitPriceMax);
                             }}
                             className="px-3 py-1.5 rounded-lg border border-[var(--ck-border)] text-xs font-medium hover:bg-[var(--ck-surface-alt)] min-h-[36px]"
                           >
@@ -567,32 +582,25 @@ export const GroceryListPage: React.FC = () => {
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold mb-1">Quantity</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  value={customQty}
-                  onChange={(e) => setCustomQty(Number(e.target.value))}
+                <FigureInput
+                  id="custom-qty"
+                  field={customQty}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Min Unit ₦</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={customPriceMin}
-                  onChange={(e) => setCustomPriceMin(Number(e.target.value))}
+                <FigureInput
+                  id="custom-price-min"
+                  field={customPriceMin}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Max Unit ₦</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={customPriceMax}
-                  onChange={(e) => setCustomPriceMax(Number(e.target.value))}
+                <FigureInput
+                  id="custom-price-max"
+                  field={customPriceMax}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
                 />
               </div>
@@ -608,7 +616,8 @@ export const GroceryListPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="ck-btn-lift px-5 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[42px]"
+                disabled={!customQty.isValid || !customPriceMin.isValid || !customPriceMax.isValid}
+                className="ck-btn-lift px-5 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[42px] disabled:opacity-60"
               >
                 Add to list
               </button>
@@ -641,12 +650,9 @@ export const GroceryListPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold mb-1">Quantity</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  value={repQty}
-                  onChange={(e) => setRepQty(Number(e.target.value))}
+                <FigureInput
+                  id="rep-qty"
+                  field={repQty}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
                 />
               </div>
@@ -664,21 +670,17 @@ export const GroceryListPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold mb-1">Min Unit ₦</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={repMin}
-                  onChange={(e) => setRepMin(Number(e.target.value))}
+                <FigureInput
+                  id="rep-price-min"
+                  field={repMin}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Max Unit ₦</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={repMax}
-                  onChange={(e) => setRepMax(Number(e.target.value))}
+                <FigureInput
+                  id="rep-price-max"
+                  field={repMax}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
                 />
               </div>
@@ -694,7 +696,8 @@ export const GroceryListPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="ck-btn-lift px-5 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[42px]"
+                disabled={!repQty.isValid || !repMin.isValid || !repMax.isValid}
+                className="ck-btn-lift px-5 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[42px] disabled:opacity-60"
               >
                 Save replacement
               </button>

@@ -2,7 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Bell, ChevronDown, Minus, Package, Plus, Trash2 } from 'lucide-react';
 import { FOOD_CATALOG } from '../data/nigerianCatalog';
+import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
 import { useStock } from '../context/StockContext';
+import { useFigureInput } from '../hooks/useFigureInput.js';
+import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import {
   batchStatus,
   canonicalItemName,
@@ -54,12 +57,12 @@ export const KitchenStockPage: React.FC = () => {
 
   // Add form
   const [name, setName] = useState('');
-  const [qty, setQty] = useState(1);
+  const qty = useFigureInput({ initial: 1, ...FIGURE_LIMITS.stockQuantity, noun: 'Amount' });
   const [unit, setUnit] = useState('');
   const [boughtOn, setBoughtOn] = useState(todayISO());
   const [useBy, setUseBy] = useState<string>('');
   const [useByTouched, setUseByTouched] = useState(false);
-  const [lowAt, setLowAt] = useState<string>('');
+  const lowAt = useFigureInput({ initial: '', ...FIGURE_LIMITS.stockLowAt, noun: 'Warning amount' });
   const [saving, setSaving] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
 
@@ -95,27 +98,30 @@ export const KitchenStockPage: React.FC = () => {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || qty <= 0) return;
+    if (!name.trim()) return;
+    const qtyOk = qty.submit();
+    const lowOk = lowAt.submit();
+    if (!qtyOk || !lowOk) return;
     setSaving(true);
     await run(
       () =>
         addStock({
           itemName: name,
-          quantity: qty,
+          quantity: qty.value!,
           unit: effectiveUnit,
           purchasedOn: boughtOn,
           expiresOn: effectiveUseBy,
-          lowStockAt: lowAt === '' ? undefined : Math.max(0, Number(lowAt)),
+          lowStockAt: lowAt.value === null ? undefined : lowAt.value,
         }),
-      `Added ${fmtQty(qty)} ${effectiveUnit} of ${canonical}.`
+      `Added ${fmtQty(qty.value!)} ${effectiveUnit} of ${canonical}.`
     );
     setSaving(false);
     setName('');
-    setQty(1);
+    qty.reset(1);
     setUnit('');
     setUseBy('');
     setUseByTouched(false);
-    setLowAt('');
+    lowAt.reset('');
   };
 
   const setGroupLowAt = (g: StockGroup, value: string) =>
@@ -196,12 +202,9 @@ export const KitchenStockPage: React.FC = () => {
           </label>
           <label className="sm:col-span-3 text-xs font-semibold space-y-1.5">
             <span>Amount</span>
-            <input
-              type="number"
-              min={0.25}
-              step={0.25}
-              value={qty}
-              onChange={(e) => setQty(Number(e.target.value))}
+            <FigureInput
+              id="stock-qty"
+              field={qty}
               className={`${input} font-mono-num`}
               required
             />
@@ -234,12 +237,9 @@ export const KitchenStockPage: React.FC = () => {
           </label>
           <label className="sm:col-span-4 text-xs font-semibold space-y-1.5">
             <span>Warn me when down to (optional)</span>
-            <input
-              type="number"
-              min={0}
-              step={0.5}
-              value={lowAt}
-              onChange={(e) => setLowAt(e.target.value)}
+            <FigureInput
+              id="stock-low-at"
+              field={lowAt}
               placeholder={`e.g. 1 ${effectiveUnit}`}
               className={`${input} font-mono-num`}
             />
@@ -248,7 +248,7 @@ export const KitchenStockPage: React.FC = () => {
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={saving || !name.trim()}
+            disabled={saving || !name.trim() || !qty.isValid || !lowAt.isValid}
             className="ck-btn-lift inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px] disabled:opacity-60"
           >
             <Plus className="w-4 h-4" />
@@ -335,14 +335,14 @@ export const KitchenStockPage: React.FC = () => {
                     <label className="flex flex-wrap items-center gap-2 text-xs font-semibold pt-1">
                       <Bell className="w-3.5 h-3.5 text-[var(--ck-primary)]" />
                       <span>Warn me when {g.itemName.split('(')[0].trim()} is down to</span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.5}
-                        defaultValue={g.lowStockAt ?? ''}
-                        onBlur={(e) => void setGroupLowAt(g, e.target.value)}
+                      <BlurCommitFigureInput
+                        id={`stock-group-low-${g.itemName}`}
+                        initial={g.lowStockAt ?? ''}
+                        limits={FIGURE_LIMITS.stockLowAt}
+                        noun="Warning amount"
                         className="w-20 rounded-lg border border-[var(--ck-border)] bg-[var(--ck-surface)] px-2 py-1 font-mono-num"
                         aria-label={`Low-stock warning level for ${g.itemName}`}
+                        onCommit={(val) => void setGroupLowAt(g, val === null ? '' : String(val))}
                       />
                       <span className="text-[var(--ck-text-muted)]">{g.unit}</span>
                     </label>
