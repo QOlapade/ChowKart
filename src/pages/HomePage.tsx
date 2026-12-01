@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { StockAlerts } from '../components/StockAlerts';
 import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
+import { formatDayCount } from '../lib/planningDays.js';
 
 function getMealThumbnail(name: string): string {
   const lower = name.toLowerCase();
@@ -139,7 +140,7 @@ export const HomePage: React.FC = () => {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium text-[var(--ck-text-muted)]">
-                    Active Plan · {activePlan.durationDays} days · {activePlan.householdAdults} adult(s)
+                    Active Plan · {formatDayCount(activePlan.durationDays)} · {activePlan.householdAdults} adult(s)
                     {activePlan.householdChildren > 0 ? `, ${activePlan.householdChildren} child(ren)` : ''}
                   </p>
                   <h2 className="font-editorial text-2xl lg:text-[28px] font-semibold mt-1 leading-tight">

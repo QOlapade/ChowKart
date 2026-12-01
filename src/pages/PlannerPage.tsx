@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, Plus, Sparkles } from 'lucide-react';
 import {
@@ -17,10 +17,15 @@ import { useStock } from '../context/StockContext';
 import { FigureInput } from '../components/FigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { planBalance, PLATE_LABEL } from '../lib/nutrition';
+import {
+  clampPlanDays,
+  dayLabelsFor,
+  DAYS_OF_WEEK,
+  formatDayCount,
+  RHYTHM_OPTIONS,
+} from '../lib/planningDays.js';
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
 import type { CookingStyle, DietType } from '../types/chowkart';
-
-const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export const PlannerPage: React.FC = () => {
   const { user, profile, isGuest } = useAuth();
@@ -44,7 +49,14 @@ export const PlannerPage: React.FC = () => {
     ...FIGURE_LIMITS.budgetNgn,
     noun: 'Budget',
   });
-  const [selectedDays, setSelectedDays] = useState<string[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+  const initialDays = clampPlanDays(profile?.defaultDurationDays || 7);
+  const daysField = useFigureInput({
+    initial: initialDays,
+    ...FIGURE_LIMITS.planningDays,
+    noun: 'Days',
+  });
+  const [selectedDays, setSelectedDays] = useState<string[]>(() => dayLabelsFor(initialDays));
+  const durationDays = daysField.lastValid ?? initialDays;
   const {
     selectedState,
     changeState,
@@ -78,6 +90,10 @@ export const PlannerPage: React.FC = () => {
   const [saveError, setSaveError] = useState<string | null>(null);
 
 
+  useEffect(() => {
+    setSelectedDays((prev) => dayLabelsFor(durationDays, prev));
+  }, [durationDays]);
+
   const preview = useMemo(() => {
     return generatePlan(
       {
@@ -85,8 +101,8 @@ export const PlannerPage: React.FC = () => {
         userId: user?.uid || 'guest',
         title: title.trim() || undefined,
         totalBudget: budget.lastValid ?? 18000,
-        durationDays: Math.max(1, selectedDays.length),
-        selectedDays: selectedDays.length > 0 ? selectedDays : ['Mon'],
+        durationDays,
+        selectedDays: selectedDays.length > 0 ? selectedDays : dayLabelsFor(durationDays),
         householdAdults: adultsField.lastValid ?? 1,
         householdChildren: childrenField.lastValid ?? 0,
         locationArea: `${locationArea}, ${selectedState}`,
@@ -106,6 +122,7 @@ export const PlannerPage: React.FC = () => {
     user?.uid,
     title,
     budget.lastValid,
+    durationDays,
     selectedDays,
     adultsField.lastValid,
     childrenField.lastValid,
@@ -139,6 +156,19 @@ export const PlannerPage: React.FC = () => {
     });
   };
 
+  const toggleWeekday = (day: string) => {
+    let next: string[];
+    if (selectedDays.includes(day)) {
+      if (selectedDays.length <= 1) return;
+      next = selectedDays.filter((i) => i !== day);
+    } else {
+      next = [...selectedDays, day];
+    }
+    const weekdays = DAYS_OF_WEEK.filter((d) => next.includes(d));
+    daysField.reset(weekdays.length);
+    setSelectedDays(weekdays);
+  };
+
   const handleAddCustomPantry = () => {
     const trimmed = customPantryInput.trim();
     if (!trimmed) return;
@@ -154,15 +184,16 @@ export const PlannerPage: React.FC = () => {
     const budgetOk = budget.submit();
     const adultsOk = adultsField.submit();
     const childrenOk = childrenField.submit();
-    if (!budgetOk || !adultsOk || !childrenOk) return;
+    const daysOk = daysField.submit();
+    if (!budgetOk || !adultsOk || !childrenOk || !daysOk) return;
     setSaveError(null);
     setSaving(true);
     try {
       await createAndActivatePlan({
         title: title.trim() || undefined,
         totalBudget: budget.value!,
-        durationDays: Math.max(1, selectedDays.length),
-        selectedDays,
+        durationDays: daysField.value!,
+        selectedDays: dayLabelsFor(daysField.value!, selectedDays),
         householdAdults: adultsField.value!,
         householdChildren: childrenField.value!,
         locationArea: `${locationArea}, ${selectedState}`,
@@ -263,26 +294,69 @@ export const PlannerPage: React.FC = () => {
             </div>
 
             <div>
-              <p className="text-xs font-semibold mb-2">Cooking Days ({selectedDays.length} days)</p>
-              <div className="grid grid-cols-7 gap-1.5">
-                {DAYS_OF_WEEK.map((d) => {
-                  const active = selectedDays.includes(d);
+              <p className="text-xs font-semibold mb-2">Planning days</p>
+              <div className="flex flex-wrap gap-1.5">
+                {RHYTHM_OPTIONS.map((opt) => {
+                  const active = daysField.isValid && daysField.value === opt.days;
                   return (
                     <button
-                      key={d}
+                      key={opt.days}
                       type="button"
-                      onClick={() => toggleVal(setSelectedDays, d, 1)}
-                      className={`py-2.5 rounded-xl text-xs font-semibold border min-h-[42px] transition-colors ${
+                      onClick={() => {
+                        daysField.reset(opt.days);
+                        setSelectedDays(dayLabelsFor(opt.days));
+                      }}
+                      className={`px-3 py-2.5 rounded-xl border text-xs font-semibold min-h-[42px] transition-colors ${
                         active
                           ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]'
                           : 'border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text-muted)]'
                       }`}
                     >
-                      {d}
+                      {opt.shortLabel}
                     </button>
                   );
                 })}
               </div>
+              <div className="mt-3 max-w-[12rem]">
+                <label htmlFor="plan-days" className="block text-xs font-semibold mb-1.5">
+                  Custom days
+                </label>
+                <FigureInput
+                  id="plan-days"
+                  field={daysField}
+                  aria-label="Custom days"
+                  placeholder="1–31"
+                  className="w-full rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] px-4 py-3 text-sm font-mono-num min-h-[46px]"
+                />
+              </div>
+              {durationDays <= 7 ? (
+                <div className="mt-3">
+                  <p className="text-xs font-semibold mb-2">Cooking days ({formatDayCount(selectedDays.length)})</p>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {DAYS_OF_WEEK.map((d) => {
+                      const active = selectedDays.includes(d);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => toggleWeekday(d)}
+                          className={`py-2.5 rounded-xl text-xs font-semibold border min-h-[42px] transition-colors ${
+                            active
+                              ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]'
+                              : 'border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text-muted)]'
+                          }`}
+                        >
+                          {d}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-[var(--ck-text-muted)] mt-2">
+                  This plan covers {formatDayCount(durationDays)} (Day 1 to Day {durationDays}).
+                </p>
+              )}
             </div>
           </section>
 
@@ -587,8 +661,8 @@ export const PlannerPage: React.FC = () => {
                     }`}
                   >
                     {ok === days.length
-                      ? `Balanced every day: energy, protein and vegetables/fruit on all ${days.length} days`
-                      : `${ok} of ${days.length} days balanced. Your diet choices leave some days without ${[
+                      ? `Balanced every day: energy, protein and vegetables/fruit on ${formatDayCount(days.length)}`
+                      : `${ok} of ${formatDayCount(days.length)} balanced. Your diet choices leave some days without ${[
                           ...new Set(days.flatMap((d) => d.missing)),
                         ]
                           .map((g) => PLATE_LABEL[g].toLowerCase())
@@ -641,7 +715,7 @@ export const PlannerPage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={saving || preview.noCompatibleMeals || !budget.isValid || !adultsField.isValid || !childrenField.isValid}
+                disabled={saving || preview.noCompatibleMeals || !budget.isValid || !adultsField.isValid || !childrenField.isValid || !daysField.isValid}
                 className="ck-btn-lift w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px] disabled:opacity-60"
               >
                 <span>{saving ? 'Saving Plan…' : 'Save & Open Grocery List'}</span>

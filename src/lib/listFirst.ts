@@ -353,47 +353,51 @@ function varyBasket(
   );
   if (current.maxTotal > cap) return base;
 
-  // Upgrade one day at a time from the cheapest feasible week, keeping only changes that still fit the cap.
-  for (let d = 0; d < dayLabels.length; d++) {
-    let bestPattern = chosen[d];
-    let bestScore = weekScore(chosen, current.maxTotal, stock, useFirst, highProtein);
-    for (const pattern of candidates) {
-      if (patternKey(pattern) === patternKey(chosen[d])) continue;
-      const trialDays = chosen.map((p, i) => (i === d ? pattern : p));
-      const basket = costBasket(
-        input,
-        allPrices,
-        planId,
-        dayLabels,
-        periods,
-        trialDays,
-        servings,
-        templateByName,
-        includeLogistics
-      );
-      if (basket.maxTotal > cap) continue;
-      const score = weekScore(trialDays, basket.maxTotal, stock, useFirst, highProtein);
-      if (score > bestScore) {
-        bestScore = score;
-        bestPattern = pattern;
+  // Upgrade a repeating week (up to 7 days). Longer plans tile that week so a
+  // 30-day preview stays fast without changing the budget cap or meal rules.
+  const weekLen = Math.min(7, dayLabels.length);
+  const prefixLabels = dayLabels.slice(0, weekLen);
+  const prefixCap =
+    dayLabels.length === weekLen ? cap : Math.max(0, Math.floor((cap * weekLen) / dayLabels.length));
+  let weekChosen: MealTemplate[][] = prefixLabels.map((_, i) => chosen[i] || fallback);
+
+  const costWeek = (patterns: MealTemplate[][]) =>
+    costBasket(input, allPrices, planId, prefixLabels, periods, patterns, servings, templateByName, includeLogistics);
+  const costFull = (patterns: MealTemplate[][]) =>
+    costBasket(input, allPrices, planId, dayLabels, periods, patterns, servings, templateByName, includeLogistics);
+
+  let weekCurrent = costWeek(weekChosen);
+  if (weekCurrent.maxTotal <= prefixCap) {
+    for (let d = 0; d < weekLen; d++) {
+      let bestPattern = weekChosen[d];
+      let bestScore = weekScore(weekChosen, weekCurrent.maxTotal, stock, useFirst, highProtein);
+      for (const pattern of candidates) {
+        if (patternKey(pattern) === patternKey(weekChosen[d])) continue;
+        const trialDays = weekChosen.map((p, i) => (i === d ? pattern : p));
+        const basket = costWeek(trialDays);
+        if (basket.maxTotal > prefixCap) continue;
+        const score = weekScore(trialDays, basket.maxTotal, stock, useFirst, highProtein);
+        if (score > bestScore) {
+          bestScore = score;
+          bestPattern = pattern;
+        }
+      }
+      if (patternKey(bestPattern) !== patternKey(weekChosen[d])) {
+        weekChosen = weekChosen.map((p, i) => (i === d ? bestPattern : p));
+        weekCurrent = costWeek(weekChosen);
+        if (weekCurrent.maxTotal > prefixCap) break;
       }
     }
-    if (patternKey(bestPattern) !== patternKey(chosen[d])) {
-      chosen = chosen.map((p, i) => (i === d ? bestPattern : p));
-      current = costBasket(
-        input,
-        allPrices,
-        planId,
-        dayLabels,
-        periods,
-        chosen,
-        servings,
-        templateByName,
-        includeLogistics
-      );
-      if (current.maxTotal > cap) return base;
-    }
   }
+
+  const tiled = dayLabels.map((_, i) => weekChosen[i % weekLen]);
+  const tiledBasket = costFull(tiled);
+  if (tiledBasket.maxTotal <= cap) return tiledBasket;
+
+  const mixed = dayLabels.map((_, i) => (i < weekLen ? weekChosen[i] : fallback));
+  const mixedBasket = costFull(mixed);
+  if (mixedBasket.maxTotal <= cap) return mixedBasket;
+
   return current.maxTotal <= cap ? current : base;
 }
 
@@ -620,6 +624,56 @@ function cheapestAllowedPartialList(
 }
 
 /**
+ * Longest in-budget constant basket for one meals/balance/logistics band.
+ * Tries the full requested length first (the common case), then binary-searches
+ * shorter lengths. Equivalent to scanning requestedDays…1 and taking the first hit.
+ */
+function firstFittingBasket(
+  input: PlannerInput,
+  allPrices: MarketPrice[],
+  planId: string,
+  requestedDayLabels: string[],
+  pool: MealTemplate[],
+  servings: number,
+  templateByName: Map<string, MealTemplate>,
+  band: Omit<ScopeSearch, 'days'>,
+  requestedDays: number,
+  cap: number
+): Basket | null {
+  const tryDays = (days: number): Basket | null =>
+    bestConstantBasket(
+      input,
+      allPrices,
+      planId,
+      requestedDayLabels.slice(0, days),
+      pool,
+      servings,
+      templateByName,
+      { ...band, days },
+      cap
+    );
+
+  const full = tryDays(requestedDays);
+  if (full) return full;
+  if (requestedDays <= 1) return null;
+
+  let lo = 1;
+  let hi = requestedDays - 1;
+  let best: Basket | null = null;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const hit = tryDays(mid);
+    if (hit) {
+      best = hit;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+/**
  * List-first planner: build a grocery list whose top-of-range total stays
  * within the budget, then assign meals that this list (plus pantry/stock) can cook.
  */
@@ -688,43 +742,31 @@ export function planListFirst(
 
   const minimumBudgetNeeded = minAny ? minAny.maxTotal : 0;
 
-  const searchOrder: ScopeSearch[] = [];
-  const pushScopes = (includeLogistics: boolean) => {
-    for (let d = requestedDays; d >= 1; d--) {
-      searchOrder.push({ days: d, mealsPerDay: 3, requireBalanced: true, includeLogistics });
-    }
-    for (let d = requestedDays; d >= 1; d--) {
-      searchOrder.push({ days: d, mealsPerDay: 3, requireBalanced: false, includeLogistics });
-    }
-    for (const m of [2, 1]) {
-      for (let d = requestedDays; d >= 1; d--) {
-        searchOrder.push({ days: d, mealsPerDay: m, requireBalanced: true, includeLogistics });
-      }
-      for (let d = requestedDays; d >= 1; d--) {
-        searchOrder.push({ days: d, mealsPerDay: m, requireBalanced: false, includeLogistics });
-      }
+  const bands: Omit<ScopeSearch, 'days'>[] = [];
+  const pushBands = (includeLogistics: boolean) => {
+    bands.push({ mealsPerDay: 3, requireBalanced: true, includeLogistics });
+    bands.push({ mealsPerDay: 3, requireBalanced: false, includeLogistics });
+    for (const m of [2, 1] as const) {
+      bands.push({ mealsPerDay: m, requireBalanced: true, includeLogistics });
+      bands.push({ mealsPerDay: m, requireBalanced: false, includeLogistics });
     }
   };
-  if (wantLogistics) pushScopes(true);
-  pushScopes(false);
+  if (wantLogistics) pushBands(true);
+  pushBands(false);
 
   let chosen: Basket | null = null;
   const cap = input.totalBudget;
-  const tried = new Set<string>();
-  for (const scope of searchOrder) {
-    const key = `${scope.days}-${scope.mealsPerDay}-${scope.requireBalanced}-${scope.includeLogistics}`;
-    if (tried.has(key)) continue;
-    tried.add(key);
-    const labels = requestedDayLabels.slice(0, scope.days);
-    const hit = bestConstantBasket(
+  for (const band of bands) {
+    const hit = firstFittingBasket(
       selectionInput,
       allPrices,
       planId,
-      labels,
+      requestedDayLabels,
       compatibleMeals,
       servings,
       templateByName,
-      scope,
+      band,
+      requestedDays,
       cap
     );
     if (hit) {
