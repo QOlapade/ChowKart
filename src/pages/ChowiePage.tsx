@@ -188,6 +188,10 @@ export const ChowiePage: React.FC = () => {
         setLastError('Chowie requires an internet connection. Your saved grocery list works offline.');
         return;
       }
+      if (!user || isGuest) {
+        setLastError('Please sign in or create a free account to chat with Chowie.');
+        return;
+      }
 
       setLastError(null);
       setLastFailedPrompt(null);

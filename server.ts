@@ -57,6 +57,52 @@ async function verifyFirebaseIdToken(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Chowie abuse protection: every request must carry a verified Firebase ID
+// token, and is rate limited per user, per IP and per day so the OpenAI key
+// cannot be drained by anonymous callers.
+// ---------------------------------------------------------------------------
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const MAX_REQUESTS_PER_USER = Number(process.env.CHOWIE_MAX_PER_USER_PER_10MIN || 20);
+const MAX_REQUESTS_PER_IP = Number(process.env.CHOWIE_MAX_PER_IP_PER_10MIN || 40);
+const MAX_REQUESTS_PER_DAY = Number(process.env.CHOWIE_DAILY_LIMIT || 2000);
+const MAX_CONTEXT_CHARS = 8000;
+
+const requestLog = new Map<string, number[]>();
+let dailyCount = 0;
+let dailyWindowStart = Date.now();
+
+function isRateLimited(key: string, limit: number, now: number): boolean {
+  const recent = (requestLog.get(key) || []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (recent.length >= limit) {
+    requestLog.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  requestLog.set(key, recent);
+  return false;
+}
+
+function isDailyCapReached(now: number): boolean {
+  if (now - dailyWindowStart >= 24 * 60 * 60 * 1000) {
+    dailyWindowStart = now;
+    dailyCount = 0;
+  }
+  if (dailyCount >= MAX_REQUESTS_PER_DAY) return true;
+  dailyCount += 1;
+  return false;
+}
+
+// Drop stale rate-limit entries so the map cannot grow without bound.
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, times] of requestLog) {
+    const recent = times.filter((t) => now - t < RATE_WINDOW_MS);
+    if (recent.length === 0) requestLog.delete(key);
+    else requestLog.set(key, recent);
+  }
+}, RATE_WINDOW_MS).unref();
+
 const CHOWIE_TOOLS = [
   {
     type: 'function',
@@ -242,14 +288,47 @@ async function startServer() {
       return;
     }
 
+    const ipKey = `ip:${req.ip || req.socket.remoteAddress || 'unknown'}`;
+    const now = Date.now();
+    if (isRateLimited(ipKey, MAX_REQUESTS_PER_IP, now)) {
+      res.status(429).json({
+        error: 'RATE_LIMITED',
+        message: 'Chowie is getting a lot of questions from this network. Please wait a few minutes and try again.',
+      });
+      return;
+    }
+
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const verifiedUser = token ? await verifyFirebaseIdToken(token) : null;
+    if (!token) {
+      res.status(401).json({
+        error: 'SIGN_IN_REQUIRED',
+        message: 'Please sign in or create a free account to chat with Chowie.',
+      });
+      return;
+    }
 
-    if (token && !verifiedUser) {
+    const verifiedUser = await verifyFirebaseIdToken(token);
+    if (!verifiedUser) {
       res.status(401).json({
         error: 'INVALID_AUTH_TOKEN',
         message: 'Your session could not be verified. Please sign in again.',
+      });
+      return;
+    }
+
+    if (isRateLimited(`uid:${verifiedUser.uid}`, MAX_REQUESTS_PER_USER, now)) {
+      res.status(429).json({
+        error: 'RATE_LIMITED',
+        message: 'You have sent Chowie a lot of messages in a short time. Please wait a few minutes and try again.',
+      });
+      return;
+    }
+
+    if (isDailyCapReached(now)) {
+      res.status(503).json({
+        error: 'DAILY_LIMIT_REACHED',
+        message: 'Chowie has reached its daily limit. Please try again tomorrow.',
       });
       return;
     }
@@ -272,7 +351,13 @@ async function startServer() {
         content: m.content.slice(0, 4000),
       }));
 
-    const systemPrompt = buildChowieSystemPrompt(body.context || {}, Boolean(verifiedUser));
+    let context: Record<string, unknown> =
+      body.context && typeof body.context === 'object' && !Array.isArray(body.context) ? body.context : {};
+    if (JSON.stringify(context).length > MAX_CONTEXT_CHARS) {
+      context = { note: 'Plan context was too large and has been omitted.' };
+    }
+
+    const systemPrompt = buildChowieSystemPrompt(context, true);
 
     try {
       const responsePayload: Record<string, unknown> = {
@@ -283,10 +368,8 @@ async function startServer() {
         max_output_tokens: 900,
       };
 
-      if (verifiedUser) {
-        responsePayload.tools = CHOWIE_TOOLS;
-        responsePayload.tool_choice = 'auto';
-      }
+      responsePayload.tools = CHOWIE_TOOLS;
+      responsePayload.tool_choice = 'auto';
 
       const openAiRes = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',
@@ -352,9 +435,9 @@ async function startServer() {
 
       res.json({
         reply: replyText,
-        proposedActions: verifiedUser ? proposedActions : [],
+        proposedActions,
         model,
-        authenticated: Boolean(verifiedUser),
+        authenticated: true,
       });
     } catch (err) {
       console.error('Chowie chat error:', err);

@@ -359,6 +359,11 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (input: Omit<PlannerInput, 'userId'>) => {
       const uid = user?.uid || 'guest';
       const generated = generatePlan({ ...input, userId: uid }, marketPrices);
+      if (generated.noCompatibleMeals) {
+        throw new Error(
+          'No meals match your allergies, diet and dislikes yet. Please adjust your selections and try again.'
+        );
+      }
 
       if (isGuest || !user) {
         setPlans([generated.plan]);
@@ -929,6 +934,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         marketPrices,
         activePlan.id
       );
+      if (fresh.noCompatibleMeals) return;
 
       const rotatedMeals = fresh.meals.map((fm, idx) => ({
         ...fm,

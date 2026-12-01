@@ -39,6 +39,7 @@ export const PlannerPage: React.FC = () => {
   const [cookingStyle, setCookingStyle] = useState<CookingStyle>('all');
   const [includeLogisticsBuffer, setIncludeLogisticsBuffer] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const stateLocations = useMemo(
     () => NIGERIAN_LOCATIONS.filter((l) => l.state === selectedState),
@@ -139,6 +140,8 @@ export const PlannerPage: React.FC = () => {
 
   const handleGenerateAndSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (preview.noCompatibleMeals) return;
+    setSaveError(null);
     setSaving(true);
     try {
       await createAndActivatePlan({
@@ -160,6 +163,8 @@ export const PlannerPage: React.FC = () => {
         includeLogisticsBuffer,
       });
       navigate('/grocery-list');
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not save your plan. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -590,7 +595,24 @@ export const PlannerPage: React.FC = () => {
                 <span>{preview.meals.length} planned meals</span>
               </div>
 
-              {preview.isOverBudget && (
+              {preview.noCompatibleMeals && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[var(--ck-danger)] p-4 text-xs flex items-start gap-2"
+                  style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
+                >
+                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <div className="space-y-1">
+                    <p className="font-bold">No meals match your allergies, diet and dislikes yet</p>
+                    <p>
+                      To keep you safe, ChowKart will not suggest meals that may contain your allergens. Try removing a
+                      dislike or changing the diet type.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {!preview.noCompatibleMeals && preview.isOverBudget && (
                 <div
                   className="rounded-xl border border-[var(--ck-danger)] p-4 space-y-3"
                   style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
@@ -628,7 +650,7 @@ export const PlannerPage: React.FC = () => {
                 </div>
               )}
 
-              {!preview.isOverBudget && (
+              {!preview.noCompatibleMeals && !preview.isOverBudget && (
                 <div
                   className="rounded-xl border border-[var(--ck-primary)] p-3.5 text-xs flex items-center gap-2.5"
                   style={{ backgroundColor: 'var(--ck-success-bg)', color: 'var(--ck-success-text)' }}
@@ -642,12 +664,17 @@ export const PlannerPage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || preview.noCompatibleMeals}
                 className="ck-btn-lift w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px] disabled:opacity-60"
               >
                 <span>{saving ? 'Saving Plan…' : 'Save & Open Grocery List'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+              {saveError && (
+                <p role="alert" className="text-xs font-semibold text-[var(--ck-danger)]">
+                  {saveError}
+                </p>
+              )}
             </div>
           </div>
         </aside>
