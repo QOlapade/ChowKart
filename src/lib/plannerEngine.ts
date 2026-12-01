@@ -43,6 +43,12 @@ export interface GeneratedPlanResult {
   isOverBudget: boolean;
   overBudgetByMax: number;
   rescueOptions: BudgetRescueOption[];
+  /**
+   * True when no meal template satisfies the user's diet, allergies and
+   * dislikes. The plan then has no meals or grocery items: we never fall back
+   * to meals that could contain a selected allergen (SRS FR-23, FR-24).
+   */
+  noCompatibleMeals: boolean;
 }
 
 export function formatNaira(amount: number): string {
@@ -297,7 +303,9 @@ export function generatePlan(
     isMealCompatible(m, input.dietType, input.allergies, input.dislikes)
   );
 
-  const fallbackPool = compatibleMeals.length > 0 ? compatibleMeals : SAMPLE_MEAL_TEMPLATES.slice(0, 3);
+  // Never fall back to meals outside the user's allergy, diet or dislike filters.
+  const noCompatibleMeals = compatibleMeals.length === 0;
+  const fallbackPool = compatibleMeals;
   const preferBudget =
     input.focusMode === 'stretch_budget' ||
     input.totalBudget / Math.max(1, daysCount * servings) < 1600;
@@ -330,6 +338,7 @@ export function generatePlan(
     periods.forEach((period, pIdx) => {
       const candidates = sortPool(fallbackPool.filter((m) => m.periods.includes(period)));
       const pool = candidates.length > 0 ? candidates : sortPool(fallbackPool);
+      if (pool.length === 0) return;
       // Encourage ingredient reuse by cycling a tight rotation for budget or batch mode
       const rotationSpan =
         preferBudget || input.cookingStyle === 'batch' ? Math.min(pool.length, 3) : pool.length;
@@ -428,7 +437,7 @@ export function generatePlan(
     }
   }
 
-  if (input.includeLogisticsBuffer) {
+  if (input.includeLogisticsBuffer && !noCompatibleMeals) {
     const bufferMin = Math.max(300, Math.round((totals.estimatedMinTotal * 0.07) / 50) * 50);
     const bufferMax = Math.max(500, Math.round((totals.estimatedMaxTotal * 0.09) / 50) * 50);
     groceryItems.push({
@@ -492,6 +501,7 @@ export function generatePlan(
     isOverBudget,
     overBudgetByMax,
     rescueOptions,
+    noCompatibleMeals,
   };
 }
 
