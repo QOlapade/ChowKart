@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ChowKartLogo } from './components/ChowKartLogo';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { PlanProvider } from './context/PlanContext';
@@ -110,6 +111,7 @@ export default function App() {
             <BrowserRouter>
               <Routes>
                 <Route path="/" element={<RootRedirect />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route
                   path="/welcome"
                   element={

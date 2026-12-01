@@ -1,20 +1,42 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# ChowKart
 
-# Run and deploy your AI Studio app
+Shop smart, chow better. ChowKart turns a naira budget into a grocery list priced at the user's own markets and shops, plus the Nigerian meals that list can cook.
 
-This contains everything you need to run your app locally.
+- **Frontend:** React 19, Vite, Tailwind CSS 4, installable PWA
+- **Login and database:** Supabase (email/password, Google, password reset; Postgres with row-level security)
+- **Hosting:** Vercel (static site + the Chowie function in `api/`)
+- **AI:** Chowie chat via the OpenAI Responses API (server side only)
 
-View your app in AI Studio: https://ai.studio/apps/84ead00e-075d-4cc0-b3b2-2ffef1c780cd
+## Run locally
 
-## Run Locally
+1. Install: `npm install --legacy-peer-deps`
+2. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_ANON_KEY` (Supabase → Project settings → API) and, for Chowie, `OPENAI_API_KEY`.
+3. Start: `npm run dev` (app and Chowie API on http://localhost:3000)
 
-**Prerequisites:**  Node.js
+## Database
 
+- Schema and access rules: `supabase/migrations/` (apply in order).
+- Starting shops: `supabase/seed.sql`. Sample prices ship inside the app (`src/data/nigerianCatalog.ts`); the database holds only real prices that admins enter.
+- Access-rule tests: `npm run test:db` runs every migration on an in-memory Postgres and checks that users only see their own data, only admins can change prices and shops, and price reports start as "pending".
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+### Make someone an admin
+
+After they have signed up once, run this in the Supabase SQL editor:
+
+```sql
+insert into public.admins (user_id)
+select id from auth.users where email = 'their.email@example.com';
+```
+
+Admins are not listed anywhere in the app code.
+
+## Deploy (Vercel)
+
+The Vercel project builds with `npm run build` and serves `dist/`. Set these environment variables in Vercel:
+
+| Variable | Where it's used |
+|---|---|
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Browser (login + data) and Chowie (checks the user's sign-in) |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Chowie function only |
+
+In Supabase → Authentication → URL Configuration, set the **Site URL** to the Vercel address and add `https://<your-domain>/**` to the redirect URLs, so confirmation, Google and password-reset links come back to the app.

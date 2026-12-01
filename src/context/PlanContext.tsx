@@ -1,18 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  writeBatch,
-} from 'firebase/firestore';
-import {
   DEFAULT_MARKET_ID,
   FOOD_CATALOG,
   SAMPLE_MARKETS,
@@ -20,7 +7,7 @@ import {
   SAMPLE_MEAL_TEMPLATES,
 } from '../data/nigerianCatalog';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import {
   cacheMarketPricesOffline,
   cachePlanOffline,
@@ -51,6 +38,48 @@ import type {
 import { useAuth } from './AuthContext';
 
 const TEMPLATE_BY_NAME = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
+
+// ── Database helpers (Supabase) ────────────────────────────────────────────
+const STAMPS = ['createdAt', 'updatedAt'];
+
+async function dbUpdate(table: string, match: Record<string, string>, patch: object) {
+  const { error } = await supabase.from(table).update(toRow(patch, STAMPS)).match(match);
+  throwDbError(error, 'update', table);
+}
+
+async function dbUpsert(table: string, rows: object[], onConflict: string) {
+  if (rows.length === 0) return;
+  const { error } = await supabase.from(table).upsert(
+    rows.map((r) => toRow(r, STAMPS)),
+    { onConflict }
+  );
+  throwDbError(error, 'save', table);
+}
+
+async function dbDeleteChildren(table: 'grocery_items' | 'meals', planId: string, ids: string[]) {
+  if (ids.length === 0) return;
+  const { error } = await supabase.from(table).delete().eq('plan_id', planId).in('id', ids);
+  throwDbError(error, 'delete', table);
+}
+
+async function fetchPlans(): Promise<Plan[]> {
+  const { data, error } = await supabase.from('plans').select('*').order('updated_at', { ascending: false });
+  throwDbError(error, 'read', 'plans');
+  return (data || []).map((r) => fromRow<Plan>(r));
+}
+
+async function fetchPlanChildren(planId: string): Promise<{ items: GroceryItem[]; meals: PlannedMeal[] }> {
+  const [itemsRes, mealsRes] = await Promise.all([
+    supabase.from('grocery_items').select('*').eq('plan_id', planId).order('created_at'),
+    supabase.from('meals').select('*').eq('plan_id', planId).order('day_index'),
+  ]);
+  throwDbError(itemsRes.error, 'read', 'grocery_items');
+  throwDbError(mealsRes.error, 'read', 'meals');
+  return {
+    items: (itemsRes.data || []).map((r) => fromRow<GroceryItem>(r)),
+    meals: (mealsRes.data || []).map((r) => fromRow<PlannedMeal>(r)),
+  };
+}
 
 interface UndoEntry {
   label: string;
@@ -144,13 +173,15 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      const [mktSnap, priceSnap] = await Promise.all([
-        getDocs(collection(db, 'markets')),
-        getDocs(collection(db, 'marketPrices')),
+      const [mktRes, priceRes] = await Promise.all([
+        supabase.from('markets').select('*'),
+        supabase.from('market_prices').select('*'),
       ]);
+      throwDbError(mktRes.error, 'read', 'markets');
+      throwDbError(priceRes.error, 'read', 'market_prices');
 
-      if (!mktSnap.empty) {
-        const remoteMarkets = mktSnap.docs.map((d) => d.data() as Market);
+      if (mktRes.data && mktRes.data.length > 0) {
+        const remoteMarkets = mktRes.data.map((r) => fromRow<Market>(r));
         const mergedMarkets = [...SAMPLE_MARKETS];
         for (const rm of remoteMarkets) {
           const idx = mergedMarkets.findIndex((m) => m.id === rm.id);
@@ -160,8 +191,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setMarkets(mergedMarkets);
       }
 
-      if (!priceSnap.empty) {
-        const remotePrices = priceSnap.docs.map((d) => d.data() as MarketPrice);
+      if (priceRes.data && priceRes.data.length > 0) {
+        const remotePrices = priceRes.data.map((r) => fromRow<MarketPrice>(r));
         const mergedPrices = [...SAMPLE_MARKET_PRICES];
         for (const rp of remotePrices) {
           const idx = mergedPrices.findIndex((p) => p.id === rp.id);
@@ -223,62 +254,49 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
-    const plansPath = `users/${user.uid}/plans`;
-    const plansQuery = query(collection(db, 'users', user.uid, 'plans'), orderBy('updatedAt', 'desc'));
-    const unsubPlans = onSnapshot(
-      plansQuery,
-      (snapshot) => {
-        const nextPlans = snapshot.docs.map((d) => d.data() as Plan);
-        setPlans(nextPlans);
-        setLoadingPlan(false);
-        setSyncState(isOnline ? 'synced' : 'offline-cached');
-      },
-      (error) => {
-        setLoadingPlan(false);
-        handleFirestoreError(error, OperationType.LIST, plansPath);
-      }
-    );
-
-    return () => unsubPlans();
-  }, [scopeUserId, isGuest, user, isOnline]);
-
-  // Listen to active plan's groceryItems & meals
-  useEffect(() => {
-    if (!user || isGuest || !activePlan) return;
-
-    const itemsPath = `users/${user.uid}/plans/${activePlan.id}/groceryItems`;
-    const mealsPath = `users/${user.uid}/plans/${activePlan.id}/meals`;
-
-    let latestItems: GroceryItem[] = [];
-    let latestMeals: PlannedMeal[] = [];
-
-    const unsubItems = onSnapshot(
-      collection(db, 'users', user.uid, 'plans', activePlan.id, 'groceryItems'),
-      (snap) => {
-        latestItems = snap.docs.map((d) => d.data() as GroceryItem);
-        setGroceryItems(latestItems);
-        void cachePlanOffline(`user_${user.uid}_active`, activePlan, latestItems, latestMeals);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, itemsPath)
-    );
-
-    const unsubMeals = onSnapshot(
-      collection(db, 'users', user.uid, 'plans', activePlan.id, 'meals'),
-      (snap) => {
-        latestMeals = snap.docs
-          .map((d) => d.data() as PlannedMeal)
-          .sort((a, b) => a.dayIndex - b.dayIndex);
-        setMeals(latestMeals);
-        void cachePlanOffline(`user_${user.uid}_active`, activePlan, latestItems, latestMeals);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, mealsPath)
-    );
+    let cancelled = false;
+    if (isOnline) {
+      fetchPlans()
+        .then((nextPlans) => {
+          if (cancelled) return;
+          setPlans(nextPlans);
+          setSyncState('synced');
+        })
+        .catch(() => {
+          if (!cancelled) setSyncState('offline-cached');
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingPlan(false);
+        });
+    }
 
     return () => {
-      unsubItems();
-      unsubMeals();
+      cancelled = true;
     };
-  }, [user, isGuest, activePlan]);
+  }, [scopeUserId, isGuest, user, isOnline]);
+
+  // Load the active plan's grocery items and meals
+  const activePlanKey = activePlan?.id ?? null;
+  useEffect(() => {
+    if (!user || isGuest || !activePlanKey || !isOnline) return;
+    let cancelled = false;
+    fetchPlanChildren(activePlanKey)
+      .then(({ items, meals: loadedMeals }) => {
+        if (cancelled) return;
+        setGroceryItems(items);
+        setMeals(loadedMeals);
+      })
+      .catch((err) => console.error(err));
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isGuest, activePlanKey, isOnline]);
+
+  // Keep the offline copy of the active plan up to date
+  useEffect(() => {
+    if (!user || isGuest || !activePlan) return;
+    void cachePlanOffline(`user_${user.uid}_active`, activePlan, groceryItems, meals);
+  }, [user, isGuest, activePlan, groceryItems, meals]);
 
   // Replay pending offline market mode actions when online
   useEffect(() => {
@@ -295,13 +313,10 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSyncState('syncing');
       for (const act of pending) {
         try {
-          await updateDoc(
-            doc(db, 'users', act.userId, 'plans', act.planId, 'groceryItems', act.itemId),
-            {
-              isPurchased: act.isPurchased,
-              actualPaid: act.actualPaid,
-              updatedAt: serverTimestamp(),
-            }
+          await dbUpdate(
+            'grocery_items',
+            { plan_id: act.planId, id: act.itemId },
+            { isPurchased: act.isPurchased, actualPaid: act.actualPaid }
           );
           await clearPendingMarketAction(act.id);
         } catch {
@@ -345,18 +360,14 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      try {
-        await updateDoc(doc(db, 'users', user.uid, 'plans', plan.id), {
-          estimatedMinTotal: totals.estimatedMinTotal,
-          estimatedMaxTotal: totals.estimatedMaxTotal,
-          actualSpentTotal: totals.actualSpentTotal,
-          itemCount: items.length,
-          purchasedCount: totals.purchasedCount,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/plans/${plan.id}`);
-      }
+      setPlans((prev) => prev.map((p) => (p.id === updatedPlan.id ? updatedPlan : p)));
+      await dbUpdate('plans', { id: plan.id }, {
+        estimatedMinTotal: totals.estimatedMinTotal,
+        estimatedMaxTotal: totals.estimatedMaxTotal,
+        actualSpentTotal: totals.actualSpentTotal,
+        itemCount: items.length,
+        purchasedCount: totals.purchasedCount,
+      });
     },
     [isGuest, isOnline, meals, user]
   );
@@ -386,39 +397,22 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       setSyncState('syncing');
-      const planRef = doc(db, 'users', user.uid, 'plans', generated.plan.id);
       try {
-        // Must create parent plan document BEFORE subcollections so exists() rule passes
-        await setDoc(planRef, {
-          ...generated.plan,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        const batch = writeBatch(db);
-        for (const item of generated.groceryItems) {
-          batch.set(
-            doc(db, 'users', user.uid, 'plans', generated.plan.id, 'groceryItems', item.id),
-            {
-              ...item,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }
-          );
-        }
-        for (const meal of generated.meals) {
-          batch.set(doc(db, 'users', user.uid, 'plans', generated.plan.id, 'meals', meal.id), {
-            ...meal,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        await batch.commit();
+        // The plan row must exist before its items and meals (access rules check it).
+        await dbUpsert('plans', [generated.plan], 'id');
+        await Promise.all([
+          dbUpsert('grocery_items', generated.groceryItems, 'plan_id,id'),
+          dbUpsert('meals', generated.meals, 'plan_id,id'),
+        ]);
+        setPlans((prev) => [generated.plan, ...prev.filter((p) => p.id !== generated.plan.id)]);
         setActivePlanId(generated.plan.id);
+        setGroceryItems(generated.groceryItems);
+        setMeals(generated.meals);
         setUndoStack([]);
         setSyncState('synced');
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/plans/${generated.plan.id}`);
+        setSyncState('synced');
+        throw err;
       }
 
       return {
@@ -472,30 +466,18 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const updatedTarget = nextItems.find((i) => i.id === itemId);
 
       if (!isGuest && user && updatedTarget && isOnline) {
-        try {
-          await updateDoc(
-            doc(db, 'users', user.uid, 'plans', activePlan.id, 'groceryItems', itemId),
-            {
-              name: updatedTarget.name,
-              category: updatedTarget.category,
-              quantity: updatedTarget.quantity,
-              unit: updatedTarget.unit,
-              unitPriceMin: updatedTarget.unitPriceMin,
-              unitPriceMax: updatedTarget.unitPriceMax,
-              lineTotalMin: updatedTarget.lineTotalMin,
-              lineTotalMax: updatedTarget.lineTotalMax,
-              isPurchased: updatedTarget.isPurchased,
-              actualPaid: updatedTarget.actualPaid,
-              updatedAt: serverTimestamp(),
-            }
-          );
-        } catch (err) {
-          handleFirestoreError(
-            err,
-            OperationType.UPDATE,
-            `users/${user.uid}/plans/${activePlan.id}/groceryItems/${itemId}`
-          );
-        }
+        await dbUpdate('grocery_items', { plan_id: activePlan.id, id: itemId }, {
+          name: updatedTarget.name,
+          category: updatedTarget.category,
+          quantity: updatedTarget.quantity,
+          unit: updatedTarget.unit,
+          unitPriceMin: updatedTarget.unitPriceMin,
+          unitPriceMax: updatedTarget.unitPriceMax,
+          lineTotalMin: updatedTarget.lineTotalMin,
+          lineTotalMax: updatedTarget.lineTotalMax,
+          isPurchased: updatedTarget.isPurchased,
+          actualPaid: updatedTarget.actualPaid,
+        });
       }
 
       await persistPlanTotals(activePlan, nextItems);
@@ -539,22 +521,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setGroceryItems(nextItems);
 
       if (!isGuest && user && isOnline) {
-        try {
-          await setDoc(
-            doc(db, 'users', user.uid, 'plans', activePlan.id, 'groceryItems', newItem.id),
-            {
-              ...newItem,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }
-          );
-        } catch (err) {
-          handleFirestoreError(
-            err,
-            OperationType.CREATE,
-            `users/${user.uid}/plans/${activePlan.id}/groceryItems/${newItem.id}`
-          );
-        }
+        await dbUpsert('grocery_items', [newItem], 'plan_id,id');
       }
 
       await persistPlanTotals(activePlan, nextItems);
@@ -573,15 +540,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setGroceryItems(nextItems);
 
       if (!isGuest && user && isOnline) {
-        try {
-          await deleteDoc(doc(db, 'users', user.uid, 'plans', activePlan.id, 'groceryItems', itemId));
-        } catch (err) {
-          handleFirestoreError(
-            err,
-            OperationType.DELETE,
-            `users/${user.uid}/plans/${activePlan.id}/groceryItems/${itemId}`
-          );
-        }
+        await dbDeleteChildren('grocery_items', activePlan.id, [itemId]);
       }
 
       await persistPlanTotals(activePlan, nextItems);
@@ -626,28 +585,16 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const updated = nextItems.find((i) => i.id === itemId);
 
       if (!isGuest && user && updated && isOnline) {
-        try {
-          await updateDoc(
-            doc(db, 'users', user.uid, 'plans', activePlan.id, 'groceryItems', itemId),
-            {
-              name: updated.name,
-              category: updated.category,
-              quantity: updated.quantity,
-              unit: updated.unit,
-              unitPriceMin: updated.unitPriceMin,
-              unitPriceMax: updated.unitPriceMax,
-              lineTotalMin: updated.lineTotalMin,
-              lineTotalMax: updated.lineTotalMax,
-              updatedAt: serverTimestamp(),
-            }
-          );
-        } catch (err) {
-          handleFirestoreError(
-            err,
-            OperationType.UPDATE,
-            `users/${user.uid}/plans/${activePlan.id}/groceryItems/${itemId}`
-          );
-        }
+        await dbUpdate('grocery_items', { plan_id: activePlan.id, id: itemId }, {
+          name: updated.name,
+          category: updated.category,
+          quantity: updated.quantity,
+          unit: updated.unit,
+          unitPriceMin: updated.unitPriceMin,
+          unitPriceMax: updated.unitPriceMax,
+          lineTotalMin: updated.lineTotalMin,
+          lineTotalMax: updated.lineTotalMax,
+        });
       }
 
       await persistPlanTotals(activePlan, nextItems);
@@ -662,24 +609,11 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setGroceryItems(last.groceryItems);
 
     if (!isGuest && user && isOnline) {
-      const batch = writeBatch(db);
-      for (const cur of groceryItems) {
-        if (!last.groceryItems.some((prev) => prev.id === cur.id)) {
-          batch.delete(doc(db, 'users', user.uid, 'plans', activePlan.id, 'groceryItems', cur.id));
-        }
-      }
-      for (const prevItem of last.groceryItems) {
-        batch.set(doc(db, 'users', user.uid, 'plans', activePlan.id, 'groceryItems', prevItem.id), {
-          ...prevItem,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      try {
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/plans/${activePlan.id}/groceryItems`);
-      }
+      const staleIds = groceryItems
+        .filter((cur) => !last.groceryItems.some((prev) => prev.id === cur.id))
+        .map((cur) => cur.id);
+      await dbDeleteChildren('grocery_items', activePlan.id, staleIds);
+      await dbUpsert('grocery_items', last.groceryItems, 'plan_id,id');
     }
 
     await persistPlanTotals(activePlan, last.groceryItems);
@@ -723,22 +657,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      try {
-        await updateDoc(
-          doc(db, 'users', user.uid, 'plans', activePlan.id, 'groceryItems', itemId),
-          {
-            isPurchased,
-            actualPaid: nextPaid,
-            updatedAt: serverTimestamp(),
-          }
-        );
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.UPDATE,
-          `users/${user.uid}/plans/${activePlan.id}/groceryItems/${itemId}`
-        );
-      }
+      await dbUpdate('grocery_items', { plan_id: activePlan.id, id: itemId }, { isPurchased, actualPaid: nextPaid });
       await persistPlanTotals(activePlan, nextItems);
     },
     [activePlan, groceryItems, isGuest, isOnline, meals, persistPlanTotals, user]
@@ -761,37 +680,23 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setGroceryItems(nextItems);
 
       if (!isGuest && user && isOnline) {
-        const batch = writeBatch(db);
-        // Remove stale meals/items that are no longer present
-        for (const oldMeal of meals) {
-          if (!nextMeals.some((m) => m.id === oldMeal.id)) {
-            batch.delete(doc(db, 'users', user.uid, 'plans', plan.id, 'meals', oldMeal.id));
-          }
-        }
-        for (const oldItem of groceryItems) {
-          if (!nextItems.some((gi) => gi.id === oldItem.id)) {
-            batch.delete(doc(db, 'users', user.uid, 'plans', plan.id, 'groceryItems', oldItem.id));
-          }
-        }
-        for (const nm of nextMeals) {
-          batch.set(doc(db, 'users', user.uid, 'plans', plan.id, 'meals', nm.id), {
-            ...nm,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        for (const ni of nextItems) {
-          batch.set(doc(db, 'users', user.uid, 'plans', plan.id, 'groceryItems', ni.id), {
-            ...ni,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        try {
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/plans/${plan.id}`);
-        }
+        // Remove meals/items that are no longer in the plan, then save the rest.
+        await Promise.all([
+          dbDeleteChildren(
+            'meals',
+            plan.id,
+            meals.filter((old) => !nextMeals.some((m) => m.id === old.id)).map((old) => old.id)
+          ),
+          dbDeleteChildren(
+            'grocery_items',
+            plan.id,
+            groceryItems.filter((old) => !nextItems.some((gi) => gi.id === old.id)).map((old) => old.id)
+          ),
+        ]);
+        await Promise.all([
+          dbUpsert('meals', nextMeals, 'plan_id,id'),
+          dbUpsert('grocery_items', nextItems, 'plan_id,id'),
+        ]);
       }
 
       await persistPlanTotals(plan, nextItems);

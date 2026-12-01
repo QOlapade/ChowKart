@@ -1,0 +1,71 @@
+import { PGlite } from '@electric-sql/pglite';
+import fs from 'fs';
+const db = new PGlite();
+// Minimal stand-in for Supabase's auth schema and roles
+await db.exec(`
+  create role anon nologin; create role authenticated nologin;
+  create schema auth;
+  create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  grant usage on schema public, auth to anon, authenticated;
+  grant execute on function auth.uid() to anon, authenticated;
+`);
+// Run: npm run test:db  (applies every migration to an in-memory Postgres and
+// checks who can read and write what)
+const migDir = new URL('../migrations/', import.meta.url);
+const sqlText = fs.readdirSync(migDir).sort().map((f) => fs.readFileSync(new URL(f, migDir), 'utf8')).join('\n').replace('create extension if not exists pgcrypto;', '');
+try { await db.exec(sqlText); } catch (e) { console.log('MIGRATION ERROR:', e.message, e.position, JSON.stringify(sqlText.slice(Math.max(0,(e.position||1)-120), (e.position||1)+60))); process.exit(1); }
+await db.exec(`grant select, insert, update, delete on all tables in schema public to anon, authenticated;`);
+await db.exec(fs.readFileSync(new URL('../seed.sql', import.meta.url),'utf8')); console.log('seeded shops:', (await db.query('select count(*)::int c from markets')).rows[0].c);
+const A = '11111111-1111-1111-1111-111111111111', B = '22222222-2222-2222-2222-222222222222', ADM = '33333333-3333-3333-3333-333333333333';
+await db.exec(`insert into auth.users values ('${A}','a@x.com'),('${B}','b@x.com'),('${ADM}','admin@x.com'); insert into public.admins values ('${ADM}');
+  insert into public.markets (id,name,type,state) values ('m1','Mile 12 test','Open Market','Lagos');`);
+async function as(uid, sql) {
+  try {
+    await db.exec(`begin; set local role ${uid ? 'authenticated' : 'anon'}; select set_config('request.jwt.claim.sub', '${uid || ''}', true);`);
+    const r = await db.query(sql); await db.exec('commit'); return { ok: true, rows: r.rows, n: r.affectedRows };
+  } catch (e) { await db.exec('rollback'); return { ok: false, err: e.message.slice(0, 90) }; }
+}
+const t = async (label, expectOk, uid, sql, check) => {
+  const r = await as(uid, sql); let pass = r.ok === expectOk; if (pass && check) pass = check(r);
+  if (!pass) process.exitCode = 1;
+  console.log(pass ? 'PASS' : 'FAIL', label, pass ? '' : JSON.stringify(r));
+};
+await t('trigger made A profile', true, A, `select full_name, location_state, pantry_items from profiles where id='${A}'`, (r) => r.rows.length === 1 && r.rows[0].location_state === 'Lagos');
+await db.exec(`insert into auth.users values ('44444444-4444-4444-4444-444444444444','ngozi@x.com','{"full_name":"Ngozi Eze","theme_preference":"custom","custom_theme_color":"#AA3366"}')`);
+await t('trigger keeps name + theme', true, '44444444-4444-4444-4444-444444444444', `select full_name, theme_preference, custom_theme_color from profiles where id='44444444-4444-4444-4444-444444444444'`, (r) => r.rows[0]?.full_name === 'Ngozi Eze' && r.rows[0]?.custom_theme_color === '#AA3366');
+await t('A cannot insert a 2nd profile', false, A, `insert into profiles (id, full_name) values ('${A}','Ada')`);
+await t('A cannot create profile for B', false, A, `insert into profiles (id) values ('${B}')`);
+await t('B cannot read A profile', true, B, `select * from profiles where id='${A}'`, (r) => r.rows.length === 0);
+await t('B cannot update A profile', true, B, `update profiles set full_name='x' where id='${A}'`, (r) => r.n === 0);
+await t('A cannot make self admin', false, A, `insert into admins values ('${A}')`);
+await t('anon reads markets', true, null, `select * from markets`, (r) => r.rows.length === 23);
+await t('anon cannot call is_admin()', false, null, `select public.is_admin()`);
+await t('A cannot add market', false, A, `insert into markets (id,name,type,state) values ('m2','X','Supermarket','Lagos')`);
+await t('admin adds market', true, ADM, `insert into markets (id,name,type,state) values ('m2','X','Supermarket','Lagos')`);
+await t('admin adds price', true, ADM, `insert into market_prices (id,market_id,market_name,food_item_name,category,unit,price_min,price_max,verification_status) values ('p1','m1','Mile 12','Rice','Grains & Staples','derica',900,1100,'Verified Price')`);
+await t('A cannot change price', true, A, `update market_prices set price_min=1 where id='p1'`, (r) => r.n === 0);
+await t('A reports price as pending', true, A, `insert into price_contributions (market_name,item_name,category,unit,price_min,price_max,date_observed) values ('Mile 12','Rice','Grains & Staples','derica',800,900,'2026-11-30')`);
+await t('A cannot report as approved', false, A, `insert into price_contributions (market_name,item_name,category,unit,price_min,price_max,date_observed,moderation_status) values ('M','Rice','G','derica',1,2,'2026-11-30','approved')`);
+await t('A cannot approve own report', true, A, `update price_contributions set moderation_status='approved'`, (r) => r.n === 0);
+await t('B cannot see A report', true, B, `select * from price_contributions`, (r) => r.rows.length === 0);
+await t('admin approves report', true, ADM, `update price_contributions set moderation_status='approved'`, (r) => r.n === 1);
+await t('A creates plan', true, A, `insert into plans (id,total_budget,duration_days) values ('plan_a',18000,5)`);
+await t('A adds item to own plan', true, A, `insert into grocery_items (plan_id,id,name,category,quantity,unit) values ('plan_a','i1','Rice','Grains',2,'derica')`);
+await t('B cannot read A plan', true, B, `select * from plans`, (r) => r.rows.length === 0);
+await t('B cannot add item to A plan', false, B, `insert into grocery_items (plan_id,id,name,category,quantity,unit) values ('plan_a','i2','Rice','Grains',2,'derica')`);
+await t('B cannot add item posing as A', false, B, `insert into grocery_items (plan_id,id,user_id,name,category,quantity,unit) values ('plan_a','i3','${A}','Rice','Grains',2,'derica')`);
+await t('B creates own plan', true, B, `insert into plans (id,total_budget,duration_days) values ('plan_b',5000,2)`);
+await t('A cannot move item into B plan', false, A, `update grocery_items set plan_id='plan_b' where id='i1'`);
+await t('A cannot give plan to B', false, A, `update plans set user_id='${B}' where id='plan_a'`);
+await t('A ticks off own item', true, A, `update grocery_items set is_purchased=true where id='i1'`, (r) => r.n === 1);
+await t('bad diet type rejected', false, A, `update profiles set diet_type='keto' where id='${A}'`);
+await t('price max < min rejected', false, ADM, `insert into market_prices (id,market_id,market_name,food_item_name,category,unit,price_min,price_max,verification_status) values ('p2','m1','M','Rice','G','derica',900,100,'Verified Price')`);
+await t('A creates thread', true, A, `insert into chowie_threads (id,title) values ('t1','Hi')`);
+await t('A posts in own thread', true, A, `insert into chowie_messages (thread_id,id,role,content) values ('t1','m1','user','hello')`);
+await t('B cannot read A messages', true, B, `select * from chowie_messages`, (r) => r.rows.length === 0);
+await t('B cannot post into A thread', false, B, `insert into chowie_messages (thread_id,id,role,content) values ('t1','m2','user','hi')`);
+await t('A deletes own plan', true, A, `delete from plans where id='plan_a'`, (r) => r.n === 1);
+await t('its items are gone too', true, ADM, `select count(*)::int c from grocery_items where plan_id='plan_a'`, (r) => r.rows[0].c === 0);
+await t('B cannot delete A thread', true, B, `delete from chowie_threads where id='t1'`, (r) => r.n === 0);
+await t('updated_at trigger works', true, A, `update profiles set full_name='Ada O' where id='${A}'`, (r) => r.n === 1);

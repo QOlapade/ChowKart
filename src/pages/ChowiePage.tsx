@@ -8,22 +8,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
 import type {
   ChowieMessage,
@@ -72,45 +61,66 @@ export const ChowiePage: React.FC = () => {
     if (q) setInput(q);
   }, [searchParams]);
 
-  // Subscribe to threads for authenticated users
+  // A thread created in this tab already has its messages in state; don't refetch over them.
+  const locallyCreatedThreadRef = useRef<string | null>(null);
+
+  // Load the user's chat threads
   useEffect(() => {
     if (!user || isGuest) {
       setThreads([]);
       return;
     }
-    const path = `users/${user.uid}/chowieThreads`;
-    const q = query(collection(db, 'users', user.uid, 'chowieThreads'), orderBy('updatedAt', 'desc'));
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs.map((d) => d.data() as ChowieThread);
-        setThreads(list);
-        if (list.length > 0 && !activeThreadId) {
-          setActiveThreadId(list[0].id);
+    let cancelled = false;
+    void supabase
+      .from('chowie_threads')
+      .select('*')
+      .order('updated_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.error('Could not load Chowie threads', error.message);
+          return;
         }
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, path)
-    );
-    return () => unsub();
-  }, [user, isGuest, activeThreadId]);
+        const list = (data || []).map((r) => fromRow<ChowieThread>(r));
+        setThreads(list);
+        setActiveThreadId((cur) => cur ?? list[0]?.id ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isGuest]);
 
-  // Subscribe to messages of active thread
+  // Load the messages of the open thread
   useEffect(() => {
     if (!user || isGuest || !activeThreadId) return;
-    const path = `users/${user.uid}/chowieThreads/${activeThreadId}/messages`;
-    const q = query(
-      collection(db, 'users', user.uid, 'chowieThreads', activeThreadId, 'messages'),
-      orderBy('createdAt', 'asc')
-    );
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        setMessages(snap.docs.map((d) => d.data() as ChowieMessage));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, path)
-    );
-    return () => unsub();
+    if (locallyCreatedThreadRef.current === activeThreadId) return;
+    locallyCreatedThreadRef.current = null; // switching threads: load from the database again
+    let cancelled = false;
+    void supabase
+      .from('chowie_messages')
+      .select('*')
+      .eq('thread_id', activeThreadId)
+      .order('created_at', { ascending: true })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.error('Could not load Chowie messages', error.message);
+          return;
+        }
+        setMessages((data || []).map((r) => fromRow<ChowieMessage>(r)));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [user, isGuest, activeThreadId]);
+
+  const touchThread = useCallback((threadId: string, messageCount: number) => {
+    setThreads((prev) => {
+      const found = prev.find((t) => t.id === threadId);
+      if (!found) return prev;
+      return [{ ...found, messageCount, updatedAt: new Date().toISOString() }, ...prev.filter((t) => t.id !== threadId)];
+    });
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -171,13 +181,14 @@ export const ChowiePage: React.FC = () => {
       setMessages([]);
       return;
     }
-    try {
-      await deleteDoc(doc(db, 'users', user.uid, 'chowieThreads', activeThreadId));
-      setActiveThreadId(null);
-      setMessages([]);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/chowieThreads/${activeThreadId}`);
+    const { error } = await supabase.from('chowie_threads').delete().eq('id', activeThreadId);
+    if (error) {
+      setLastError('Could not delete this chat. Please try again.');
+      return;
     }
+    setThreads((prev) => prev.filter((t) => t.id !== activeThreadId));
+    setActiveThreadId(null);
+    setMessages([]);
   };
 
   const sendMessage = useCallback(
@@ -217,39 +228,34 @@ export const ChowiePage: React.FC = () => {
         if (user && !isGuest) {
           if (!threadId) {
             threadId = `thr_${Date.now()}`;
-            const threadRef = doc(db, 'users', user.uid, 'chowieThreads', threadId);
-            await setDoc(threadRef, {
+            const newThread: ChowieThread = {
               id: threadId,
               userId: user.uid,
               title: content.slice(0, 60),
               planId: activePlan?.id || null,
               messageCount: 1,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
+            };
+            const { error } = await supabase.from('chowie_threads').insert(toRow(newThread));
+            throwDbError(error, 'create', 'chowie_threads');
+            locallyCreatedThreadRef.current = threadId;
+            setThreads((prev) => [{ ...newThread, updatedAt: new Date().toISOString() }, ...prev]);
             setActiveThreadId(threadId);
+            setMessages([]);
           } else {
-            await updateDoc(doc(db, 'users', user.uid, 'chowieThreads', threadId), {
-              messageCount: messages.length + 1,
-              updatedAt: serverTimestamp(),
-            });
+            const { error } = await supabase
+              .from('chowie_threads')
+              .update({ message_count: messages.length + 1 })
+              .eq('id', threadId);
+            throwDbError(error, 'update', 'chowie_threads');
+            touchThread(threadId, messages.length + 1);
           }
 
-          await setDoc(
-            doc(db, 'users', user.uid, 'chowieThreads', threadId, 'messages', userMsgId),
-            {
-              id: userMsgId,
-              threadId,
-              userId: user.uid,
-              role: 'user',
-              content,
-              actionStatus: 'none',
-              createdAt: serverTimestamp(),
-            }
-          );
-        } else {
-          setMessages((prev) => [...prev, userMessage]);
+          const { error: msgError } = await supabase
+            .from('chowie_messages')
+            .insert(toRow({ ...userMessage, threadId, actionStatus: 'none' }));
+          throwDbError(msgError, 'save', 'chowie_messages');
         }
+        setMessages((prev) => [...prev, { ...userMessage, threadId: threadId || userMessage.threadId }]);
 
         const token = user && !isGuest ? await getIdToken() : null;
         const res = await fetch('/api/chowie/chat', {
@@ -291,20 +297,14 @@ export const ChowiePage: React.FC = () => {
         };
 
         if (user && !isGuest && threadId) {
-          await setDoc(
-            doc(db, 'users', user.uid, 'chowieThreads', threadId, 'messages', assistantMsgId),
-            {
-              ...assistantMsg,
-              createdAt: serverTimestamp(),
-            }
-          );
-          await updateDoc(doc(db, 'users', user.uid, 'chowieThreads', threadId), {
-            messageCount: messages.length + 2,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          setMessages((prev) => [...prev, assistantMsg]);
+          const { error: aErr } = await supabase
+            .from('chowie_messages')
+            .insert(toRow({ ...assistantMsg, proposedActions: proposed }));
+          throwDbError(aErr, 'save', 'chowie_messages');
+          await supabase.from('chowie_threads').update({ message_count: messages.length + 2 }).eq('id', threadId);
+          touchThread(threadId, messages.length + 2);
         }
+        setMessages((prev) => [...prev, assistantMsg]);
       } catch (err) {
         setLastError(
           err instanceof Error ? err.message : 'Unable to reach Chowie right now. Check your connection.'
@@ -410,11 +410,13 @@ export const ChowiePage: React.FC = () => {
       }
 
       if (activeThreadId) {
-        await updateDoc(
-          doc(db, 'users', user.uid, 'chowieThreads', activeThreadId, 'messages', msg.id),
-          { actionStatus: 'applied' }
-        );
+        await supabase
+          .from('chowie_messages')
+          .update({ action_status: 'applied' })
+          .eq('thread_id', activeThreadId)
+          .eq('id', msg.id);
       }
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, actionStatus: 'applied' } : m)));
     } finally {
       setApplyingActionMsgId(null);
     }
@@ -422,15 +424,13 @@ export const ChowiePage: React.FC = () => {
 
   const dismissProposedActions = async (msg: ChowieMessage) => {
     if (user && !isGuest && activeThreadId) {
-      await updateDoc(
-        doc(db, 'users', user.uid, 'chowieThreads', activeThreadId, 'messages', msg.id),
-        { actionStatus: 'dismissed' }
-      );
-    } else {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? { ...m, actionStatus: 'dismissed' } : m))
-      );
+      await supabase
+        .from('chowie_messages')
+        .update({ action_status: 'dismissed' })
+        .eq('thread_id', activeThreadId)
+        .eq('id', msg.id);
     }
+    setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, actionStatus: 'dismissed' } : m)));
   };
 
   return (

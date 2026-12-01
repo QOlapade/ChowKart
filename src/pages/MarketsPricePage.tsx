@@ -1,13 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgeCheck, Plus, Search, Store, TrendingDown, TrendingUp } from 'lucide-react';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { DEFAULT_MARKET_ID, FOOD_CATALOG, NIGERIAN_STATES, NIGERIAN_UNIT_GUIDE } from '../data/nigerianCatalog';
 import { MarketFreshness } from '../components/MarketFreshness';
 import { isOlderThan14Days } from '../lib/marketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { supabase, throwDbError, toRow } from '../lib/supabase';
 import { formatNaira } from '../lib/plannerEngine';
 import type { GroceryCategory } from '../types/chowkart';
 
@@ -69,29 +68,30 @@ export const MarketsPricePage: React.FC = () => {
       'Grains & Staples';
 
     try {
-      await setDoc(doc(db, 'priceContributions', id), {
-        id,
-        submittedByUid: user.uid,
-        marketName: contribMarket.trim(),
-        locationArea: contribArea.trim(),
-        itemName: contribItem.trim(),
-        category: cat,
-        unit: contribUnit,
-        priceMin: Math.max(0, Number(contribMin)),
-        priceMax: Math.max(Number(contribMin), Number(contribMax)),
-        dateObserved: contribDate,
-        notes: contribNotes.trim().slice(0, 300),
-        moderationStatus: 'pending',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const { error: idError } = await supabase.from('price_contributions').insert(
+        toRow({
+          id,
+          submittedByUid: user.uid,
+          marketName: contribMarket.trim(),
+          locationArea: contribArea.trim(),
+          itemName: contribItem.trim(),
+          category: cat,
+          unit: contribUnit,
+          priceMin: Math.max(0, Number(contribMin)),
+          priceMax: Math.max(Number(contribMin), Number(contribMax)),
+          dateObserved: contribDate,
+          notes: contribNotes.trim().slice(0, 300),
+          moderationStatus: 'pending',
+        })
+      );
+      throwDbError(idError, 'save', 'price_contributions');
       setSubmitStatus(
         'Thank you! Your price observation was submitted for team review and is labelled pending until verified.'
       );
       setContribNotes('');
       setShowContribute(false);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `priceContributions/${id}`);
+      setSubmitStatus(err instanceof Error ? `Could not send your price: ${err.message}` : 'Could not send your price. Please try again.');
     } finally {
       setSubmitting(false);
     }
