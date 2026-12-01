@@ -1,0 +1,66 @@
+/**
+ * Where the planner form starts from.
+ *
+ * The profile loads after the first render (guest profile: read from
+ * localStorage in an effect; signed-in profile: fetched from Supabase), so a
+ * form that reads `profile` in useState() on mount captures the built-in
+ * defaults instead. The planner therefore waits until the profile has
+ * finished loading, takes one seed from it, and keeps that seed for the life
+ * of the page: later profile updates never replace what the user has typed.
+ */
+import { clampPlanDays } from './planningDays.js';
+import type { DietType, UserProfile } from '../types/chowkart';
+
+export type PlannerSeed = {
+  adults: number;
+  children: number;
+  budgetNgn: number;
+  days: number;
+  state: string;
+  area: string;
+  marketId: string | undefined;
+  dietType: DietType;
+  allergies: string[];
+  dislikes: string[];
+  pantryItems: string[];
+};
+
+/** Used only when there is no profile to read (loading finished, none found). */
+export const PLANNER_FALLBACK = {
+  adults: 1,
+  children: 0,
+  budgetNgn: 18000,
+  days: 7,
+  state: 'Lagos',
+  area: 'Ikeja / Ojodu / Berger',
+} as const;
+
+export function plannerSeedFromProfile(profile: UserProfile | null | undefined): PlannerSeed {
+  return {
+    adults: profile?.householdAdults || PLANNER_FALLBACK.adults,
+    children: profile?.householdChildren || PLANNER_FALLBACK.children,
+    budgetNgn: profile?.defaultBudgetNgn || PLANNER_FALLBACK.budgetNgn,
+    days: clampPlanDays(profile?.defaultDurationDays || PLANNER_FALLBACK.days),
+    state: profile?.locationState || PLANNER_FALLBACK.state,
+    area: profile?.locationArea || PLANNER_FALLBACK.area,
+    marketId: profile?.preferredMarketId,
+    dietType: profile?.dietType || 'none',
+    allergies: profile?.allergies || [],
+    dislikes: profile?.dislikes || [],
+    pantryItems: profile?.pantryItems || [],
+  };
+}
+
+/**
+ * The seed to render the form with, or null while the profile is still loading.
+ * Once a seed exists it is returned unchanged: it is never re-derived from a
+ * newer profile.
+ */
+export function nextPlannerSeed(
+  current: PlannerSeed | null,
+  input: { profile: UserProfile | null | undefined; profileLoading: boolean }
+): PlannerSeed | null {
+  if (current) return current;
+  if (input.profileLoading) return null;
+  return plannerSeedFromProfile(input.profile);
+}
