@@ -57,6 +57,47 @@ export interface GeneratedPlanResult {
   noCompatibleMeals: boolean;
 }
 
+/** "2¾", "½", "3": quantities the way people say them at the market. */
+export function formatQty(qty: number): string {
+  const whole = Math.floor(qty + 1e-9);
+  const frac = Math.round((qty - whole) * 4) / 4;
+  const glyph = frac === 0.25 ? '¼' : frac === 0.5 ? '½' : frac === 0.75 ? '¾' : '';
+  if (glyph) return whole > 0 ? `${whole}${glyph}` : glyph;
+  if (Math.abs(qty - Math.round(qty)) < 1e-9) return String(Math.round(qty));
+  return String(Math.round(qty * 100) / 100);
+}
+
+const PLURAL: Record<string, string> = {
+  derica: 'dericas', mudu: 'mudus', 'paint rubber': 'paint rubbers', heap: 'heaps', bunch: 'bunches',
+  tuber: 'tubers', pack: 'packs', sachet: 'sachets', bottle: 'bottles', cups: 'cups', pieces: 'pieces', kg: 'kg',
+  congo: 'congos', reserve: 'reserve',
+};
+const SINGULAR: Record<string, string> = { pieces: 'piece', cups: 'cup' };
+
+/** "2¾ heaps", "1 piece", "½ derica". */
+export function formatQtyUnit(qty: number, unit: string): string {
+  const many = qty > 1 + 1e-9;
+  const u = many ? PLURAL[unit] || unit : SINGULAR[unit] || unit;
+  return `${formatQty(qty)} ${u}`;
+}
+
+/** How much −/+ changes an amount: whole pieces, half dericas, quarter heaps. */
+export function qtyStep(unit: string): number {
+  if (unit === 'pieces' || unit === 'tuber' || unit === 'sachet' || unit === 'pack') return 1;
+  if (unit === 'derica' || unit === 'mudu') return 0.5;
+  return 0.25;
+}
+
+/** Shopping order: category, then name. */
+const CATEGORY_ORDER = ['Grains & Staples', 'Proteins', 'Vegetables', 'Fruits', 'Oils & Seasonings', 'Other Essentials'];
+export function sortGroceryItems<T extends { category: string; name: string; isCustom?: boolean }>(items: T[]): T[] {
+  const rank = (c: string) => {
+    const i = CATEGORY_ORDER.indexOf(c);
+    return i === -1 ? CATEGORY_ORDER.length : i;
+  };
+  return [...items].sort((a, b) => rank(a.category) - rank(b.category) || a.name.localeCompare(b.name));
+}
+
 export function formatNaira(amount: number): string {
   const v = Math.round(amount);
   return `${v < 0 ? '-' : ''}₦${Math.abs(v).toLocaleString('en-NG')}`;
@@ -376,7 +417,7 @@ export function buildGroceryFromMeals(
     items.push(custom);
   }
 
-  return items;
+  return sortGroceryItems(items);
 }
 
 export function generatePlan(
@@ -406,6 +447,7 @@ export function generatePlan(
   // Foods about to expire: each one goes into the earliest meal slot that can use it.
   const pendingUseFirst = new Set(input.useFirst || []);
   const useFirstMealIds = new Set<string>();
+  const timesUsed = new Map<string, number>();
   const stockOnHand = input.stockOnHand || {};
   const sortPool = (pool: MealTemplate[]) => {
     return [...pool].sort((a, b) => {
@@ -432,13 +474,27 @@ export function generatePlan(
 
   dayLabels.forEach((dayLabel, dayIndex) => {
     periods.forEach((period, pIdx) => {
-      const candidates = sortPool(fallbackPool.filter((m) => m.periods.includes(period)));
-      const pool = candidates.length > 0 ? candidates : sortPool(fallbackPool);
+      const candidates = sortPool(fallbackPool.filter((m) => fitsSlot(m, period)));
+      const pool = candidates.length > 0 ? candidates : sortPool(fallbackPool.filter((m) => period === 'Lunch' || !isSwallowMeal(m)));
       if (pool.length === 0) return;
       // Encourage ingredient reuse by cycling a tight rotation for budget or batch mode
       const rotationSpan =
-        preferBudget || input.cookingStyle === 'batch' ? Math.min(pool.length, 3) : pool.length;
-      let chosen = pool[(dayIndex + pIdx) % Math.max(1, rotationSpan)];
+        input.cookingStyle === 'batch' ? Math.min(pool.length, 3) : preferBudget ? Math.min(pool.length, 4) : pool.length;
+      // Variety: pick the least-used meal among the preferred ones, never the same
+      // dish twice in one day (except batch cooking, where one pot covers lunch and dinner).
+      const usedToday = new Set(meals.filter((m) => m.dayIndex === dayIndex).map((m) => m.name));
+      const allowRepeatToday = input.cookingStyle === 'batch';
+      const preferred = pool.slice(0, Math.max(1, rotationSpan));
+      const offset = (dayIndex + pIdx) % preferred.length;
+      const rotated = [...preferred.slice(offset), ...preferred.slice(0, offset)];
+      const pickFrom = (list: MealTemplate[]) =>
+        list
+          .filter((m) => allowRepeatToday || !usedToday.has(m.name))
+          .reduce<MealTemplate | null>(
+            (best, m) => (!best || (timesUsed.get(m.name) || 0) < (timesUsed.get(best.name) || 0) ? m : best),
+            null
+          );
+      let chosen = pickFrom(rotated) || pickFrom(pool) || rotated[0];
       if (pendingUseFirst.size > 0) {
         const useUp = pool.find((m) => m.ingredients.some((i) => pendingUseFirst.has(i.itemName)));
         if (useUp) {
@@ -448,6 +504,7 @@ export function generatePlan(
         }
       }
 
+      timesUsed.set(chosen.name, (timesUsed.get(chosen.name) || 0) + 1);
       meals.push({
         id: `meal_${planId}_${dayIndex}_${period.toLowerCase()}`,
         planId,
@@ -479,8 +536,21 @@ export function generatePlan(
     if (cheapPool.length >= 2) {
       meals.forEach((meal, idx) => {
         if (useFirstMealIds.has(meal.id)) return; // keep meals that use up food about to expire
-        const periodPool = cheapPool.filter((m) => m.periods.includes(meal.period));
-        const chosen = (periodPool.length > 0 ? periodPool : cheapPool)[idx % Math.max(1, periodPool.length || cheapPool.length)];
+        if (meal.name && cheapPool.some((m) => m.name === meal.name)) return; // already a budget meal
+        const periodPool = cheapPool.filter((m) => fitsSlot(m, meal.period));
+        const list = periodPool.length > 0 ? periodPool : cheapPool.filter((m) => meal.period === 'Lunch' || !isSwallowMeal(m));
+        // Least-used budget meal not already eaten that day (batch cooking may repeat).
+        const sameDay = new Set(meals.filter((m) => m.dayIndex === meal.dayIndex && m.id !== meal.id).map((m) => m.name));
+        const counts = new Map<string, number>();
+        for (const m of meals) counts.set(m.name, (counts.get(m.name) || 0) + 1);
+        const start = idx % list.length;
+        const ordered = [...list.slice(start), ...list.slice(0, start)].filter(
+          (m) => input.cookingStyle === 'batch' || !sameDay.has(m.name)
+        );
+        const chosen = ordered.reduce<MealTemplate | null>(
+          (best, m) => (!best || (counts.get(m.name) || 0) < (counts.get(best.name) || 0) ? m : best),
+          null
+        );
         if (chosen && chosen.name !== meal.name) {
           Object.assign(
             meal,
@@ -526,7 +596,8 @@ export function generatePlan(
           if (useFirstMealIds.has(meal.id)) continue;
           const othersPlate = plateOf(dayMeals.filter((m) => m.id !== meal.id));
           for (const tpl of fallbackPool) {
-            if (!tpl.periods.includes(meal.period) || tpl.name === meal.name) continue;
+            if (!fitsSlot(tpl, meal.period) || tpl.name === meal.name) continue;
+            if (input.cookingStyle !== 'batch' && dayMeals.some((m) => m.id !== meal.id && m.name === tpl.name)) continue;
             const plate = mealPlate(tpl.ingredients.map((i) => i.itemName));
             if (!plate.has(missing)) continue;
             const after = new Set([...othersPlate, ...plate]);
@@ -712,6 +783,26 @@ export function computeBudgetRescueOptions(
   return options;
 }
 
+/**
+ * Swallows (eba, semo, amala, poundo, fufu, starch, tuwo) are heavy: they are
+ * eaten at lunch, never for breakfast or dinner, so a day never has two.
+ */
+const SWALLOW_FOODS = new Set([
+  'Semovita / Wheat Flour (1kg)', 'Amala Flour (Elubo Isu)', 'Poundo Yam Flour (1kg)', 'Fufu / Akpu (Wet Wrap)',
+  'Starch (Usi)', 'Maize Flour (Garin Masara)',
+]);
+const SWALLOW_WORDS = /\b(eba|semo|semovita|amala|poundo|pounded yam|fufu|akpu|starch|tuwo|swallow|iyan|wheat meal)\b/i;
+
+export function isSwallowMeal(t: Pick<MealTemplate, 'name' | 'ingredients'>): boolean {
+  return SWALLOW_WORDS.test(t.name) || t.ingredients.some((i) => SWALLOW_FOODS.has(i.itemName));
+}
+
+/** Can this recipe go in this meal slot? Heavy swallow meals only at lunch. */
+export function fitsSlot(t: MealTemplate, period: MealPeriod): boolean {
+  if (!t.periods.includes(period)) return false;
+  return period === 'Lunch' || !isSwallowMeal(t);
+}
+
 export function getAlternativeMealsForSlot(
   meal: PlannedMeal,
   dietType: DietType,
@@ -724,6 +815,7 @@ export function getAlternativeMealsForSlot(
 ): Array<{ template: MealTemplate; estMin: number; estMax: number }> {
   return SAMPLE_MEAL_TEMPLATES.filter((t) => {
     if (t.name === meal.name) return false;
+    if (meal.period !== 'Lunch' && isSwallowMeal(t)) return false;
     if (!isMealCompatible(t, dietType, allergies, dislikes)) return false;
     if (cheaperOnly && t.budgetTier === 'rich') return false;
     return true;

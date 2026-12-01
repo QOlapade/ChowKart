@@ -8,6 +8,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { PlanProvider } from './context/PlanContext';
 import { StockProvider } from './context/StockContext';
+import { CatalogProvider } from './context/CatalogContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AdminPricesPage } from './pages/AdminPricesPage';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
@@ -109,6 +110,7 @@ export default function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
+          <CatalogProvider>
           <StockProvider>
           <PlanProvider>
             <BrowserRouter>
@@ -249,6 +251,7 @@ export default function App() {
             </BrowserRouter>
           </PlanProvider>
           </StockProvider>
+          </CatalogProvider>
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>
