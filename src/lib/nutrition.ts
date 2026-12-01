@@ -1,6 +1,6 @@
-import { FOOD_CATALOG, SAMPLE_MARKET_PRICES } from '../data/nigerianCatalog';
+import { FOOD_CATALOG, SAMPLE_MARKET_PRICES } from '../data/nigerianCatalog.js';
 import type { DietType, GroceryItem, MarketPrice, MealTemplate, PlannedMeal } from '../types/chowkart';
-import { lookupItemPrice } from './plannerEngine';
+import { lookupItemPrice } from './plannerEngine.js';
 
 /**
  * Balanced eating, the simple way: every day should include

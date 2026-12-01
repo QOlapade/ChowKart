@@ -15,7 +15,7 @@ import { useMarketPicker } from '../hooks/useMarketPicker';
 import { useStock } from '../context/StockContext';
 import { planBalance, PLATE_LABEL } from '../lib/nutrition';
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
-import type { BudgetRescueOption, CookingStyle, DietType } from '../types/chowkart';
+import type { CookingStyle, DietType } from '../types/chowkart';
 
 const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -131,19 +131,6 @@ export const PlannerPage: React.FC = () => {
       setPantryItems((prev) => [...prev, trimmed]);
     }
     setCustomPantryInput('');
-  };
-
-  const applyRescueOption = (opt: BudgetRescueOption) => {
-    if (opt.actionType === 'reduce_days') {
-      const nextDays = Number(opt.payload.newDurationDays) || 3;
-      setSelectedDays((prev) => prev.slice(0, Math.max(1, nextDays)));
-    } else if (opt.actionType === 'switch_market') {
-      const nextId = String(opt.payload.marketId || resolvedMarketId);
-      setMarketId(nextId);
-    } else if (opt.actionType === 'swap_proteins') {
-      setFocusMode('stretch_budget');
-      setDislikes((prev) => (prev.includes('chicken') ? prev : [...prev, 'chicken']));
-    }
   };
 
   const handleGenerateAndSave = async (e: React.FormEvent) => {
@@ -565,7 +552,10 @@ export const PlannerPage: React.FC = () => {
                   <p
                     className="font-mono-num text-lg font-bold mt-0.5"
                     style={{
-                      color: preview.isOverBudget ? 'var(--ck-danger)' : 'var(--ck-primary)',
+                      color:
+                        preview.plan.estimatedMaxTotal > budget
+                          ? 'var(--ck-danger)'
+                          : 'var(--ck-primary)',
                     }}
                   >
                     {formatNaira(budget - preview.plan.estimatedMaxTotal)}
@@ -617,45 +607,20 @@ export const PlannerPage: React.FC = () => {
                 </div>
               )}
 
-              {!preview.noCompatibleMeals && preview.isOverBudget && (
+              {!preview.noCompatibleMeals && preview.budgetMessage && (
                 <div
-                  className="rounded-xl border border-[var(--ck-danger)] p-4 space-y-3"
-                  style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
+                  role="alert"
+                  className="rounded-xl border border-[var(--ck-border)] p-4"
+                  style={{ backgroundColor: 'var(--ck-warn-bg)', color: 'var(--ck-warn-text)' }}
                 >
                   <div className="flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                    <div className="text-xs space-y-1">
-                      <p className="font-bold">
-                        Exceeds budget by up to {formatNaira(preview.overBudgetByMax)}
-                      </p>
-                      <p>
-                        Apply one of these instant adjustments so your Naira stretches comfortably:
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {preview.rescueOptions.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => applyRescueOption(opt)}
-                        className="w-full text-left p-3 rounded-xl bg-[var(--ck-surface)] text-[var(--ck-text)] border border-[var(--ck-border)] hover:bg-[var(--ck-surface-alt)] transition-colors space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold">{opt.title}</span>
-                          <span className="font-mono-num text-xs font-semibold text-[var(--ck-primary)] shrink-0">
-                            Save ~{formatNaira(opt.estimatedSavingsMin)}–{formatNaira(opt.estimatedSavingsMax)}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[var(--ck-text-muted)]">{opt.description}</p>
-                      </button>
-                    ))}
+                    <p className="text-xs space-y-1">{preview.budgetMessage}</p>
                   </div>
                 </div>
               )}
 
-              {!preview.noCompatibleMeals && !preview.isOverBudget && (
+              {!preview.noCompatibleMeals && preview.requestedPlanFits && (
                 <div
                   className="rounded-xl border border-[var(--ck-primary)] p-3.5 text-xs flex items-center gap-2.5"
                   style={{ backgroundColor: 'var(--ck-success-bg)', color: 'var(--ck-success-text)' }}

@@ -28,17 +28,9 @@ Guest preview exists: a default profile is built with 1 adult, 0 children, budge
 
 ### 1.3 Plan generation (still meal-first)
 
-`generatePlan` in `src/lib/plannerEngine.ts` (present on `main` at `fe5ee91`; balance block added in `ad4e87d`; portion rounding changed in `089a6a5`) does the following, in order:
+As of `feat/ck-show-01-integrate` at `daba673`, `generatePlan` in `src/lib/plannerEngine.ts` was meal-first: it chose meals, built the list from them, and still returned the list when `estimatedMaxTotal` exceeded the budget (`isOverBudget: true`). That behaviour is described here as the integration baseline.
 
-1. Filter `SAMPLE_MEAL_TEMPLATES` by diet, allergies and dislikes (`isMealCompatible`). If none remain, it returns no meals and no grocery items (`noCompatibleMeals`).
-2. For each selected day and each of Breakfast, Lunch and Dinner, pick a meal template, then attach scaled ingredients and sample-price costs (`mealFieldsFromTemplate`).
-3. Build the grocery list from those meals (`buildGroceryFromMeals`), skipping pantry items and subtracting kitchen stock when provided.
-4. If the list’s max total is over budget and `focusMode` is not `high_protein`, try swapping non-“use it up” meals to `budget` tier templates and rebuild the list.
-5. After that, for each day missing a plate group, swap in the cheapest compatible meal that fills the gap without dropping groups the day already had (`ad4e87d`; uses `mealPlate` from `src/lib/nutrition.ts`). Then rebuild the list and totals.
-6. Optionally append a logistics line priced as “Sample Price” when `includeLogisticsBuffer` is true. The planner page initialises that flag to `true` (`src/pages/PlannerPage.tsx`).
-7. Set `isOverBudget` when `estimatedMaxTotal > totalBudget` and, if so, attach `computeBudgetRescueOptions`. The over-budget list is still returned.
-
-This is meal-first: meals are chosen, then the list is derived. It is not the SRS order of generating a within-budget list and then suggesting meals that list can cook (SRS §§3.4–3.5, FR-21, FR-31).
+CK-SHOW-02 replaced it with a list-first, hard-capped planner (`src/lib/listFirst.ts`, called from `generatePlan`). The current steps, totals and tests are in `docs/CK-SHOW-02-BUDGET.md`. In short: a grocery list is built first so that the top of its sample-price range stays within the entered budget (SRS FR-21); meals are then assigned only from that list plus pantry and kitchen stock (SRS FR-31). Per-person portions (`089a6a5`) and the balance scorer (`ad4e87d`, `src/lib/nutrition.ts`) were not rewritten.
 
 ### 1.4 Portions (PR #8)
 
@@ -81,7 +73,7 @@ The grocery page leftover figure uses the top of the range (`remainingAtMaxEstim
 
 ### 1.8 Tests on this branch
 
-`package.json` scripts after PR #8: `test:recipes`, `test:stock`, `test:nutrition`, `test:db`, and `test` which runs all four. `test:db` applies every file in `supabase/migrations/` to in-memory PGlite (`supabase/tests/rls.test.mjs`); it does not connect to a hosted Supabase project.
+`package.json` scripts after PR #8, plus CK-SHOW-02: `test:recipes`, `test:stock`, `test:nutrition`, `test:budget`, `test:db`, and `test` which runs all five. `test:budget` is `tests/budget.test.ts` (FR-21 and list-first invariants). `test:db` applies every file in `supabase/migrations/` to in-memory PGlite (`supabase/tests/rls.test.mjs`); it does not connect to a hosted Supabase project.
 
 ## 2. Deviations from the SRS
 
@@ -89,15 +81,15 @@ The grocery page leftover figure uses the top of the range (`remainingAtMaxEstim
 
 SRS Version 1 “prices a grocery list within budget as price ranges, and suggests meals” (SRS §1.4). FR-21 requires the list’s top-of-range total not to exceed the budget. FR-31 requires meals that can be cooked with the grocery list plus pantry items.
 
-On this branch the engine still chooses meals first and builds the list from them (`src/lib/plannerEngine.ts` `generatePlan`, steps in §1.3). The list can cook the planned meals, but the generation order is the inverse of the SRS. PR #7 and PR #8 did not change that order. This job was instructed not to rewrite to list-first.
+On `feat/ck-show-01-integrate` at `daba673` the engine still chose meals first and built the list from them. PR #7 and PR #8 did not change that order; CK-SHOW-01 was instructed not to rewrite to list-first.
+
+CK-SHOW-02 (1 December 2026, 17:02 WAT scope change) changed `generatePlan` to list-first: the grocery list is produced under the budget cap first, and meals are assigned only from that list plus pantry and kitchen stock. See `docs/CK-SHOW-02-BUDGET.md`. This job was not a rewrite of the app to Next.js; the stack remains Vite + React.
 
 ### 2.2 Over-budget risk (FR-21 / FR-28)
 
-FR-21 is not held. `generatePlan` returns `isOverBudget: true` and still emits a grocery list and meals (`src/lib/plannerEngine.ts`). FR-28 is only partly met: `computeBudgetRescueOptions` and planner UI offer rescues (`src/pages/PlannerPage.tsx`), but the engine does not stop without a fitting list.
+On `feat/ck-show-01-integrate` at `daba673`, FR-21 was not held: `generatePlan` returned `isOverBudget: true` and still emitted the over-budget list. The measured cases at that commit (Mile 12 sample prices) were:
 
-Budget behaviour was not changed in this job (reserved for CK-SHOW-02). Local `generatePlan` runs on this branch at Mile 12 sample prices:
-
-| Input | Min–max total | `isOverBudget` |
+| Input | Min–max total at `daba673` | `isOverBudget` |
 |---|---|---|
 | 7 days, 2 adults + 1 child, budget ₦60,000, no logistics buffer | ₦43,363–₦58,076 | false |
 | 5 days, 1 adult, budget ₦20,000, logistics buffer on (PR #8 example) | ₦15,275–₦20,713 | true (over by ₦713) |
@@ -105,7 +97,7 @@ Budget behaviour was not changed in this job (reserved for CK-SHOW-02). Local `g
 | Code guest defaults: 7 days, 1 adult, budget ₦18,000, seasoning in pantry, logistics buffer on | ₦18,463–₦25,188 | true (over by ₦7,188) |
 | 7 days, 2 adults + 1 child, allergies eggs+fish, budget ₦20,000 (the `test:nutrition` planner case) | ₦34,325–₦47,500 | true (over by ₦27,500); days still 7/7 balanced |
 
-The existing nutrition test asserts balance and allergen exclusion only; it does not assert a budget cap. The balance pass in `generatePlan` runs after the cheap-meal attempt and can change totals; this job did not measure how often that step alone pushes a plan over budget.
+CK-SHOW-02 addresses this. After the change, no returned list has `estimatedMaxTotal` above the entered budget. After figures, the reduction rule, and the sample-price minimum-budget message are in `docs/CK-SHOW-02-BUDGET.md` §3. `tests/budget.test.ts` asserts FR-21 and the list-first invariants. The nutrition test still asserts balance and allergen exclusion only; budget caps for that input are in `test:budget`.
 
 ### 2.3 Sample-price status
 
@@ -125,7 +117,7 @@ In this branch, Chowie is implemented against OpenAI `gpt-4o-mini` and is unconf
 - Landing PR #8 changes grocery quantities and plan totals versus the live `main` engine, which still used demo-scale `baseServings: 2` templates at `fe5ee91` (stated in `089a6a5` and in the 1 December 2026 progress audit). That is an intentional behaviour change, not a budget-cap fix.
 - Chowie now depends on server-side Supabase URL and anon key (`SUPABASE_URL` / `VITE_SUPABASE_URL` and `SUPABASE_ANON_KEY` / `VITE_SUPABASE_ANON_KEY` in `server/chowieContext.ts`). If those are missing, `userScopedClient` returns null and context is empty; chat can still be attempted if `OPENAI_API_KEY` is set.
 - Enabling Chowie requires `OPENAI_API_KEY` and is a spend decision. This job did not enable it.
-- No automated test asserts FR-21 (list max ≤ budget).
+- CK-SHOW-02 added `tests/budget.test.ts` for FR-21 (list max ≤ budget) and list-first invariants. That risk as recorded on `daba673` is addressed on `feat/ck-show-02-budget`.
 
 ## 4. Not verified
 
