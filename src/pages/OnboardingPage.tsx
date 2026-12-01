@@ -4,13 +4,14 @@ import { ArrowRight, Check, Palette, Plus, Sparkles, Users } from 'lucide-react'
 import { ChowKartLogo } from '../components/ChowKartLogo';
 import {
   CHOWKART_THEMES,
-  COMMON_ALLERGIES,
   COMMON_DISLIKES,
   LUXURY_JEWEL_PRESETS,
   CUSTOM_MARKET_ID,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
+import { AllergyPicker } from '../components/AllergyPicker';
+import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
 import { useTheme, normalizeHexColor } from '../context/ThemeContext';
@@ -45,6 +46,7 @@ export const OnboardingPage: React.FC = () => {
     initialArea: profile?.locationArea || '',
     initialMarketId: profile?.preferredMarketId,
   });
+  const updatedLabel = useMarketUpdatedLabel();
 
   const [adults, setAdults] = useState(profile?.householdAdults || 1);
   const [children, setChildren] = useState(profile?.householdChildren || 0);
@@ -199,11 +201,12 @@ export const OnboardingPage: React.FC = () => {
                     >
                       {stateMarkets.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.name} ({m.type} · {m.state})
+                          {m.name} ({m.type} · {m.state} · {updatedLabel(m.id)})
                         </option>
                       ))}
                       <option value={CUSTOM_MARKET_ID}>Other — Enter my local market or supermarket</option>
                     </select>
+                    {!isCustomMarket && <MarketFreshness marketId={marketId} className="mt-1.5" />}
                   </div>
 
                   {isCustomMarket && (
@@ -383,25 +386,7 @@ export const OnboardingPage: React.FC = () => {
 
                 <div>
                   <p className="text-xs font-semibold mb-2">Allergies (strictly excluded)</p>
-                  <div className="flex flex-wrap gap-2">
-                    {COMMON_ALLERGIES.map((a) => {
-                      const active = allergies.includes(a.id);
-                      return (
-                        <button
-                          key={a.id}
-                          type="button"
-                          onClick={() => toggleItem(allergies, setAllergies, a.id)}
-                          className={`px-3.5 py-2 rounded-xl border text-xs font-semibold min-h-[40px] transition-colors ${
-                            active
-                              ? 'bg-[var(--ck-danger)] text-white border-[var(--ck-danger)]'
-                              : 'border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)]'
-                          }`}
-                        >
-                          {a.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <AllergyPicker value={allergies} onChange={setAllergies} />
                 </div>
 
                 <div>

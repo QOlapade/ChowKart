@@ -2,12 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, Plus, Sparkles } from 'lucide-react';
 import {
-  COMMON_ALLERGIES,
   COMMON_DISLIKES,
   CUSTOM_MARKET_ID,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
+import { AllergyPicker } from '../components/AllergyPicker';
+import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
@@ -45,6 +46,7 @@ export const PlannerPage: React.FC = () => {
     initialArea: profile?.locationArea || 'Ikeja / Ojodu / Berger',
     initialMarketId: profile?.preferredMarketId,
   });
+  const updatedLabel = useMarketUpdatedLabel();
 
   const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
   const [allergies, setAllergies] = useState<string[]>(profile?.allergies || []);
@@ -340,11 +342,12 @@ export const PlannerPage: React.FC = () => {
               >
                 {stateMarkets.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} ({m.type} · {m.state})
+                    {m.name} ({m.type} · {m.state} · {updatedLabel(m.id)})
                   </option>
                 ))}
                 <option value={CUSTOM_MARKET_ID}>Other — Use my local market / supermarket</option>
               </select>
+              {!isCustomMarket && <MarketFreshness marketId={marketId} className="mt-1.5" />}
             </div>
 
             {isCustomMarket && (
@@ -498,25 +501,7 @@ export const PlannerPage: React.FC = () => {
               </div>
               <div>
                 <p className="text-xs font-semibold mb-1.5">Allergies (strictly excluded)</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {COMMON_ALLERGIES.map((a) => {
-                    const active = allergies.includes(a.id);
-                    return (
-                      <button
-                        key={a.id}
-                        type="button"
-                        onClick={() => toggleVal(setAllergies, a.id)}
-                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium min-h-[34px] ${
-                          active
-                            ? 'bg-[var(--ck-danger)] text-white border-[var(--ck-danger)]'
-                            : 'border-[var(--ck-border)] bg-[var(--ck-surface)]'
-                        }`}
-                      >
-                        {a.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <AllergyPicker value={allergies} onChange={setAllergies} size="sm" />
               </div>
             </div>
 
