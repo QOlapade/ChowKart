@@ -1,4 +1,4 @@
-import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
+import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog.js';
 import type {
   GroceryItem,
   MarketPrice,
@@ -6,7 +6,7 @@ import type {
   MealTemplate,
   PlannedMeal,
 } from '../types/chowkart';
-import { mealPlate, planBalance, PLATE_LABEL, type PlateGroup } from './nutrition';
+import { mealPlate, planBalance, PLATE_LABEL, type PlateGroup } from './nutrition.js';
 import {
   buildGroceryFromMeals,
   formatNaira,
@@ -16,7 +16,7 @@ import {
   recalculateGroceryTotals,
   type GeneratedPlanResult,
   type PlannerInput,
-} from './plannerEngine';
+} from './plannerEngine.js';
 
 export const LOGISTICS_ITEM_NAME = 'Market Transport, Pepper Grinding & Gas Reserve';
 

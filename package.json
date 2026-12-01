@@ -14,8 +14,9 @@
     "test:stock": "tsx --test tests/kitchenStock.test.ts",
     "test:nutrition": "tsx --test tests/nutrition.test.ts",
     "test:budget": "tsx --test tests/budget.test.ts",
-    "test": "npm run test:recipes && npm run test:stock && npm run test:nutrition && npm run test:budget && npm run test:db",
-    "test:recipes": "tsx --test tests/recipes.test.ts"
+    "test": "npm run test:recipes && npm run test:stock && npm run test:nutrition && npm run test:budget && npm run test:api && npm run test:db",
+    "test:recipes": "tsx --test tests/recipes.test.ts",
+    "test:api": "tsx --test tests/apiEsmImports.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

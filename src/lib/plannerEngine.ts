@@ -3,7 +3,7 @@ import {
   SAMPLE_MARKETS,
   SAMPLE_MARKET_PRICES,
   SAMPLE_MEAL_TEMPLATES,
-} from '../data/nigerianCatalog';
+} from '../data/nigerianCatalog.js';
 import type {
   BudgetRescueOption,
   CookingStyle,
@@ -15,8 +15,8 @@ import type {
   Plan,
   PlannedMeal,
 } from '../types/chowkart';
-import { convertQty, defaultUnitFor } from './kitchenStock';
-import { planListFirst } from './listFirst';
+import { convertQty, defaultUnitFor } from './kitchenStock.js';
+import { planListFirst } from './listFirst.js';
 
 export interface PlannerInput {
   userId: string;

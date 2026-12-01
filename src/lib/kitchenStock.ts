@@ -1,4 +1,4 @@
-import { FOOD_CATALOG } from '../data/nigerianCatalog';
+import { FOOD_CATALOG } from '../data/nigerianCatalog.js';
 import type { GroceryCategory, MealTemplate } from '../types/chowkart';
 
 /** One batch of food in the user's kitchen (e.g. "3 derica of rice bought 28 Nov"). */
