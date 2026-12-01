@@ -16,7 +16,7 @@ import type {
   PlannedMeal,
 } from '../types/chowkart';
 import { convertQty, defaultUnitFor } from './kitchenStock';
-import { mealPlate, type PlateGroup } from './nutrition';
+import { planListFirst } from './listFirst';
 
 export interface PlannerInput {
   userId: string;
@@ -55,6 +55,12 @@ export interface GeneratedPlanResult {
    * to meals that could contain a selected allergen (SRS FR-23, FR-24).
    */
   noCompatibleMeals: boolean;
+  /** True when the full requested days × 3 meals fit in budget at the top of the sample price range. */
+  requestedPlanFits: boolean;
+  /** Upper end of the sample-price range for the cheapest full requested plan. */
+  minimumBudgetNeeded: number;
+  /** Factual note when the request does not fit; null otherwise. */
+  budgetMessage: string | null;
 }
 
 export function formatNaira(amount: number): string {
@@ -385,239 +391,78 @@ export function generatePlan(
   planIdOverride?: string
 ): GeneratedPlanResult {
   const planId = planIdOverride || `plan_${Date.now()}`;
-  const servings = householdServings(input.householdAdults, input.householdChildren);
-  const daysCount = Math.max(1, Math.min(14, input.durationDays));
+  const requestedDays = Math.max(1, Math.min(14, input.durationDays));
   const dayLabels =
-    input.selectedDays.length >= daysCount
-      ? input.selectedDays.slice(0, daysCount)
-      : Array.from({ length: daysCount }, (_, i) => input.selectedDays[i] || `Day ${i + 1}`);
+    input.selectedDays.length >= requestedDays
+      ? input.selectedDays.slice(0, requestedDays)
+      : Array.from({ length: requestedDays }, (_, i) => input.selectedDays[i] || `Day ${i + 1}`);
 
   const compatibleMeals = SAMPLE_MEAL_TEMPLATES.filter((m) =>
     isMealCompatible(m, input.dietType, input.allergies, input.dislikes)
   );
-
-  // Never fall back to meals outside the user's allergy, diet or dislike filters.
   const noCompatibleMeals = compatibleMeals.length === 0;
-  const fallbackPool = compatibleMeals;
-  const preferBudget =
-    input.focusMode === 'stretch_budget' ||
-    input.totalBudget / Math.max(1, daysCount * servings) < 1600;
 
-  // Foods about to expire: each one goes into the earliest meal slot that can use it.
-  const pendingUseFirst = new Set(input.useFirst || []);
-  const useFirstMealIds = new Set<string>();
-  const stockOnHand = input.stockOnHand || {};
-  const sortPool = (pool: MealTemplate[]) => {
-    return [...pool].sort((a, b) => {
-      if (input.cookingStyle === 'quick') {
-        const qa = (a.prepMinutes ?? 30) <= 25 ? 0 : 1;
-        const qb = (b.prepMinutes ?? 30) <= 25 ? 0 : 1;
-        if (qa !== qb) return qa - qb;
-      } else if (input.cookingStyle === 'batch') {
-        const ba = a.batchFriendly ? 0 : 1;
-        const bb = b.batchFriendly ? 0 : 1;
-        if (ba !== bb) return ba - bb;
-      }
-      if (preferBudget) {
-        const tierScore = { budget: 0, moderate: 1, rich: 2 };
-        return tierScore[a.budgetTier] - tierScore[b.budgetTier];
-      }
-      return 0;
-    });
-  };
-
-  const periods: MealPeriod[] = ['Breakfast', 'Lunch', 'Dinner'];
-  const meals: PlannedMeal[] = [];
-  const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
-
-  dayLabels.forEach((dayLabel, dayIndex) => {
-    periods.forEach((period, pIdx) => {
-      const candidates = sortPool(fallbackPool.filter((m) => m.periods.includes(period)));
-      const pool = candidates.length > 0 ? candidates : sortPool(fallbackPool);
-      if (pool.length === 0) return;
-      // Encourage ingredient reuse by cycling a tight rotation for budget or batch mode
-      const rotationSpan =
-        preferBudget || input.cookingStyle === 'batch' ? Math.min(pool.length, 3) : pool.length;
-      let chosen = pool[(dayIndex + pIdx) % Math.max(1, rotationSpan)];
-      if (pendingUseFirst.size > 0) {
-        const useUp = pool.find((m) => m.ingredients.some((i) => pendingUseFirst.has(i.itemName)));
-        if (useUp) {
-          chosen = useUp;
-          useFirstMealIds.add(`meal_${planId}_${dayIndex}_${period.toLowerCase()}`);
-          for (const i of useUp.ingredients) pendingUseFirst.delete(i.itemName);
-        }
-      }
-
-      meals.push({
-        id: `meal_${planId}_${dayIndex}_${period.toLowerCase()}`,
-        planId,
-        userId: input.userId,
-        dayIndex,
-        dayLabel,
-        period,
-        ...mealFieldsFromTemplate(chosen, servings, input.pantryItems, input.marketId, allPrices),
-      });
-    });
+  const emptyPlan = (days: number, selected: string[], extras: Partial<GeneratedPlanResult> = {}): GeneratedPlanResult => ({
+    plan: {
+      id: planId,
+      userId: input.userId,
+      title: input.title || `${days}-Day ${input.marketName.split('(')[0].trim()} Plan`,
+      totalBudget: input.totalBudget,
+      durationDays: days,
+      selectedDays: selected,
+      householdAdults: input.householdAdults,
+      householdChildren: input.householdChildren,
+      locationArea: input.locationArea,
+      marketId: input.marketId,
+      marketName: input.marketName,
+      dietType: input.dietType,
+      allergies: input.allergies,
+      dislikes: input.dislikes,
+      pantryItems: input.pantryItems,
+      status: 'active',
+      estimatedMinTotal: 0,
+      estimatedMaxTotal: 0,
+      actualSpentTotal: 0,
+      itemCount: 0,
+      purchasedCount: 0,
+    },
+    groceryItems: [],
+    meals: [],
+    isOverBudget: false,
+    overBudgetByMax: 0,
+    rescueOptions: [],
+    noCompatibleMeals,
+    requestedPlanFits: false,
+    minimumBudgetNeeded: 0,
+    budgetMessage: null,
+    ...extras,
   });
 
-  let groceryItems = buildGroceryFromMeals(
-    planId,
-    input.userId,
-    meals,
-    templateByName,
-    input.pantryItems,
-    input.marketId,
-    allPrices,
-    [],
-    stockOnHand
-  );
-
-  // If over budget, attempt automatic protein/meal optimization first (without violating allergies)
-  let totals = recalculateGroceryTotals(groceryItems, input.totalBudget);
-  if (totals.estimatedMaxTotal > input.totalBudget && input.focusMode !== 'high_protein') {
-    const cheapPool = fallbackPool.filter((m) => m.budgetTier === 'budget');
-    if (cheapPool.length >= 2) {
-      meals.forEach((meal, idx) => {
-        if (useFirstMealIds.has(meal.id)) return; // keep meals that use up food about to expire
-        const periodPool = cheapPool.filter((m) => m.periods.includes(meal.period));
-        const chosen = (periodPool.length > 0 ? periodPool : cheapPool)[idx % Math.max(1, periodPool.length || cheapPool.length)];
-        if (chosen && chosen.name !== meal.name) {
-          Object.assign(
-            meal,
-            mealFieldsFromTemplate(chosen, meal.servings, input.pantryItems, input.marketId, allPrices)
-          );
-        }
-      });
-      groceryItems = buildGroceryFromMeals(
-        planId,
-        input.userId,
-        meals,
-        templateByName,
-        input.pantryItems,
-        input.marketId,
-        allPrices,
-        [],
-        stockOnHand
-      );
-      totals = recalculateGroceryTotals(groceryItems, input.totalBudget);
-    }
+  if (noCompatibleMeals) {
+    return emptyPlan(requestedDays, dayLabels);
   }
 
-  // Balanced eating: every day needs an energy food, a protein and vegetables/fruit.
-  // Fix a day that's missing one by swapping in the cheapest meal that adds it,
-  // without losing what the day already had or touching "use it up" meals.
-  if (!noCompatibleMeals) {
-    let rebalanced = false;
-    const dayIndexes = [...new Set(meals.map((m) => m.dayIndex))];
-    for (const dayIndex of dayIndexes) {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const dayMeals = meals.filter((m) => m.dayIndex === dayIndex);
-        const plateOf = (list: PlannedMeal[]) => {
-          const plate = new Set<PlateGroup>();
-          for (const m of list) for (const g of mealPlate(m.ingredients)) plate.add(g);
-          return plate;
-        };
-        const dayPlate = plateOf(dayMeals);
-        const missing = (['protein', 'vegFruit', 'energy'] as PlateGroup[]).find((g) => !dayPlate.has(g));
-        if (!missing) break;
-
-        let best: { meal: PlannedMeal; tpl: MealTemplate; cost: number } | null = null;
-        for (const meal of dayMeals) {
-          if (useFirstMealIds.has(meal.id)) continue;
-          const othersPlate = plateOf(dayMeals.filter((m) => m.id !== meal.id));
-          for (const tpl of fallbackPool) {
-            if (!tpl.periods.includes(meal.period) || tpl.name === meal.name) continue;
-            const plate = mealPlate(tpl.ingredients.map((i) => i.itemName));
-            if (!plate.has(missing)) continue;
-            const after = new Set([...othersPlate, ...plate]);
-            if (![...dayPlate].every((g) => after.has(g))) continue;
-            const cost = priceMealTemplate(tpl, meal.servings, input.pantryItems, input.marketId, allPrices).estimatedCostMax;
-            if (!best || cost < best.cost) best = { meal, tpl, cost };
-          }
-        }
-        if (!best) break; // nothing the person can eat fills this gap
-        Object.assign(
-          best.meal,
-          mealFieldsFromTemplate(best.tpl, best.meal.servings, input.pantryItems, input.marketId, allPrices)
-        );
-        rebalanced = true;
-      }
-    }
-    if (rebalanced) {
-      groceryItems = buildGroceryFromMeals(
-        planId,
-        input.userId,
-        meals,
-        templateByName,
-        input.pantryItems,
-        input.marketId,
-        allPrices,
-        [],
-        stockOnHand
-      );
-      totals = recalculateGroceryTotals(groceryItems, input.totalBudget);
-    }
-  }
-
-  if (input.includeLogisticsBuffer && !noCompatibleMeals) {
-    const bufferMin = Math.max(300, Math.round((totals.estimatedMinTotal * 0.07) / 50) * 50);
-    const bufferMax = Math.max(500, Math.round((totals.estimatedMaxTotal * 0.09) / 50) * 50);
-    groceryItems.push({
-      id: `gi_${planId}_logistics`,
-      planId,
-      userId: input.userId,
-      name: 'Market Transport, Pepper Grinding & Gas Reserve',
-      category: 'Other Essentials',
-      quantity: 1,
-      unit: 'reserve',
-      unitPriceMin: bufferMin,
-      unitPriceMax: bufferMax,
-      lineTotalMin: bufferMin,
-      lineTotalMax: bufferMax,
-      priceSource: 'Sample Price',
-      priceUpdatedAt: new Date().toISOString().slice(0, 10),
-      isPurchased: false,
-      actualPaid: null,
-      linkedMealIds: [],
-      isCustom: true,
+  const priced = allPrices ?? SAMPLE_MARKET_PRICES;
+  const result = planListFirst(input, priced, planId, dayLabels, requestedDays, compatibleMeals);
+  const totals = recalculateGroceryTotals(result.groceryItems, input.totalBudget);
+  // Hard cap on the figure shown to the user (FR-21): top of the list range.
+  if (totals.estimatedMaxTotal > input.totalBudget) {
+    return emptyPlan(requestedDays, dayLabels, {
+      requestedPlanFits: false,
+      minimumBudgetNeeded: result.minimumBudgetNeeded,
+      budgetMessage: result.budgetMessage,
     });
-    totals = recalculateGroceryTotals(groceryItems, input.totalBudget);
   }
-
-  // Foods the kitchen already has enough of count as "from your kitchen" in each meal.
-  if (Object.keys(stockOnHand).length > 0) {
-    const needed = new Map<string, number>();
-    for (const meal of meals) {
-      const t = templateByName.get(meal.name);
-      if (!t) continue;
-      const scale = meal.servings / Math.max(1, t.baseServings);
-      for (const ing of t.ingredients) needed.set(ing.itemName, (needed.get(ing.itemName) || 0) + ing.baseQty * scale);
-    }
-    const covered = [...needed].filter(([name, qty]) => (stockOnHand[name] || 0) >= qty - 0.05).map(([name]) => name);
-    if (covered.length > 0) {
-      const effectivePantry = [...input.pantryItems, ...covered];
-      for (const meal of meals) {
-        const t = templateByName.get(meal.name);
-        if (t) Object.assign(meal, priceMealTemplate(t, meal.servings, effectivePantry, input.marketId, allPrices));
-      }
-    }
-  }
-
-  const isOverBudget = totals.estimatedMaxTotal > input.totalBudget;
-  const overBudgetByMax = Math.max(0, totals.estimatedMaxTotal - input.totalBudget);
-  const rescueOptions = isOverBudget
-    ? computeBudgetRescueOptions(input, groceryItems, meals, allPrices)
-    : [];
 
   const plan: Plan = {
     id: planId,
     userId: input.userId,
     title:
       input.title ||
-      `${daysCount}-Day ${input.marketName.split('(')[0].trim()} Plan`,
+      `${result.durationDays}-Day ${input.marketName.split('(')[0].trim()} Plan`,
     totalBudget: input.totalBudget,
-    durationDays: daysCount,
-    selectedDays: dayLabels,
+    durationDays: result.durationDays,
+    selectedDays: result.selectedDays,
     householdAdults: input.householdAdults,
     householdChildren: input.householdChildren,
     locationArea: input.locationArea,
@@ -631,18 +476,21 @@ export function generatePlan(
     estimatedMinTotal: totals.estimatedMinTotal,
     estimatedMaxTotal: totals.estimatedMaxTotal,
     actualSpentTotal: 0,
-    itemCount: groceryItems.length,
+    itemCount: result.groceryItems.length,
     purchasedCount: 0,
   };
 
   return {
     plan,
-    groceryItems,
-    meals,
-    isOverBudget,
-    overBudgetByMax,
-    rescueOptions,
-    noCompatibleMeals,
+    groceryItems: result.groceryItems,
+    meals: result.meals,
+    isOverBudget: false,
+    overBudgetByMax: 0,
+    rescueOptions: [],
+    noCompatibleMeals: false,
+    requestedPlanFits: result.requestedPlanFits,
+    minimumBudgetNeeded: result.minimumBudgetNeeded,
+    budgetMessage: result.budgetMessage,
   };
 }
 

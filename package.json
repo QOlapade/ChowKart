@@ -13,7 +13,8 @@
     "test:db": "node supabase/tests/rls.test.mjs",
     "test:stock": "tsx --test tests/kitchenStock.test.ts",
     "test:nutrition": "tsx --test tests/nutrition.test.ts",
-    "test": "npm run test:recipes && npm run test:stock && npm run test:nutrition && npm run test:db",
+    "test:budget": "tsx --test tests/budget.test.ts",
+    "test": "npm run test:recipes && npm run test:stock && npm run test:nutrition && npm run test:budget && npm run test:db",
     "test:recipes": "tsx --test tests/recipes.test.ts"
   },
   "dependencies": {
