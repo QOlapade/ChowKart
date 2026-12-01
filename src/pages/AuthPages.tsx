@@ -1,0 +1,397 @@
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Lock, Mail, Sparkles } from 'lucide-react';
+import { ChowKartLogo } from '../components/ChowKartLogo';
+import { useAuth } from '../context/AuthContext';
+
+export const LoginPage: React.FC = () => {
+  const { loginWithEmail, loginWithGoogle, sendResetEmail } = useAuth();
+  const navigate = useNavigate();
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [resetSent, setResetSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await loginWithEmail(email, password);
+      navigate('/home');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in. Check your email and password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await loginWithGoogle();
+      navigate('/home');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google sign-in could not complete.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (!email.trim()) {
+      setError('Enter your email address first so we can send a reset link.');
+      return;
+    }
+    setError(null);
+    try {
+      await sendResetEmail(email);
+      setResetSent(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send reset email.');
+    }
+  };
+
+  return (
+    <div className="min-h-screen grid lg:grid-cols-12 items-stretch">
+      <div className="hidden lg:flex lg:col-span-5 relative overflow-hidden bg-[#171310] text-white p-10 flex-col justify-between">
+        <img
+          src="/src/assets/images/welcome_nigerian_market_1795900704327.jpg"
+          alt="Warm sunlit Nigerian market ingredients"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover opacity-55"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/35" />
+
+        <div className="relative z-10">
+          <Link to="/welcome" className="inline-flex items-center gap-2 text-xs font-semibold text-white/85 hover:text-white">
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Showcase</span>
+          </Link>
+        </div>
+
+        <div className="relative z-10 space-y-4">
+          <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
+            Welcome Back to Your Kitchen
+          </p>
+          <h2 className="font-editorial text-3xl font-bold leading-tight">
+            Your saved pantry, meal history, and custom color universe await.
+          </h2>
+          <p className="text-sm text-white/80 leading-relaxed">
+            Sign in with your ChowKart email to pick up your grocery basket right where you left off.
+          </p>
+        </div>
+      </div>
+
+      <div className="lg:col-span-7 flex flex-col justify-center px-4 sm:px-8 py-10">
+        <div className="w-full max-w-md mx-auto space-y-6">
+          <div className="flex items-center justify-between">
+            <Link to="/welcome">
+              <ChowKartLogo variant="header" />
+            </Link>
+            <Link to="/register" className="text-xs font-semibold text-[var(--ck-primary)] hover:underline">
+              New here? Create account
+            </Link>
+          </div>
+
+          <div className="ck-panel rounded-[2rem] overflow-hidden">
+            <div className="ck-woven-rule" />
+            <div className="p-6 sm:p-8 space-y-5">
+              <div>
+                <h1 className="font-editorial text-2xl sm:text-3xl font-bold">Sign in to ChowKart</h1>
+                <p className="text-xs text-[var(--ck-text-muted)] mt-1">
+                  Access your personal pantry, saved plans, and Chowie history.
+                </p>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-[var(--ck-danger)] p-3.5 text-xs font-medium"
+                  style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
+                >
+                  {error}
+                </div>
+              )}
+
+              {resetSent && (
+                <div
+                  role="status"
+                  className="rounded-2xl border border-[var(--ck-primary)] p-3.5 text-xs font-medium"
+                  style={{ backgroundColor: 'var(--ck-success-bg)', color: 'var(--ck-success-text)' }}
+                >
+                  Password reset instructions have been sent to {email}.
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label htmlFor="login-email" className="block text-xs font-semibold mb-1.5">
+                    Email Address
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-[var(--ck-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="login-email"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] pl-10 pr-4 py-2.5 text-sm min-h-[46px]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="login-password" className="text-xs font-semibold">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void handleReset()}
+                      className="text-xs font-semibold text-[var(--ck-primary)] hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-[var(--ck-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="login-password"
+                      type="password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] pl-10 pr-4 py-2.5 text-sm min-h-[46px]"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="ck-btn-lift w-full py-3 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px]"
+                >
+                  {busy ? 'Signing in…' : 'Sign in with Email'}
+                </button>
+              </form>
+
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-[var(--ck-border)]" />
+                <span className="px-3 text-[11px] uppercase tracking-wider text-[var(--ck-text-muted)]">or</span>
+                <div className="flex-grow border-t border-[var(--ck-border)]" />
+              </div>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleGoogle()}
+                className="ck-btn-lift w-full py-3 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-sm font-semibold min-h-[48px]"
+              >
+                Continue with Google
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const RegisterPage: React.FC = () => {
+  const { registerWithEmail, loginWithGoogle } = useAuth();
+  const navigate = useNavigate();
+
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password.length < 6) {
+      setError('Please choose a password with at least 6 characters.');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await registerWithEmail(fullName, email, password);
+      navigate('/onboarding');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create your account.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await loginWithGoogle();
+      navigate('/onboarding');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google sign-up could not complete.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen grid lg:grid-cols-12 items-stretch">
+      <div className="hidden lg:flex lg:col-span-5 relative overflow-hidden bg-[#171310] text-white p-10 flex-col justify-between">
+        <img
+          src="/src/assets/images/atelier_nigerian_table_1795903312032.jpg"
+          alt="Exquisite Nigerian meal spread"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover opacity-50"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-black/35" />
+
+        <div className="relative z-10">
+          <Link to="/welcome" className="inline-flex items-center gap-2 text-xs font-semibold text-white/85 hover:text-white">
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Showcase</span>
+          </Link>
+        </div>
+
+        <div className="relative z-10 space-y-5">
+          <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
+            Personal Kitchen Account
+          </p>
+          <h2 className="font-editorial text-3xl font-bold leading-tight">
+            Register properly with your email so nothing you build is ever lost.
+          </h2>
+          <ul className="space-y-3 text-sm text-white/85">
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <span>Permanent pantry inventory & meal-plan history tied securely to your email.</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+              <span>Unlock your custom glossy color universe right after registration.</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <span>Nationwide Nigerian markets & major supermarkets across all 36 states + FCT.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div className="lg:col-span-7 flex flex-col justify-center px-4 sm:px-8 py-10">
+        <div className="w-full max-w-md mx-auto space-y-6">
+          <div className="flex items-center justify-between">
+            <Link to="/welcome">
+              <ChowKartLogo variant="header" />
+            </Link>
+            <Link to="/login" className="text-xs font-semibold text-[var(--ck-primary)] hover:underline">
+              Already registered? Sign in
+            </Link>
+          </div>
+
+          <div className="ck-panel rounded-[2rem] overflow-hidden">
+            <div className="ck-woven-rule" />
+            <div className="p-6 sm:p-8 space-y-5">
+              <div>
+                <h1 className="font-editorial text-2xl sm:text-3xl font-bold">Create Your Kitchen Account</h1>
+                <p className="text-xs text-[var(--ck-text-muted)] mt-1">
+                  Sign up with your email to save your pantry, Naira budget history, and choose your glossy theme color next.
+                </p>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-[var(--ck-danger)] p-3.5 text-xs font-medium"
+                  style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
+                >
+                  {error}
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label htmlFor="reg-name" className="block text-xs font-semibold mb-1.5">
+                    Full Name
+                  </label>
+                  <input
+                    id="reg-name"
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="e.g. Chidinma Okafor"
+                    className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-4 py-2.5 text-sm min-h-[46px]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="reg-email" className="block text-xs font-semibold mb-1.5">
+                    Email Address <span className="text-[var(--ck-primary)]">(Required to save history)</span>
+                  </label>
+                  <input
+                    id="reg-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-4 py-2.5 text-sm min-h-[46px]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="reg-password" className="block text-xs font-semibold mb-1.5">
+                    Password (minimum 6 characters)
+                  </label>
+                  <input
+                    id="reg-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Create a secure password"
+                    className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-4 py-2.5 text-sm min-h-[46px]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="ck-btn-lift w-full py-3 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px]"
+                >
+                  {busy ? 'Creating your kitchen…' : 'Create Account & Style My App'}
+                </button>
+              </form>
+
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-[var(--ck-border)]" />
+                <span className="px-3 text-[11px] uppercase tracking-wider text-[var(--ck-text-muted)]">or</span>
+                <div className="flex-grow border-t border-[var(--ck-border)]" />
+              </div>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleGoogle()}
+                className="ck-btn-lift w-full py-3 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-sm font-semibold min-h-[48px]"
+              >
+                Sign up with Google
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

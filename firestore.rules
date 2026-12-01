@@ -1,0 +1,568 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'dyvyddiva@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isBoundedStringList(arr, maxLen, maxItemLen) {
+      return arr is list &&
+        arr.size() <= maxLen &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    function isValidTheme(theme) {
+      return theme is string && theme in [
+        'chowkart-original',
+        'forest',
+        'sunset',
+        'berry',
+        'ocean',
+        'lavender',
+        'monochrome',
+        'custom'
+      ];
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidDiet(diet) {
+      return diet is string && diet in ['none', 'vegetarian', 'vegan', 'pescatarian', 'halal'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'themePreference', 'onboardingCompleted', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'themePreference', 'customThemeColor', 'locationState', 'locationCity',
+          'locationArea', 'preferredMarketId', 'preferredMarketName', 'householdAdults',
+          'householdChildren', 'defaultBudgetNgn', 'defaultDurationDays', 'pantryItems',
+          'allergies', 'dislikes', 'dietType', 'foodNotes', 'onboardingCompleted',
+          'deletionRequested', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        isValidTheme(data.themePreference) &&
+        (!('customThemeColor' in data) || data.customThemeColor == null || isValidHexColor(data.customThemeColor)) &&
+        (!('locationState' in data) || (data.locationState is string && data.locationState.size() <= 60)) &&
+        (!('locationCity' in data) || (data.locationCity is string && data.locationCity.size() <= 60)) &&
+        (!('locationArea' in data) || (data.locationArea is string && data.locationArea.size() <= 100)) &&
+        (!('preferredMarketId' in data) || (data.preferredMarketId is string && data.preferredMarketId.size() <= 128)) &&
+        (!('preferredMarketName' in data) || (data.preferredMarketName is string && data.preferredMarketName.size() <= 120)) &&
+        (!('householdAdults' in data) || (data.householdAdults is int && data.householdAdults >= 1 && data.householdAdults <= 20)) &&
+        (!('householdChildren' in data) || (data.householdChildren is int && data.householdChildren >= 0 && data.householdChildren <= 20)) &&
+        (!('defaultBudgetNgn' in data) || (data.defaultBudgetNgn is number && data.defaultBudgetNgn >= 0 && data.defaultBudgetNgn <= 10000000)) &&
+        (!('defaultDurationDays' in data) || (data.defaultDurationDays is int && data.defaultDurationDays >= 1 && data.defaultDurationDays <= 30)) &&
+        (!('pantryItems' in data) || isBoundedStringList(data.pantryItems, 40, 80)) &&
+        (!('allergies' in data) || isBoundedStringList(data.allergies, 25, 80)) &&
+        (!('dislikes' in data) || isBoundedStringList(data.dislikes, 25, 80)) &&
+        (!('dietType' in data) || isValidDiet(data.dietType)) &&
+        (!('foodNotes' in data) || (data.foodNotes is string && data.foodNotes.size() <= 300)) &&
+        data.onboardingCompleted is bool &&
+        (!('deletionRequested' in data) || data.deletionRequested is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlan(data, userId, planId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'title', 'totalBudget', 'durationDays', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'title', 'totalBudget', 'durationDays', 'selectedDays',
+          'householdAdults', 'householdChildren', 'locationArea', 'marketId', 'marketName',
+          'dietType', 'allergies', 'dislikes', 'pantryItems', 'status',
+          'estimatedMinTotal', 'estimatedMaxTotal', 'actualSpentTotal',
+          'itemCount', 'purchasedCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == planId &&
+        data.userId == userId &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.totalBudget is number && data.totalBudget >= 0 && data.totalBudget <= 10000000 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 30 &&
+        (!('selectedDays' in data) || isBoundedStringList(data.selectedDays, 7, 16)) &&
+        (!('householdAdults' in data) || (data.householdAdults is int && data.householdAdults >= 1 && data.householdAdults <= 20)) &&
+        (!('householdChildren' in data) || (data.householdChildren is int && data.householdChildren >= 0 && data.householdChildren <= 20)) &&
+        (!('locationArea' in data) || (data.locationArea is string && data.locationArea.size() <= 100)) &&
+        (!('marketId' in data) || (data.marketId is string && data.marketId.size() <= 128)) &&
+        (!('marketName' in data) || (data.marketName is string && data.marketName.size() <= 120)) &&
+        (!('dietType' in data) || isValidDiet(data.dietType)) &&
+        (!('allergies' in data) || isBoundedStringList(data.allergies, 25, 80)) &&
+        (!('dislikes' in data) || isBoundedStringList(data.dislikes, 25, 80)) &&
+        (!('pantryItems' in data) || isBoundedStringList(data.pantryItems, 40, 80)) &&
+        data.status in ['active', 'archived', 'completed'] &&
+        (!('estimatedMinTotal' in data) || (data.estimatedMinTotal is number && data.estimatedMinTotal >= 0)) &&
+        (!('estimatedMaxTotal' in data) || (data.estimatedMaxTotal is number && data.estimatedMaxTotal >= 0)) &&
+        (!('actualSpentTotal' in data) || (data.actualSpentTotal is number && data.actualSpentTotal >= 0)) &&
+        (!('itemCount' in data) || (data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 200)) &&
+        (!('purchasedCount' in data) || (data.purchasedCount is int && data.purchasedCount >= 0 && data.purchasedCount <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGroceryItem(data, userId, planId, itemId) {
+      return data.keys().hasAll([
+          'id', 'planId', 'userId', 'name', 'category', 'quantity', 'unit',
+          'unitPriceMin', 'unitPriceMax', 'lineTotalMin', 'lineTotalMax',
+          'isPurchased', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'planId', 'userId', 'name', 'category', 'quantity', 'unit',
+          'unitPriceMin', 'unitPriceMax', 'lineTotalMin', 'lineTotalMax',
+          'priceSource', 'priceUpdatedAt', 'isPurchased', 'actualPaid',
+          'linkedMealIds', 'isCustom', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == itemId &&
+        data.planId == planId &&
+        data.userId == userId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 1000 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+        data.unitPriceMin is number && data.unitPriceMin >= 0 && data.unitPriceMin <= 10000000 &&
+        data.unitPriceMax is number && data.unitPriceMax >= data.unitPriceMin && data.unitPriceMax <= 10000000 &&
+        data.lineTotalMin is number && data.lineTotalMin >= 0 &&
+        data.lineTotalMax is number && data.lineTotalMax >= data.lineTotalMin &&
+        (!('priceSource' in data) || (data.priceSource is string && data.priceSource.size() <= 60)) &&
+        (!('priceUpdatedAt' in data) || (data.priceUpdatedAt is string && data.priceUpdatedAt.size() <= 40)) &&
+        data.isPurchased is bool &&
+        (!('actualPaid' in data) || data.actualPaid == null || (data.actualPaid is number && data.actualPaid >= 0 && data.actualPaid <= 10000000)) &&
+        (!('linkedMealIds' in data) || isBoundedStringList(data.linkedMealIds, 20, 128)) &&
+        (!('isCustom' in data) || data.isCustom is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlannedMeal(data, userId, planId, mealId) {
+      return data.keys().hasAll([
+          'id', 'planId', 'userId', 'dayIndex', 'dayLabel', 'period', 'name', 'servings', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'planId', 'userId', 'dayIndex', 'dayLabel', 'period', 'name', 'servings',
+          'ingredients', 'pantryIngredients', 'neededIngredients',
+          'estimatedCostMin', 'estimatedCostMax', 'cookingSteps', 'tags', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == mealId &&
+        data.planId == planId &&
+        data.userId == userId &&
+        isValidId(data.id) &&
+        data.dayIndex is int && data.dayIndex >= 0 && data.dayIndex <= 30 &&
+        data.dayLabel is string && data.dayLabel.size() >= 1 && data.dayLabel.size() <= 32 &&
+        data.period in ['Breakfast', 'Lunch', 'Dinner'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.servings is int && data.servings >= 1 && data.servings <= 30 &&
+        (!('ingredients' in data) || isBoundedStringList(data.ingredients, 25, 100)) &&
+        (!('pantryIngredients' in data) || isBoundedStringList(data.pantryIngredients, 25, 100)) &&
+        (!('neededIngredients' in data) || isBoundedStringList(data.neededIngredients, 25, 100)) &&
+        (!('estimatedCostMin' in data) || (data.estimatedCostMin is number && data.estimatedCostMin >= 0)) &&
+        (!('estimatedCostMax' in data) || (data.estimatedCostMax is number && data.estimatedCostMax >= 0)) &&
+        (!('cookingSteps' in data) || isBoundedStringList(data.cookingSteps, 15, 300)) &&
+        (!('tags' in data) || isBoundedStringList(data.tags, 10, 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChowieThread(data, userId, threadId) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'messageCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'title', 'planId', 'messageCount', 'createdAt', 'updatedAt']) &&
+        data.id == threadId &&
+        data.userId == userId &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        (!('planId' in data) || data.planId == null || (data.planId is string && data.planId.size() <= 128)) &&
+        data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChowieMessage(data, userId, threadId, messageId) {
+      return data.keys().hasAll(['id', 'threadId', 'userId', 'role', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'threadId', 'userId', 'role', 'content', 'actionStatus', 'proposedActions', 'createdAt']) &&
+        data.id == messageId &&
+        data.threadId == threadId &&
+        data.userId == userId &&
+        isValidId(data.id) &&
+        data.role in ['user', 'assistant'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 12000 &&
+        (!('actionStatus' in data) || data.actionStatus in ['none', 'pending', 'applied', 'dismissed']) &&
+        (!('proposedActions' in data) || (data.proposedActions is list && data.proposedActions.size() <= 5)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMarket(data, marketId) {
+      return data.keys().hasAll(['id', 'name', 'type', 'state', 'area', 'isVerified', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'type', 'state', 'city', 'area', 'address', 'partnerStatus', 'isVerified',
+          'verifiedVendorsCount', 'lastUpdated', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == marketId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.type in ['Open Market', 'Supermarket', 'Mini-Mart'] &&
+        data.state is string && data.state.size() >= 1 && data.state.size() <= 60 &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 60)) &&
+        data.area is string && data.area.size() >= 1 && data.area.size() <= 100 &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 160)) &&
+        (!('partnerStatus' in data) || data.partnerStatus in ['Partnered', 'Pending', 'Baseline']) &&
+        data.isVerified is bool &&
+        (!('verifiedVendorsCount' in data) || (data.verifiedVendorsCount is int && data.verifiedVendorsCount >= 0 && data.verifiedVendorsCount <= 20)) &&
+        (!('lastUpdated' in data) || (data.lastUpdated is string && data.lastUpdated.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMarketPrice(data, priceId) {
+      return data.keys().hasAll([
+          'id', 'marketId', 'foodItemName', 'unit', 'priceMin', 'priceMax',
+          'verificationStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'marketId', 'marketName', 'locationArea', 'foodItemName', 'category',
+          'unit', 'priceMin', 'priceMax', 'previousPriceAvg', 'priceTrend',
+          'verificationStatus', 'sourceLabel', 'recordedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == priceId &&
+        isValidId(data.id) &&
+        data.marketId is string && data.marketId.size() >= 1 && data.marketId.size() <= 128 &&
+        (!('marketName' in data) || (data.marketName is string && data.marketName.size() <= 120)) &&
+        (!('locationArea' in data) || (data.locationArea is string && data.locationArea.size() <= 100)) &&
+        data.foodItemName is string && data.foodItemName.size() >= 1 && data.foodItemName.size() <= 120 &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+        data.priceMin is number && data.priceMin >= 0 && data.priceMin <= 10000000 &&
+        data.priceMax is number && data.priceMax >= data.priceMin && data.priceMax <= 10000000 &&
+        (!('previousPriceAvg' in data) || data.previousPriceAvg == null || (data.previousPriceAvg is number && data.previousPriceAvg >= 0)) &&
+        (!('priceTrend' in data) || data.priceTrend in ['stable', 'increased', 'reduced']) &&
+        data.verificationStatus in ['Sample Price', 'Community Unverified', 'Verified Price', 'Partner Supermarket'] &&
+        (!('sourceLabel' in data) || (data.sourceLabel is string && data.sourceLabel.size() <= 80)) &&
+        (!('recordedAt' in data) || (data.recordedAt is string && data.recordedAt.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPriceContribution(data, contributionId) {
+      return data.keys().hasAll([
+          'id', 'submittedByUid', 'marketName', 'locationArea', 'itemName',
+          'unit', 'priceMin', 'priceMax', 'dateObserved', 'moderationStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'submittedByUid', 'marketName', 'locationArea', 'itemName', 'category',
+          'unit', 'priceMin', 'priceMax', 'dateObserved', 'notes', 'moderationStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == contributionId &&
+        isValidId(data.id) &&
+        isValidId(data.submittedByUid) &&
+        data.marketName is string && data.marketName.size() >= 1 && data.marketName.size() <= 120 &&
+        data.locationArea is string && data.locationArea.size() >= 1 && data.locationArea.size() <= 100 &&
+        data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 120 &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
+        data.priceMin is number && data.priceMin >= 0 && data.priceMin <= 10000000 &&
+        data.priceMax is number && data.priceMax >= data.priceMin && data.priceMax <= 10000000 &&
+        data.dateObserved is string && data.dateObserved.size() >= 1 && data.dateObserved.size() <= 40 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.moderationStatus in ['pending', 'approved', 'rejected', 'flagged'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFoodCatalogItem(data, itemId) {
+      return data.keys().hasAll(['id', 'name', 'category', 'defaultUnit', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'category', 'defaultUnit', 'supportedUnits', 'createdAt', 'updatedAt']) &&
+        data.id == itemId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.defaultUnit is string && data.defaultUnit.size() >= 1 && data.defaultUnit.size() <= 40 &&
+        (!('supportedUnits' in data) || isBoundedStringList(data.supportedUnits, 10, 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMealCatalogItem(data, mealId) {
+      return data.keys().hasAll(['id', 'name', 'periods', 'baseServings', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'periods', 'baseServings', 'ingredients', 'cookingSteps', 'createdAt', 'updatedAt']) &&
+        data.id == mealId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isBoundedStringList(data.periods, 3, 24) &&
+        data.baseServings is int && data.baseServings >= 1 && data.baseServings <= 20 &&
+        (!('ingredients' in data) || isBoundedStringList(data.ingredients, 25, 100)) &&
+        (!('cookingSteps' in data) || isBoundedStringList(data.cookingSteps, 15, 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        (isOwner(userId) || isAdmin()) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'email', 'themePreference', 'customThemeColor', 'locationState', 'locationCity',
+          'locationArea', 'preferredMarketId', 'preferredMarketName', 'householdAdults',
+          'householdChildren', 'defaultBudgetNgn', 'defaultDurationDays', 'pantryItems',
+          'allergies', 'dislikes', 'dietType', 'foodNotes', 'onboardingCompleted',
+          'deletionRequested', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /plans/{planId} {
+        allow get: if isValidId(userId) && isValidId(planId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(planId) &&
+          isOwner(userId) &&
+          isValidPlan(incoming(), userId, planId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(planId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidPlan(incoming(), userId, planId) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'totalBudget', 'durationDays', 'selectedDays', 'householdAdults',
+            'householdChildren', 'locationArea', 'marketId', 'marketName', 'dietType',
+            'allergies', 'dislikes', 'pantryItems', 'status', 'estimatedMinTotal',
+            'estimatedMaxTotal', 'actualSpentTotal', 'itemCount', 'purchasedCount', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(planId) && (isOwner(userId) || isAdmin());
+
+        match /groceryItems/{itemId} {
+          allow get: if isValidId(userId) && isValidId(planId) && isValidId(itemId) && (isOwner(userId) || isAdmin());
+          allow list: if isOwner(userId) || isAdmin();
+          allow create: if isValidId(userId) && isValidId(planId) && isValidId(itemId) &&
+            isOwner(userId) &&
+            exists(/databases/$(database)/documents/users/$(userId)/plans/$(planId)) &&
+            isValidGroceryItem(incoming(), userId, planId, itemId) &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time;
+          allow update: if isValidId(userId) && isValidId(planId) && isValidId(itemId) &&
+            (isOwner(userId) || isAdmin()) &&
+            isValidGroceryItem(incoming(), userId, planId, itemId) &&
+            incoming().id == existing().id &&
+            incoming().planId == existing().planId &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'quantity', 'unit', 'unitPriceMin', 'unitPriceMax',
+              'lineTotalMin', 'lineTotalMax', 'priceSource', 'priceUpdatedAt',
+              'isPurchased', 'actualPaid', 'linkedMealIds', 'isCustom', 'updatedAt'
+            ]);
+          allow delete: if isValidId(userId) && isValidId(planId) && isValidId(itemId) && (isOwner(userId) || isAdmin());
+        }
+
+        match /meals/{mealId} {
+          allow get: if isValidId(userId) && isValidId(planId) && isValidId(mealId) && (isOwner(userId) || isAdmin());
+          allow list: if isOwner(userId) || isAdmin();
+          allow create: if isValidId(userId) && isValidId(planId) && isValidId(mealId) &&
+            isOwner(userId) &&
+            exists(/databases/$(database)/documents/users/$(userId)/plans/$(planId)) &&
+            isValidPlannedMeal(incoming(), userId, planId, mealId) &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time;
+          allow update: if isValidId(userId) && isValidId(planId) && isValidId(mealId) &&
+            (isOwner(userId) || isAdmin()) &&
+            isValidPlannedMeal(incoming(), userId, planId, mealId) &&
+            incoming().id == existing().id &&
+            incoming().planId == existing().planId &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'dayIndex', 'dayLabel', 'period', 'name', 'servings', 'ingredients',
+              'pantryIngredients', 'neededIngredients', 'estimatedCostMin', 'estimatedCostMax',
+              'cookingSteps', 'tags', 'updatedAt'
+            ]);
+          allow delete: if isValidId(userId) && isValidId(planId) && isValidId(mealId) && (isOwner(userId) || isAdmin());
+        }
+      }
+
+      match /chowieThreads/{threadId} {
+        allow get: if isValidId(userId) && isValidId(threadId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(threadId) &&
+          isOwner(userId) &&
+          isValidChowieThread(incoming(), userId, threadId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(threadId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidChowieThread(incoming(), userId, threadId) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'planId', 'messageCount', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(threadId) && (isOwner(userId) || isAdmin());
+
+        match /messages/{messageId} {
+          allow get: if isValidId(userId) && isValidId(threadId) && isValidId(messageId) && (isOwner(userId) || isAdmin());
+          allow list: if isOwner(userId) || isAdmin();
+          allow create: if isValidId(userId) && isValidId(threadId) && isValidId(messageId) &&
+            isOwner(userId) &&
+            exists(/databases/$(database)/documents/users/$(userId)/chowieThreads/$(threadId)) &&
+            isValidChowieMessage(incoming(), userId, threadId, messageId) &&
+            incoming().createdAt == request.time;
+          allow update: if isValidId(userId) && isValidId(threadId) && isValidId(messageId) &&
+            (isOwner(userId) || isAdmin()) &&
+            isValidChowieMessage(incoming(), userId, threadId, messageId) &&
+            incoming().id == existing().id &&
+            incoming().threadId == existing().threadId &&
+            incoming().userId == existing().userId &&
+            incoming().role == existing().role &&
+            incoming().content == existing().content &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['actionStatus']);
+          allow delete: if isValidId(userId) && isValidId(threadId) && isValidId(messageId) && (isOwner(userId) || isAdmin());
+        }
+      }
+    }
+
+    match /markets/{marketId} {
+      allow get: if isValidId(marketId);
+      allow list: if true;
+      allow create: if isValidId(marketId) && isAdmin() &&
+        isValidMarket(incoming(), marketId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(marketId) && isAdmin() &&
+        isValidMarket(incoming(), marketId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'type', 'state', 'city', 'area', 'address', 'partnerStatus', 'isVerified',
+          'verifiedVendorsCount', 'lastUpdated', 'updatedAt'
+        ]);
+      allow delete: if isValidId(marketId) && isAdmin();
+    }
+
+    match /marketPrices/{priceId} {
+      allow get: if isValidId(priceId);
+      allow list: if true;
+      allow create: if isValidId(priceId) && isAdmin() &&
+        isValidMarketPrice(incoming(), priceId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(priceId) && isAdmin() &&
+        isValidMarketPrice(incoming(), priceId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'marketId', 'marketName', 'locationArea', 'foodItemName', 'category',
+          'unit', 'priceMin', 'priceMax', 'previousPriceAvg', 'priceTrend',
+          'verificationStatus', 'sourceLabel', 'recordedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(priceId) && isAdmin();
+    }
+
+    match /priceContributions/{contributionId} {
+      allow get: if isValidId(contributionId) &&
+        (isAdmin() || (isSignedIn() && existing().submittedByUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if isValidId(contributionId) &&
+        isSignedIn() &&
+        isValidPriceContribution(incoming(), contributionId) &&
+        incoming().submittedByUid == request.auth.uid &&
+        incoming().moderationStatus == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(contributionId) &&
+        isAdmin() &&
+        isValidPriceContribution(incoming(), contributionId) &&
+        incoming().id == existing().id &&
+        incoming().submittedByUid == existing().submittedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['moderationStatus', 'updatedAt']);
+      allow delete: if isValidId(contributionId) && isAdmin();
+    }
+
+    match /foodCatalog/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create: if isValidId(itemId) && isAdmin() &&
+        isValidFoodCatalogItem(incoming(), itemId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) && isAdmin() &&
+        isValidFoodCatalogItem(incoming(), itemId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'defaultUnit', 'supportedUnits', 'updatedAt']);
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    match /mealCatalog/{mealId} {
+      allow get: if isValidId(mealId);
+      allow list: if true;
+      allow create: if isValidId(mealId) && isAdmin() &&
+        isValidMealCatalogItem(incoming(), mealId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(mealId) && isAdmin() &&
+        isValidMealCatalogItem(incoming(), mealId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'periods', 'baseServings', 'ingredients', 'cookingSteps', 'updatedAt']);
+      allow delete: if isValidId(mealId) && isAdmin();
+    }
+  }
+}

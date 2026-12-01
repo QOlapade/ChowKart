@@ -1,0 +1,341 @@
+import React, { useState } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import {
+  CalendarDays,
+  ChevronDown,
+  Home,
+  LogOut,
+  Menu,
+  MessageCircleHeart,
+  ShieldCheck,
+  ShoppingBasket,
+  SlidersHorizontal,
+  Store,
+  UserCircle2,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { usePlan } from '../context/PlanContext';
+import { useOnlineStatus, usePWAInstall } from '../hooks/usePWA';
+import { ChowKartLogo } from './ChowKartLogo';
+
+const PRIMARY_NAV = [
+  { to: '/home', label: 'Kitchen', icon: Home },
+  { to: '/planner', label: 'Planner', icon: SlidersHorizontal },
+  { to: '/grocery-list', label: 'Groceries', icon: ShoppingBasket },
+  { to: '/meals', label: 'Meals', icon: CalendarDays },
+  { to: '/markets', label: 'Markets', icon: Store },
+  { to: '/chowie', label: 'Chowie', icon: MessageCircleHeart },
+];
+
+export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
+  const { user, profile, isGuest, isAdmin, resendVerificationEmail, logout } = useAuth();
+  const { syncState, pendingSyncCount } = usePlan();
+  const isOnline = useOnlineStatus();
+  const { isInstallable, install } = usePWAInstall();
+  const navigate = useNavigate();
+
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+
+  const initials = (profile?.fullName || 'CK')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('');
+
+  const handleLogout = async () => {
+    setAccountMenuOpen(false);
+    await logout();
+    navigate('/welcome');
+  };
+
+  const handleResendVerify = async () => {
+    try {
+      await resendVerificationEmail();
+      setVerifyNotice('Verification link sent to your email.');
+      setTimeout(() => setVerifyNotice(null), 5000);
+    } catch {
+      setVerifyNotice('Wait a moment before requesting another verification email.');
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Glossy Top Navigation Bar */}
+      <header className="no-print sticky top-0 z-30 border-b border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl shadow-[0_6px_28px_-16px_rgba(24,18,12,0.18)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[68px] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="lg:hidden p-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text)] min-h-[42px] min-w-[42px] flex items-center justify-center"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+            <Link to="/home" className="focus:outline-none">
+              <ChowKartLogo variant="header" />
+            </Link>
+          </div>
+
+          <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-1.5">
+            {PRIMARY_NAV.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) =>
+                    `inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-all whitespace-nowrap shrink-0 min-h-[40px] ${
+                      isActive
+                        ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] shadow-sm'
+                        : 'text-[var(--ck-text-muted)] hover:text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)]/75'
+                    }`
+                  }
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+            {isAdmin && (
+              <NavLink
+                to="/admin/prices"
+                className={({ isActive }) =>
+                  `inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-all whitespace-nowrap shrink-0 min-h-[40px] ${
+                    isActive
+                      ? 'bg-[var(--ck-depth)] text-white'
+                      : 'text-[var(--ck-text-muted)] hover:text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)]/75'
+                  }`
+                }
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>Store & Price Admin</span>
+              </NavLink>
+            )}
+          </nav>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {!isOnline && (
+              <span
+                title="Offline — cached list still works"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--ck-warn-bg)] text-[var(--ck-warn-text)] text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                <WifiOff className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Offline</span>
+              </span>
+            )}
+
+            {isInstallable && (
+              <button
+                type="button"
+                onClick={() => void install()}
+                className="ck-btn-lift hidden sm:inline-flex items-center px-3 py-1.5 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-xs font-semibold whitespace-nowrap shrink-0 min-h-[38px]"
+              >
+                Install App
+              </button>
+            )}
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((o) => !o)}
+                className="ck-btn-lift inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] min-h-[42px] whitespace-nowrap shrink-0"
+              >
+                <span className="w-7 h-7 rounded-lg bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-bold flex items-center justify-center">
+                  {initials || 'CK'}
+                </span>
+                <span className="hidden sm:inline text-xs font-semibold max-w-[120px] truncate">
+                  {profile?.fullName || (isGuest ? 'Guest Preview' : 'Shopper')}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-[var(--ck-text-muted)]" />
+              </button>
+
+              {accountMenuOpen && (
+                <div
+                  className="ck-panel absolute right-0 mt-2 w-64 rounded-2xl p-2 z-50"
+                  onMouseLeave={() => setAccountMenuOpen(false)}
+                >
+                  <div className="px-3 py-2.5 border-b border-[var(--ck-border)]">
+                    <p className="text-sm font-semibold truncate">{profile?.fullName || 'Guest Preview'}</p>
+                    <p className="text-xs text-[var(--ck-text-muted)] truncate">
+                      {user?.email || (isGuest ? 'Preview mode · Sign up to save' : '')}
+                    </p>
+                    {profile?.locationState && (
+                      <p className="text-[11px] text-[var(--ck-primary)] font-medium mt-0.5 truncate">
+                        {profile.locationState} · {profile.preferredMarketName}
+                      </p>
+                    )}
+                    {pendingSyncCount > 0 && (
+                      <p className="text-[11px] text-[var(--ck-accent)] mt-1">
+                        {pendingSyncCount} offline update(s) queued ({syncState})
+                      </p>
+                    )}
+                  </div>
+                  <div className="py-1 space-y-0.5">
+                    <Link
+                      to="/profile"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
+                    >
+                      <UserCircle2 className="w-4 h-4 text-[var(--ck-primary)]" />
+                      <span>Profile, Pantry & Color Studio</span>
+                    </Link>
+                    <Link
+                      to="/market-mode"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
+                    >
+                      <ShoppingBasket className="w-4 h-4 text-[var(--ck-accent)]" />
+                      <span>Enter Market Mode</span>
+                    </Link>
+                    {isAdmin && (
+                      <Link
+                        to="/admin/prices"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
+                      >
+                        <ShieldCheck className="w-4 h-4 text-[var(--ck-depth)]" />
+                        <span>Store & Price Admin Console</span>
+                      </Link>
+                    )}
+                  </div>
+                  <div className="pt-1 border-t border-[var(--ck-border)]">
+                    {isGuest ? (
+                      <Link
+                        to="/register"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center justify-center w-full py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-semibold"
+                      >
+                        Sign up with Email to Save History
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleLogout()}
+                        className="flex items-center gap-2 w-full px-3 py-2 rounded-xl text-xs font-semibold text-[var(--ck-danger)] hover:bg-[var(--ck-danger-bg)]"
+                      >
+                        <LogOut className="w-4 h-4" />
+                        <span>Sign out</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {mobileMenuOpen && (
+          <div className="lg:hidden border-t border-[var(--ck-border)] bg-[var(--ck-surface)] px-4 py-3 space-y-1">
+            {PRIMARY_NAV.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold min-h-[44px] ${
+                      isActive
+                        ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)]'
+                        : 'text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)]'
+                    }`
+                  }
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+            {isAdmin && (
+              <NavLink
+                to="/admin/prices"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Store & Price Admin</span>
+              </NavLink>
+            )}
+          </div>
+        )}
+      </header>
+
+      {/* Account History / Verification Banners */}
+      {isGuest && (
+        <div
+          className="no-print border-b border-[var(--ck-border)] text-xs px-4 py-2.5"
+          style={{ backgroundColor: 'var(--ck-warn-bg)', color: 'var(--ck-warn-text)' }}
+        >
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Preview Mode:</strong> Create an email account to permanently save your Pantry inventory, plan history, and custom color theme.
+            </span>
+            <Link
+              to="/register"
+              className="underline font-semibold hover:opacity-80 whitespace-nowrap"
+            >
+              Sign up with Email
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {user && !user.emailVerified && !isGuest && (
+        <div
+          className="no-print border-b border-[var(--ck-border)] text-xs px-4 py-2"
+          style={{ backgroundColor: 'var(--ck-warn-bg)', color: 'var(--ck-warn-text)' }}
+        >
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span>{verifyNotice || 'Verify your email address to keep your ChowKart account protected.'}</span>
+            <button
+              type="button"
+              onClick={() => void handleResendVerify()}
+              className="underline font-semibold hover:opacity-80 whitespace-nowrap"
+            >
+              Resend verification link
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 lg:pb-12">
+        {children ?? <Outlet />}
+      </main>
+
+      <nav
+        aria-label="Mobile quick navigation"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-2 py-1.5 grid grid-cols-5 gap-1"
+      >
+        {[
+          { to: '/home', label: 'Kitchen', icon: Home },
+          { to: '/planner', label: 'Plan', icon: SlidersHorizontal },
+          { to: '/grocery-list', label: 'List', icon: ShoppingBasket },
+          { to: '/meals', label: 'Meals', icon: CalendarDays },
+          { to: '/chowie', label: 'Chowie', icon: MessageCircleHeart },
+        ].map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold min-h-[48px] transition-colors ${
+                  isActive ? 'text-[var(--ck-primary)]' : 'text-[var(--ck-text-muted)]'
+                }`
+              }
+            >
+              <Icon className="w-5 h-5 mb-0.5" />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+    </div>
+  );
+};

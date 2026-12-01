@@ -1,0 +1,704 @@
+import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Check,
+  Download,
+  Plus,
+  Printer,
+  RotateCcw,
+  Search,
+  Share2,
+  ShoppingBasket,
+  Trash2,
+} from 'lucide-react';
+import { FOOD_CATALOG } from '../data/nigerianCatalog';
+import { getSupportedUnitsForItem, usePlan } from '../context/PlanContext';
+import { downloadGroceryListImage, formatGroceryListForShare } from '../lib/exportImage';
+import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
+import type { GroceryCategory, GroceryItem } from '../types/chowkart';
+
+const CATEGORIES: Array<'All' | GroceryCategory> = [
+  'All',
+  'Grains & Staples',
+  'Vegetables',
+  'Proteins',
+  'Oils & Seasonings',
+  'Fruits',
+  'Other Essentials',
+];
+
+export const GroceryListPage: React.FC = () => {
+  const {
+    activePlan,
+    groceryItems,
+    loadingPlan,
+    canUndo,
+    undoLabel,
+    updateGroceryItem,
+    addCustomGroceryItem,
+    removeGroceryItem,
+    replaceGroceryItem,
+    undoLastGroceryAction,
+    toggleMarketPurchase,
+  } = usePlan();
+
+  const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<'All' | GroceryCategory>('All');
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [replaceTarget, setReplaceTarget] = useState<GroceryItem | null>(null);
+  const [shareToast, setShareToast] = useState<string | null>(null);
+
+  // Add Custom Item Form
+  const [customName, setCustomName] = useState('');
+  const [customCategory, setCustomCategory] = useState<GroceryCategory>('Grains & Staples');
+  const [customQty, setCustomQty] = useState(1);
+  const [customUnit, setCustomUnit] = useState('derica');
+  const [customPriceMin, setCustomPriceMin] = useState(500);
+  const [customPriceMax, setCustomPriceMax] = useState(800);
+
+  // Replace Item Form
+  const [repName, setRepName] = useState('');
+  const [repQty, setRepQty] = useState(1);
+  const [repUnit, setRepUnit] = useState('pieces');
+  const [repMin, setRepMin] = useState(500);
+  const [repMax, setRepMax] = useState(800);
+
+  const totals = useMemo(() => {
+    if (!activePlan) return null;
+    return recalculateGroceryTotals(groceryItems, activePlan.totalBudget);
+  }, [activePlan, groceryItems]);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return groceryItems.filter((item) => {
+      if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
+      if (q && !item.name.toLowerCase().includes(q) && !item.category.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [groceryItems, search, selectedCategory]);
+
+  const groupedItems = useMemo(() => {
+    const map = new Map<string, GroceryItem[]>();
+    for (const item of filteredItems) {
+      const list = map.get(item.category) || [];
+      list.push(item);
+      map.set(item.category, list);
+    }
+    return Array.from(map.entries());
+  }, [filteredItems]);
+
+  if (loadingPlan) {
+    return (
+      <div className="ck-panel rounded-3xl p-8 animate-pulse space-y-4">
+        <div className="h-7 w-56 bg-[var(--ck-surface-alt)] rounded-lg" />
+        <div className="h-28 w-full bg-[var(--ck-surface-alt)] rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!activePlan || !totals) {
+    return (
+      <div className="ck-panel rounded-3xl p-10 text-center space-y-5 max-w-xl mx-auto mt-6">
+        <p className="text-xs font-semibold text-[var(--ck-primary)]">Market Ledger</p>
+        <h1 className="font-editorial text-3xl font-bold">Your grocery basket is waiting</h1>
+        <p className="text-sm text-[var(--ck-text-muted)] max-w-md mx-auto leading-relaxed">
+          Create a budget plan first and ChowKart will calculate local Nigerian units — dericas, mudus, tubers, and bunches — tuned to your market.
+        </p>
+        <Link
+          to="/planner"
+          className="ck-btn-lift inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[46px]"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Start a Budget Plan</span>
+        </Link>
+      </div>
+    );
+  }
+
+  const handleShare = async () => {
+    const text = formatGroceryListForShare(activePlan, groceryItems);
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: activePlan.title, text });
+        return;
+      } catch {
+        // fallback to clipboard / WhatsApp
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareToast('Grocery list copied — paste it directly into WhatsApp.');
+      setTimeout(() => setShareToast(null), 4000);
+    } catch {
+      setShareToast('Unable to copy automatically. Use Save Image or Print.');
+    }
+  };
+
+  const handleAddSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customName.trim()) return;
+    await addCustomGroceryItem({
+      name: customName.trim(),
+      category: customCategory,
+      quantity: Math.max(0.5, Number(customQty) || 1),
+      unit: customUnit.trim() || 'pieces',
+      unitPriceMin: Math.max(0, Number(customPriceMin) || 0),
+      unitPriceMax: Math.max(0, Number(customPriceMax) || Number(customPriceMin) || 0),
+    });
+    setCustomName('');
+    setShowAddModal(false);
+  };
+
+  const handleReplaceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replaceTarget || !repName.trim()) return;
+    await replaceGroceryItem(replaceTarget.id, {
+      name: repName.trim(),
+      category: replaceTarget.category,
+      quantity: Math.max(0.5, Number(repQty) || 1),
+      unit: repUnit,
+      unitPriceMin: Math.max(0, Number(repMin) || 0),
+      unitPriceMax: Math.max(0, Number(repMax) || Number(repMin) || 0),
+    });
+    setReplaceTarget(null);
+  };
+
+  const progressPct = groceryItems.length > 0 ? Math.round((totals.purchasedCount / groceryItems.length) * 100) : 0;
+
+  return (
+    <div className="space-y-6">
+      {/* Atelier Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-[var(--ck-text-muted)]">
+            {activePlan.marketName} · {activePlan.locationArea} · {groceryItems.length} items
+          </p>
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold tracking-tight">
+            {activePlan.title}
+          </h1>
+        </div>
+
+        <div className="no-print flex flex-wrap gap-2">
+          <Link
+            to="/market-mode"
+            className="ck-btn-lift inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ck-accent)] text-[var(--ck-accent-fg)] text-xs font-semibold min-h-[42px] whitespace-nowrap shrink-0"
+          >
+            <ShoppingBasket className="w-4 h-4" />
+            <span>Enter Market Mode</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => void handleShare()}
+            className="ck-btn-lift inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-xs font-semibold min-h-[42px] whitespace-nowrap shrink-0"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Share</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadGroceryListImage(activePlan, groceryItems)}
+            className="ck-btn-lift inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-xs font-semibold min-h-[42px] whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Save Image</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="ck-btn-lift inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-xs font-semibold min-h-[42px] whitespace-nowrap shrink-0"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print</span>
+          </button>
+        </div>
+      </div>
+
+      {shareToast && (
+        <div
+          role="status"
+          className="rounded-2xl border border-[var(--ck-primary)] px-4 py-3 text-xs font-medium"
+          style={{ backgroundColor: 'var(--ck-success-bg)', color: 'var(--ck-success-text)' }}
+        >
+          {shareToast}
+        </div>
+      )}
+
+      {/* Naira Market Ledger Summary */}
+      <section className="ck-panel rounded-3xl overflow-hidden">
+        <div className="ck-woven-rule" />
+        <div className="p-5 sm:p-6 space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--ck-border)]">
+            <div className="pt-2 lg:pt-0">
+              <p className="text-xs font-medium text-[var(--ck-text-muted)]">Total Budget</p>
+              <p className="font-mono-num text-xl font-bold mt-1">{formatNaira(activePlan.totalBudget)}</p>
+            </div>
+            <div className="pt-2 lg:pt-0 lg:pl-4">
+              <p className="text-xs font-medium text-[var(--ck-text-muted)]">Est. Minimum</p>
+              <p className="font-mono-num text-lg font-bold mt-1">{formatNaira(totals.estimatedMinTotal)}</p>
+            </div>
+            <div className="pt-2 lg:pt-0 lg:pl-4">
+              <p className="text-xs font-medium text-[var(--ck-text-muted)]">Est. Maximum</p>
+              <p className="font-mono-num text-lg font-bold mt-1">{formatNaira(totals.estimatedMaxTotal)}</p>
+            </div>
+            <div className="pt-2 lg:pt-0 lg:pl-4">
+              <p className="text-xs font-medium text-[var(--ck-text-muted)]">Buffer at Min Est.</p>
+              <p className="font-mono-num text-lg font-bold mt-1 text-[var(--ck-text)]">
+                {formatNaira(totals.remainingAtMinEstimate)}
+              </p>
+            </div>
+            <div className="pt-2 lg:pt-0 lg:pl-4 col-span-2 lg:col-span-1">
+              <p className="text-xs font-medium text-[var(--ck-text-muted)]">Buffer at Max Est.</p>
+              <p
+                className="font-mono-num text-lg font-bold mt-1"
+                style={{
+                  color: totals.remainingAtMaxEstimate < 0 ? 'var(--ck-danger)' : 'var(--ck-primary)',
+                }}
+              >
+                {formatNaira(totals.remainingAtMaxEstimate)}
+              </p>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[var(--ck-border)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ck-text-muted)]">
+            <span>
+              Sample price bands represent typical market ranges and may vary by stall. Bargain toward the lower bound.
+            </span>
+            <div className="flex items-center gap-3 font-mono-num font-semibold text-[var(--ck-text)]">
+              <span>{progressPct}% packed</span>
+              <span>·</span>
+              <span>
+                {totals.purchasedCount} / {groceryItems.length} bought · Paid: {formatNaira(totals.actualSpentTotal)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Search, Undo & Add Bar */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="w-4 h-4 text-[var(--ck-text-muted)] absolute left-4 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filter your basket by item or aisle…"
+            className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] pl-10 pr-4 py-2.5 text-sm min-h-[44px] focus:outline-none focus:border-[var(--ck-primary)]"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canUndo && (
+            <button
+              type="button"
+              onClick={() => void undoLastGroceryAction()}
+              className="ck-btn-lift inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-xs font-semibold min-h-[44px] whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Undo{undoLabel ? `: ${undoLabel}` : ''}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            className="ck-btn-lift inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-semibold min-h-[44px] whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Item</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Category Filter Strip */}
+      <div className="no-print flex items-center gap-2 overflow-x-auto pb-1">
+        {CATEGORIES.map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            onClick={() => setSelectedCategory(cat)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 min-h-[40px] border transition-colors ${
+              selectedCategory === cat
+                ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]'
+                : 'bg-[var(--ck-surface)] border-[var(--ck-border)] text-[var(--ck-text-muted)] hover:text-[var(--ck-text)]'
+            }`}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+
+      {/* Grouped Market Ledger */}
+      <div className="space-y-6">
+        {groupedItems.length === 0 ? (
+          <div className="ck-panel rounded-3xl p-8 text-center text-sm text-[var(--ck-text-muted)]">
+            No items match your current filter.
+          </div>
+        ) : (
+          groupedItems.map(([category, items]) => (
+            <section key={category} className="space-y-2.5">
+              <div className="flex items-baseline justify-between px-1">
+                <h2 className="font-editorial text-lg font-bold text-[var(--ck-text)]">
+                  {category}
+                </h2>
+                <span className="text-xs font-mono-num text-[var(--ck-text-muted)]">
+                  {items.length} item{items.length === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              <div className="ck-panel rounded-3xl divide-y divide-[var(--ck-border)] overflow-hidden">
+                {items.map((item) => {
+                  const units = getSupportedUnitsForItem(item.name);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-4 sm:px-5 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors ${
+                        item.isPurchased ? 'bg-[var(--ck-surface-alt)]/55' : 'hover:bg-[var(--ck-bg)]/45'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => void toggleMarketPurchase(item.id, !item.isPurchased, item.actualPaid)}
+                          aria-label={item.isPurchased ? `Unmark ${item.name}` : `Mark ${item.name} purchased`}
+                          className={`mt-0.5 w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                            item.isPurchased
+                              ? 'bg-[var(--ck-primary)] border-[var(--ck-primary)] text-white'
+                              : 'border-[var(--ck-border-strong)] bg-[var(--ck-bg)] hover:border-[var(--ck-primary)]'
+                          }`}
+                        >
+                          {item.isPurchased && <Check className="w-4 h-4" />}
+                        </button>
+
+                        <div className="min-w-0 space-y-1">
+                          <span
+                            className={`block font-semibold text-sm sm:text-base ${
+                              item.isPurchased ? 'line-through text-[var(--ck-text-muted)]' : 'text-[var(--ck-text)]'
+                            }`}
+                          >
+                            {item.name}
+                          </span>
+                          <p className="text-xs text-[var(--ck-text-muted)]">
+                            {item.priceSource} · Updated {item.priceUpdatedAt} ·{' '}
+                            <span className="font-mono-num">
+                              {formatNaira(item.unitPriceMin)}–{formatNaira(item.unitPriceMax)}/{item.unit}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between md:justify-end gap-3">
+                        {/* Quantity & Unit Controls */}
+                        <div className="no-print flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateGroceryItem(
+                                item.id,
+                                { quantity: Math.max(0.5, Number((item.quantity - 0.5).toFixed(2))) },
+                                `Updated ${item.name}`
+                              )
+                            }
+                            aria-label={`Decrease quantity for ${item.name}`}
+                            className="w-9 h-9 rounded-lg border border-[var(--ck-border)] bg-[var(--ck-bg)] font-bold text-sm hover:border-[var(--ck-border-strong)]"
+                          >
+                            −
+                          </button>
+                          <span className="font-mono-num text-sm font-semibold w-10 text-center">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateGroceryItem(
+                                item.id,
+                                { quantity: Number((item.quantity + 0.5).toFixed(2)) },
+                                `Updated ${item.name}`
+                              )
+                            }
+                            aria-label={`Increase quantity for ${item.name}`}
+                            className="w-9 h-9 rounded-lg border border-[var(--ck-border)] bg-[var(--ck-bg)] font-bold text-sm hover:border-[var(--ck-border-strong)]"
+                          >
+                            +
+                          </button>
+
+                          <select
+                            aria-label={`Unit for ${item.name}`}
+                            value={item.unit}
+                            onChange={(e) =>
+                              void updateGroceryItem(
+                                item.id,
+                                { unit: e.target.value },
+                                `Changed unit for ${item.name}`
+                              )
+                            }
+                            className="rounded-lg border border-[var(--ck-border)] bg-[var(--ck-bg)] px-2.5 py-1.5 text-xs min-h-[36px]"
+                          >
+                            {Array.from(new Set([item.unit, ...units])).map((u) => (
+                              <option key={u} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* Line Total */}
+                        <div className="text-right min-w-[122px]">
+                          <p className="font-mono-num text-sm font-bold">
+                            {formatNaira(item.lineTotalMin)}–{formatNaira(item.lineTotalMax)}
+                          </p>
+                          {item.isPurchased && (
+                            <div className="no-print mt-1 flex items-center justify-end gap-1">
+                              <span className="text-[11px] text-[var(--ck-text-muted)]">Paid ₦</span>
+                              <input
+                                type="number"
+                                min={0}
+                                value={item.actualPaid ?? ''}
+                                placeholder="0"
+                                onChange={(e) => {
+                                  const val = e.target.value === '' ? null : Number(e.target.value);
+                                  void toggleMarketPurchase(item.id, true, val);
+                                }}
+                                className="w-20 rounded-md border border-[var(--ck-border)] bg-[var(--ck-surface)] px-1.5 py-0.5 text-xs font-mono-num text-right"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Replace & Remove */}
+                        <div className="no-print flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplaceTarget(item);
+                              setRepName(item.name);
+                              setRepQty(item.quantity);
+                              setRepUnit(item.unit);
+                              setRepMin(item.unitPriceMin);
+                              setRepMax(item.unitPriceMax);
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[var(--ck-border)] text-xs font-medium hover:bg-[var(--ck-surface-alt)] min-h-[36px]"
+                          >
+                            Replace
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void removeGroceryItem(item.id)}
+                            aria-label={`Remove ${item.name}`}
+                            className="w-9 h-9 rounded-lg border border-[var(--ck-border)] flex items-center justify-center text-[var(--ck-danger)] hover:bg-[var(--ck-danger-bg)]"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))
+        )}
+      </div>
+
+      {/* Add Custom Item Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleAddSubmit}
+            className="ck-panel w-full max-w-md rounded-3xl p-6 space-y-4"
+          >
+            <h3 className="font-editorial text-xl font-bold">Add Custom Grocery Item</h3>
+
+            <div>
+              <label className="block text-xs font-semibold mb-1">Item Name</label>
+              <input
+                type="text"
+                required
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                placeholder="e.g. Locust Beans (Iru)"
+                list="nigerian-food-suggestions"
+                className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3.5 py-2.5 text-sm min-h-[44px]"
+              />
+              <datalist id="nigerian-food-suggestions">
+                {FOOD_CATALOG.map((f) => (
+                  <option key={f.id} value={f.name} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Category</label>
+                <select
+                  value={customCategory}
+                  onChange={(e) => setCustomCategory(e.target.value as GroceryCategory)}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm min-h-[42px]"
+                >
+                  {CATEGORIES.filter((c) => c !== 'All').map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Unit</label>
+                <select
+                  value={customUnit}
+                  onChange={(e) => setCustomUnit(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm min-h-[42px]"
+                >
+                  {['derica', 'mudu', 'paint rubber', 'bunch', 'tuber', 'pieces', 'cups', 'sachet', 'bottle', 'kg', 'grams'].map(
+                    (u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Quantity</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  value={customQty}
+                  onChange={(e) => setCustomQty(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Min Unit ₦</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={customPriceMin}
+                  onChange={(e) => setCustomPriceMin(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Max Unit ₦</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={customPriceMax}
+                  onChange={(e) => setCustomPriceMax(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="px-4 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-medium min-h-[42px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="ck-btn-lift px-5 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[42px]"
+              >
+                Add to list
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Replace Item Modal */}
+      {replaceTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleReplaceSubmit}
+            className="ck-panel w-full max-w-md rounded-3xl p-6 space-y-4"
+          >
+            <h3 className="font-editorial text-xl font-bold">Replace {replaceTarget.name}</h3>
+
+            <div>
+              <label className="block text-xs font-semibold mb-1">Replacement Item</label>
+              <input
+                type="text"
+                required
+                value={repName}
+                onChange={(e) => setRepName(e.target.value)}
+                list="nigerian-food-suggestions"
+                className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3.5 py-2.5 text-sm min-h-[44px]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Quantity</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  value={repQty}
+                  onChange={(e) => setRepQty(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Unit</label>
+                <input
+                  type="text"
+                  value={repUnit}
+                  onChange={(e) => setRepUnit(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm min-h-[42px]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Min Unit ₦</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={repMin}
+                  onChange={(e) => setRepMin(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Max Unit ₦</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={repMax}
+                  onChange={(e) => setRepMax(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm font-mono-num min-h-[42px]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setReplaceTarget(null)}
+                className="px-4 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-medium min-h-[42px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="ck-btn-lift px-5 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[42px]"
+              >
+                Save replacement
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

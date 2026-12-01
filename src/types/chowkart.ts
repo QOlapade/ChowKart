@@ -1,0 +1,253 @@
+export type ThemeId =
+  | 'chowkart-original'
+  | 'forest'
+  | 'sunset'
+  | 'berry'
+  | 'ocean'
+  | 'lavender'
+  | 'monochrome'
+  | 'custom';
+
+export type DietType = 'none' | 'vegetarian' | 'vegan' | 'pescatarian' | 'halal';
+
+export type CookingStyle = 'all' | 'quick' | 'batch';
+
+export type PriceVerificationStatus =
+  | 'Sample Price'
+  | 'Community Unverified'
+  | 'Verified Price'
+  | 'Partner Supermarket';
+
+export type GroceryCategory =
+  | 'Grains & Staples'
+  | 'Vegetables'
+  | 'Proteins'
+  | 'Oils & Seasonings'
+  | 'Fruits'
+  | 'Other Essentials';
+
+export type MealPeriod = 'Breakfast' | 'Lunch' | 'Dinner';
+
+export interface ThemeMeta {
+  id: Exclude<ThemeId, 'custom'>;
+  name: string;
+  subtitle: string;
+  swatches: [string, string, string, string];
+}
+
+export interface UserProfile {
+  uid: string;
+  fullName: string;
+  email: string;
+  themePreference: ThemeId;
+  customThemeColor?: string | null;
+  locationState: string;
+  locationCity: string;
+  locationArea: string;
+  preferredMarketId: string;
+  preferredMarketName: string;
+  householdAdults: number;
+  householdChildren: number;
+  defaultBudgetNgn: number;
+  defaultDurationDays: number;
+  pantryItems: string[];
+  allergies: string[];
+  dislikes: string[];
+  dietType: DietType;
+  foodNotes: string;
+  onboardingCompleted: boolean;
+  deletionRequested?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Market {
+  id: string;
+  name: string;
+  type: 'Open Market' | 'Supermarket' | 'Mini-Mart';
+  state: string;
+  city: string;
+  area: string;
+  address?: string;
+  partnerStatus?: 'Partnered' | 'Pending' | 'Baseline';
+  isVerified: boolean;
+  verifiedVendorsCount: number;
+  lastUpdated: string;
+}
+
+export interface FoodCatalogItem {
+  id: string;
+  name: string;
+  localAliases: string[];
+  category: GroceryCategory;
+  defaultUnit: string;
+  supportedUnits: string[];
+  unitMultipliers: Record<string, number>;
+  allergenTags: string[];
+  dietaryExclusion: DietType[];
+  shelfLifeDays: number;
+}
+
+export interface MarketPrice {
+  id: string;
+  marketId: string;
+  marketName: string;
+  locationArea: string;
+  foodItemName: string;
+  category: GroceryCategory;
+  unit: string;
+  priceMin: number;
+  priceMax: number;
+  previousPriceAvg?: number | null;
+  priceTrend: 'stable' | 'increased' | 'reduced';
+  verificationStatus: PriceVerificationStatus;
+  sourceLabel: string;
+  recordedAt: string;
+}
+
+export interface PriceContribution {
+  id: string;
+  submittedByUid: string;
+  marketName: string;
+  locationArea: string;
+  itemName: string;
+  category: GroceryCategory;
+  unit: string;
+  priceMin: number;
+  priceMax: number;
+  dateObserved: string;
+  notes?: string;
+  moderationStatus: 'pending' | 'approved' | 'rejected' | 'flagged';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MealIngredientSpec {
+  itemName: string;
+  baseQty: number;
+  unit: string;
+}
+
+export interface MealTemplate {
+  id: string;
+  name: string;
+  periods: MealPeriod[];
+  baseServings: number;
+  ingredients: MealIngredientSpec[];
+  cookingSteps: string[];
+  dietTags: DietType[];
+  allergenTags: string[];
+  dislikeTags: string[];
+  budgetTier: 'budget' | 'moderate' | 'rich';
+  prepMinutes?: number;
+  batchFriendly?: boolean;
+  imagePath?: string;
+}
+
+export interface Plan {
+  id: string;
+  userId: string;
+  title: string;
+  totalBudget: number;
+  durationDays: number;
+  selectedDays: string[];
+  householdAdults: number;
+  householdChildren: number;
+  locationArea: string;
+  marketId: string;
+  marketName: string;
+  dietType: DietType;
+  allergies: string[];
+  dislikes: string[];
+  pantryItems: string[];
+  status: 'active' | 'archived' | 'completed';
+  estimatedMinTotal: number;
+  estimatedMaxTotal: number;
+  actualSpentTotal: number;
+  itemCount: number;
+  purchasedCount: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface GroceryItem {
+  id: string;
+  planId: string;
+  userId: string;
+  name: string;
+  category: GroceryCategory;
+  quantity: number;
+  unit: string;
+  unitPriceMin: number;
+  unitPriceMax: number;
+  lineTotalMin: number;
+  lineTotalMax: number;
+  priceSource: PriceVerificationStatus;
+  priceUpdatedAt: string;
+  isPurchased: boolean;
+  actualPaid: number | null;
+  linkedMealIds: string[];
+  isCustom?: boolean;
+}
+
+export interface PlannedMeal {
+  id: string;
+  planId: string;
+  userId: string;
+  dayIndex: number;
+  dayLabel: string;
+  period: MealPeriod;
+  name: string;
+  servings: number;
+  ingredients: string[];
+  pantryIngredients: string[];
+  neededIngredients: string[];
+  estimatedCostMin: number;
+  estimatedCostMax: number;
+  cookingSteps: string[];
+  tags: string[];
+}
+
+export interface BudgetRescueOption {
+  id: string;
+  title: string;
+  description: string;
+  estimatedSavingsMin: number;
+  estimatedSavingsMax: number;
+  actionType: 'swap_proteins' | 'reduce_days' | 'switch_market' | 'student_staples';
+  payload: Record<string, unknown>;
+}
+
+export interface ProposedChowieAction {
+  id: string;
+  type:
+    | 'propose_add_grocery_item'
+    | 'propose_remove_grocery_item'
+    | 'propose_replace_grocery_item'
+    | 'propose_adjust_quantity'
+    | 'propose_swap_meal'
+    | 'propose_adjust_meal_servings'
+    | 'propose_regenerate_plan';
+  payload: Record<string, unknown>;
+}
+
+export interface ChowieThread {
+  id: string;
+  userId: string;
+  title: string;
+  planId?: string | null;
+  messageCount: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ChowieMessage {
+  id: string;
+  threadId: string;
+  userId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  actionStatus?: 'none' | 'pending' | 'applied' | 'dismissed';
+  proposedActions?: ProposedChowieAction[];
+  createdAt?: unknown;
+}
