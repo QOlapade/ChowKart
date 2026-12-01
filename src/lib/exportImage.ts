@@ -1,5 +1,5 @@
 import type { GroceryItem, Plan } from '../types/chowkart';
-import { formatNaira, recalculateGroceryTotals } from './plannerEngine';
+import { formatNaira, recalculateGroceryTotals, formatQtyUnit } from './plannerEngine';
 
 export function formatGroceryListForShare(plan: Plan, items: GroceryItem[]): string {
   const totals = recalculateGroceryTotals(items, plan.totalBudget);
@@ -23,7 +23,7 @@ export function formatGroceryListForShare(plan: Plan, items: GroceryItem[]): str
     for (const item of catItems) {
       const check = item.isPurchased ? '[x]' : '[ ]';
       lines.push(
-        `${check} ${item.name} — ${item.quantity} ${item.unit} (${formatNaira(item.lineTotalMin)}–${formatNaira(item.lineTotalMax)})`
+        `${check} ${item.name} — ${formatQtyUnit(item.quantity, item.unit)} (${formatNaira(item.lineTotalMin)}–${formatNaira(item.lineTotalMax)})`
       );
     }
     lines.push('');
@@ -106,7 +106,7 @@ export function downloadGroceryListImage(plan: Plan, items: GroceryItem[]): void
 
     ctx.fillStyle = '#5E5349';
     ctx.font = '14px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`${item.quantity} ${item.unit}  •  ${item.category}  •  ${item.priceSource}`, 92, y + 44);
+    ctx.fillText(`${formatQtyUnit(item.quantity, item.unit)}  •  ${item.category}  •  ${item.priceSource}`, 92, y + 44);
 
     ctx.fillStyle = '#1E1B18';
     ctx.font = 'bold 17px monospace';

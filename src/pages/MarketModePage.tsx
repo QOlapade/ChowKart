@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Check, Wifi, WifiOff } from 'lucide-react';
 import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
+import { formatNaira, recalculateGroceryTotals, formatQtyUnit } from '../lib/plannerEngine';
 import type { GroceryItem } from '../types/chowkart';
 
 export const MarketModePage: React.FC = () => {
@@ -204,7 +204,7 @@ export const MarketModePage: React.FC = () => {
                       {item.name}
                     </span>
                     <span className="block text-xs text-[var(--ck-text-muted)] mt-0.5">
-                      {item.quantity} {item.unit} · Est. {formatNaira(item.lineTotalMin)}–
+                      {formatQtyUnit(item.quantity, item.unit)} · Est. {formatNaira(item.lineTotalMin)}–
                       {formatNaira(item.lineTotalMax)}
                     </span>
                   </span>
