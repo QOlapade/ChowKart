@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { FOOD_CATALOG } from '../data/nigerianCatalog';
 import { getSupportedUnitsForItem, usePlan } from '../context/PlanContext';
+import { CheaperSwapsCard } from '../components/BalancedEating';
 import { downloadGroceryListImage, formatGroceryListForShare } from '../lib/exportImage';
 import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
 import type { GroceryCategory, GroceryItem } from '../types/chowkart';
@@ -275,6 +276,8 @@ export const GroceryListPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      <CheaperSwapsCard />
 
       {/* Search, Undo & Add Bar */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3">

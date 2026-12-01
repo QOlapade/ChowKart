@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
 import { useStock } from '../context/StockContext';
+import { planBalance, PLATE_LABEL } from '../lib/nutrition';
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
 import type { BudgetRescueOption, CookingStyle, DietType } from '../types/chowkart';
 
@@ -576,6 +577,28 @@ export const PlannerPage: React.FC = () => {
                 <span>{preview.groceryItems.length} basket line items</span>
                 <span>{preview.meals.length} planned meals</span>
               </div>
+
+              {preview.meals.length > 0 && (() => {
+                const days = planBalance(preview.meals);
+                const ok = days.filter((d) => d.balanced).length;
+                return (
+                  <p
+                    className={`text-xs font-semibold rounded-xl px-3 py-2 ${
+                      ok === days.length
+                        ? 'bg-[var(--ck-success-bg)] text-[var(--ck-success-text)]'
+                        : 'bg-[var(--ck-warn-bg)] text-[var(--ck-warn-text)]'
+                    }`}
+                  >
+                    {ok === days.length
+                      ? `Balanced every day: energy, protein and vegetables/fruit on all ${days.length} days`
+                      : `${ok} of ${days.length} days balanced. Your diet choices leave some days without ${[
+                          ...new Set(days.flatMap((d) => d.missing)),
+                        ]
+                          .map((g) => PLATE_LABEL[g].toLowerCase())
+                          .join(' or ')}`}
+                  </p>
+                );
+              })()}
 
               {preview.noCompatibleMeals && (
                 <div
