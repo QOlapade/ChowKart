@@ -490,6 +490,10 @@ export const MealsPage: React.FC = () => {
               </button>
             </div>
 
+            <p className="text-xs text-[var(--ck-text-muted)] mb-2">
+              Can’t find what you cook?{' '}
+              <Link to="/my-foods" className="font-semibold underline text-[var(--ck-primary)]">Add your own recipe</Link>
+            </p>
             <div className="space-y-2">
               {manualCandidates.map((tpl: MealTemplate) => (
                 <button

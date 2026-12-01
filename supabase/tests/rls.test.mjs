@@ -114,4 +114,5 @@ await t('admin edits a starter food price', true, ADM, `update catalog_foods set
 await t('admin rejects A food with a note', true, ADM, `update catalog_foods set status='rejected', review_note='Already listed as Ugba' where name='Ugba (Oil Bean)'`, (r) => r.n === 1);
 await t('A sees the rejection note', true, A, `select status, review_note from catalog_foods where name='Ugba (Oil Bean)'`, (r) => r.rows[0]?.review_note === 'Already listed as Ugba');
 await t('A deletes own rejected food', true, A, `delete from catalog_foods where name='Ugba (Oil Bean)'`, (r) => r.n === 1);
+await t('admin additions belong to ChowKart', true, ADM, `insert into catalog_foods (name, category, default_unit, status) values ('Ugu Seeds', 'Vegetables', 'cups', 'approved') returning owner_id`, (r) => r.rows[0].owner_id === null);
 await t('anon cannot run the guard function', false, null, `select public.guard_catalog_row()`);

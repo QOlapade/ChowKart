@@ -82,6 +82,10 @@ begin
     return new;
   end if;
   if (select public.is_admin()) then
+    -- What admins add belongs to ChowKart, not to them personally.
+    if tg_op = 'INSERT' then
+      new.owner_id := null;
+    end if;
     if tg_op = 'INSERT' or new.status is distinct from old.status then
       if new.status in ('approved', 'rejected') then
         new.reviewed_by := (select auth.uid());

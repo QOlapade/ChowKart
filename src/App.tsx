@@ -11,6 +11,8 @@ import { StockProvider } from './context/StockContext';
 import { CatalogProvider } from './context/CatalogContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AdminPricesPage } from './pages/AdminPricesPage';
+import { AdminCatalogPage } from './pages/AdminCatalogPage';
+import { MyFoodsPage } from './pages/MyFoodsPage';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
 import { ChowiePage } from './pages/ChowiePage';
 import { GroceryListPage } from './pages/GroceryListPage';
@@ -243,6 +245,22 @@ export default function App() {
                   element={
                     <ProtectedRoute>
                       <AdminPricesPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/catalog"
+                  element={
+                    <ProtectedRoute>
+                      <AdminCatalogPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/my-foods"
+                  element={
+                    <ProtectedRoute>
+                      <MyFoodsPage />
                     </ProtectedRoute>
                   }
                 />

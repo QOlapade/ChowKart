@@ -89,6 +89,15 @@ export const MyFoodsPage: React.FC = () => {
       flash(e instanceof Error ? e.message : 'Could not delete it.');
     }
   };
+  /** A recipe can only be published with its foods, so they go to the admins with it. */
+  const submitFoodsOf = async (ingredients: Array<{ itemName: string }>) => {
+    const own = myFoods.filter((f) => f.status !== 'approved' && f.status !== 'submitted' && ingredients.some((i) => i.itemName === f.name));
+    for (const f of own) {
+      const { id: fid, ownerId: _fo, reviewNote: _fr, reviewedAt: _fa, createdAt: _fc, updatedAt: _fu, ...fd } = f;
+      await saveFood({ ...fd, status: 'submitted' }, fid);
+    }
+  };
+
   const askToPublish = async (kind: 'food' | 'recipe', row: CatalogFoodRow | CatalogRecipeRow) => {
     try {
       if (kind === 'food') {
@@ -96,12 +105,7 @@ export const MyFoodsPage: React.FC = () => {
         await saveFood({ ...draft, status: 'submitted' }, id);
       } else {
         const { id, ownerId: _o, reviewNote: _r, reviewedAt: _a, createdAt: _c, updatedAt: _u, ...draft } = row as CatalogRecipeRow;
-        // Its foods go to the admins too, or the recipe can't be published.
-        const own = myFoods.filter((f) => f.status !== 'approved' && draft.ingredients.some((i) => i.itemName === f.name));
-        for (const f of own) {
-          const { id: fid, ownerId: _fo, reviewNote: _fr, reviewedAt: _fa, createdAt: _fc, updatedAt: _fu, ...fd } = f;
-          await saveFood({ ...fd, status: 'submitted' }, fid);
-        }
+        await submitFoodsOf(draft.ingredients);
         await saveRecipe({ ...draft, status: 'submitted' }, id);
       }
       flash('Sent to the ChowKart team. Until it’s published, only you see it, and you can still use it.');
@@ -154,6 +158,7 @@ export const MyFoodsPage: React.FC = () => {
                 onAddFood={(name) => setFoodFromRecipe(name)}
                 onCancel={() => setEditingRecipe(null)}
                 onSave={async (draft) => {
+                  if (draft.status === 'submitted') await submitFoodsOf(draft.ingredients);
                   await saveRecipe(draft, editingRecipe === 'new' ? undefined : editingRecipe.id);
                   setEditingRecipe(null);
                   flash(draft.status === 'submitted'

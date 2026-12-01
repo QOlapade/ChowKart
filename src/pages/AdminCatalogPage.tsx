@@ -1,0 +1,303 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, X } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useCatalog, type FoodDraft, type RecipeDraft } from '../context/CatalogContext';
+import { FoodForm, RecipeForm, inputCls, type SaveAction } from '../components/CatalogForms';
+import { StatusBadge } from './MyFoodsPage';
+import { coreRecipes, type CatalogFoodRow, type CatalogRecipeRow, type CatalogStatus } from '../lib/catalog';
+import { formatQtyUnit } from '../lib/plannerEngine';
+import { supabase } from '../lib/supabase';
+import type { MealTemplate } from '../types/chowkart';
+
+type Tab = 'review' | 'users' | 'recipes' | 'foods';
+type Author = { fullName: string; email: string };
+
+const ADMIN_ACTIONS: SaveAction[] = [
+  { label: 'Publish', status: 'approved', primary: true },
+  { label: 'Save as draft (only me)', status: 'private' },
+];
+
+/** A core (built-in) recipe as a draft row, so an admin can edit it; saving publishes a replacement. */
+function coreAsRow(t: MealTemplate): CatalogRecipeRow {
+  return {
+    id: '', ownerId: null, status: 'approved', name: t.name, periods: t.periods, baseServings: t.baseServings,
+    ingredients: t.ingredients, cookingSteps: t.cookingSteps, dietTags: t.dietTags, allergenTags: t.allergenTags,
+    dislikeTags: t.dislikeTags, budgetTier: t.budgetTier, prepMinutes: t.prepMinutes ?? null, batchFriendly: Boolean(t.batchFriendly),
+    region: null, notes: null, reviewNote: null, reviewedAt: null, createdAt: '', updatedAt: '',
+  };
+}
+
+export const AdminCatalogPage: React.FC = () => {
+  const { isAdmin } = useAuth();
+  const { foods, recipes, saveFood, saveRecipe, review, refresh } = useCatalog();
+  const [tab, setTab] = useState<Tab>('review');
+  const [authors, setAuthors] = useState<Record<string, Author>>({});
+  const [query, setQuery] = useState('');
+  const [editFood, setEditFood] = useState<CatalogFoodRow | 'new' | null>(null);
+  const [editRecipe, setEditRecipe] = useState<CatalogRecipeRow | 'new' | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const ownerIds = useMemo(
+    () => [...new Set([...foods, ...recipes].map((r) => r.ownerId).filter((x): x is string => Boolean(x)))],
+    [foods, recipes]
+  );
+
+  useEffect(() => {
+    if (!isAdmin || ownerIds.length === 0) return;
+    void supabase
+      .from('catalog_authors')
+      .select('id, full_name, email')
+      .in('id', ownerIds)
+      .then(({ data }) => {
+        const next: Record<string, Author> = {};
+        for (const a of data || []) next[a.id as string] = { fullName: (a.full_name as string) || '', email: (a.email as string) || '' };
+        setAuthors(next);
+      });
+  }, [isAdmin, ownerIds]);
+
+  if (!isAdmin) {
+    return (
+      <div className="ck-panel rounded-3xl p-10 text-center space-y-3 max-w-lg mx-auto mt-6">
+        <ShieldAlert className="w-10 h-10 text-[var(--ck-danger)] mx-auto" />
+        <h1 className="font-editorial text-2xl font-bold">Administrator access required</h1>
+        <p className="text-sm text-[var(--ck-text-muted)]">Only ChowKart admins can manage the food catalogue.</p>
+      </div>
+    );
+  }
+
+  const flash = (text: string) => {
+    setMessage(text);
+    window.setTimeout(() => setMessage(null), 5000);
+  };
+  const who = (id: string | null) => {
+    if (!id) return 'ChowKart';
+    const a = authors[id];
+    return a ? `${a.fullName || 'No name'} · ${a.email}` : 'A user';
+  };
+  const q = query.trim().toLowerCase();
+  const match = (name: string) => !q || name.toLowerCase().includes(q);
+
+  const submitted = [
+    ...foods.filter((f) => f.status === 'submitted').map((row) => ({ kind: 'food' as const, row })),
+    ...recipes.filter((r) => r.status === 'submitted').map((row) => ({ kind: 'recipe' as const, row })),
+  ].sort((a, b) => a.row.updatedAt.localeCompare(b.row.updatedAt));
+  const userAdded = [
+    ...foods.filter((f) => f.ownerId).map((row) => ({ kind: 'food' as const, row })),
+    ...recipes.filter((r) => r.ownerId).map((row) => ({ kind: 'recipe' as const, row })),
+  ].filter((x) => match(x.row.name)).sort((a, b) => b.row.createdAt.localeCompare(a.row.createdAt));
+
+  const decide = async (kind: 'food' | 'recipe', row: CatalogFoodRow | CatalogRecipeRow, status: CatalogStatus) => {
+    let note: string | undefined;
+    if (status === 'rejected') {
+      const typed = window.prompt('Tell the user why (they will see this note):', row.reviewNote || '');
+      if (typed === null) return;
+      note = typed;
+    }
+    try {
+      if (kind === 'recipe' && status === 'approved') {
+        // Its own unpublished foods go live with it, or the recipe can't be priced for others.
+        const r = row as CatalogRecipeRow;
+        const deps = foods.filter((f) => f.ownerId === r.ownerId && f.status !== 'approved' && r.ingredients.some((i) => i.itemName === f.name));
+        for (const f of deps) await review('food', f.id, 'approved');
+        if (deps.length) flash(`Also published: ${deps.map((f) => f.name).join(', ')}.`);
+      }
+      await review(kind, row.id, status, note);
+      if (!(kind === 'recipe' && status === 'approved')) {
+        flash(status === 'approved' ? `Published “${row.name}”.` : status === 'rejected' ? `Sent back “${row.name}” with your note.` : `Unpublished “${row.name}”.`);
+      }
+    } catch (e) {
+      flash(e instanceof Error ? e.message : 'Could not update it.');
+    }
+  };
+
+  const ReviewButtons: React.FC<{ kind: 'food' | 'recipe'; row: CatalogFoodRow | CatalogRecipeRow }> = ({ kind, row }) => {
+    const btn = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]';
+    return (
+      <div className="flex flex-wrap gap-2">
+        {row.status !== 'approved' && (
+          <button type="button" className={`${btn} bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]`} onClick={() => void decide(kind, row, 'approved')}>
+            <Check className="w-3.5 h-3.5" /> Publish
+          </button>
+        )}
+        {row.status !== 'rejected' && row.status !== 'approved' && (
+          <button type="button" className={btn} onClick={() => void decide(kind, row, 'rejected')}><X className="w-3.5 h-3.5" /> Don’t publish</button>
+        )}
+        {row.status === 'approved' && (
+          <button type="button" className={btn} onClick={() => void decide(kind, row, row.ownerId ? 'submitted' : 'private')}><EyeOff className="w-3.5 h-3.5" /> Unpublish</button>
+        )}
+        <button
+          type="button"
+          className={btn}
+          onClick={() => {
+            if (kind === 'food') { setTab('foods'); setEditFood(row as CatalogFoodRow); }
+            else { setTab('recipes'); setEditRecipe(row as CatalogRecipeRow); }
+          }}
+        >
+          <Pencil className="w-3.5 h-3.5" /> Edit
+        </button>
+      </div>
+    );
+  };
+
+  const ItemCard: React.FC<{ kind: 'food' | 'recipe'; row: CatalogFoodRow | CatalogRecipeRow }> = ({ kind, row }) => (
+    <li className="ck-panel rounded-2xl p-4 space-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--ck-text-muted)]">{kind === 'food' ? 'Food' : 'Recipe'}</p>
+          <h3 className="font-semibold">{row.name}</h3>
+          <p className="text-xs text-[var(--ck-text-muted)]">Added by {who(row.ownerId)}</p>
+        </div>
+        <StatusBadge status={row.status} />
+      </div>
+      {kind === 'food' ? (
+        <p className="text-xs text-[var(--ck-text-muted)]">
+          {(row as CatalogFoodRow).category} · sold by the {(row as CatalogFoodRow).defaultUnit}
+          {(row as CatalogFoodRow).priceMin != null && ` · ₦${(row as CatalogFoodRow).priceMin!.toLocaleString()}–₦${((row as CatalogFoodRow).priceMax ?? 0).toLocaleString()}`}
+          {' · '}groups: {(row as CatalogFoodRow).foodGroups.join(', ') || 'none'}
+        </p>
+      ) : (
+        <details className="text-xs text-[var(--ck-text-muted)]">
+          <summary className="cursor-pointer">
+            {(row as CatalogRecipeRow).periods.join(' · ')} · feeds {(row as CatalogRecipeRow).baseServings} · {(row as CatalogRecipeRow).ingredients.length} ingredients — show
+          </summary>
+          <ul className="mt-2 space-y-0.5">
+            {(row as CatalogRecipeRow).ingredients.map((i) => <li key={i.itemName}>{i.itemName}: {formatQtyUnit(i.baseQty, i.unit)}</li>)}
+          </ul>
+          <ol className="mt-2 list-decimal pl-4 space-y-0.5">
+            {(row as CatalogRecipeRow).cookingSteps.map((s, n) => <li key={n}>{s}</li>)}
+          </ol>
+        </details>
+      )}
+      {row.reviewNote && <p className="text-xs"><strong>Your note:</strong> {row.reviewNote}</p>}
+      <ReviewButtons kind={kind} row={row} />
+    </li>
+  );
+
+  const tabBtn = (id: Tab, label: string, count?: number) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === id}
+      onClick={() => { setTab(id); setEditFood(null); setEditRecipe(null); }}
+      className={`px-4 py-2 rounded-xl text-sm font-semibold min-h-[44px] ${tab === id ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)]' : 'bg-[var(--ck-surface)] border border-[var(--ck-border)]'}`}
+    >
+      {label}{count !== undefined && <span className="ml-1.5 opacity-80">({count})</span>}
+    </button>
+  );
+
+  const publishedRecipes = recipes.filter((r) => r.status === 'approved' && match(r.name));
+  const overridden = new Set(recipes.filter((r) => r.status === 'approved').map((r) => r.name.toLowerCase()));
+  const coreList = coreRecipes().filter((t) => match(t.name) && !overridden.has(t.name.toLowerCase()));
+  const listedFoods = foods.filter((f) => (f.status === 'approved' || !f.ownerId) && match(f.name));
+
+  return (
+    <div className="space-y-6 max-w-5xl">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--ck-text-muted)]">Admin</p>
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">Food & recipe catalogue</h1>
+          <p className="text-sm text-[var(--ck-text-muted)] mt-1">
+            {foods.filter((f) => f.status === 'approved').length} published foods · {publishedRecipes.length + coreList.length} recipes · {submitted.length} waiting for review
+          </p>
+        </div>
+        <button type="button" onClick={() => void refresh()} className="px-3 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[40px]">Refresh</button>
+      </header>
+
+      {message && <p role="status" className="rounded-xl bg-[var(--ck-surface)] border border-[var(--ck-border)] px-4 py-3 text-sm">{message}</p>}
+
+      <div role="tablist" className="flex flex-wrap gap-2">
+        {tabBtn('review', 'Waiting for review', submitted.length)}
+        {tabBtn('users', 'All user additions', foods.filter((f) => f.ownerId).length + recipes.filter((r) => r.ownerId).length)}
+        {tabBtn('recipes', 'Recipes')}
+        {tabBtn('foods', 'Foods')}
+      </div>
+
+      {tab !== 'review' && !editFood && !editRecipe && (
+        <div className="relative max-w-md">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ck-text-muted)]" />
+          <input className={`${inputCls} pl-9`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name" aria-label="Search the catalogue" />
+        </div>
+      )}
+
+      {tab === 'review' && (
+        submitted.length === 0
+          ? <p className="text-sm text-[var(--ck-text-muted)]">Nothing waiting. New requests from users will appear here.</p>
+          : <ul className="space-y-3">{submitted.map((x) => <ItemCard key={`${x.kind}_${x.row.id}`} kind={x.kind} row={x.row} />)}</ul>
+      )}
+
+      {tab === 'users' && (
+        userAdded.length === 0
+          ? <p className="text-sm text-[var(--ck-text-muted)]">No user has added a food or recipe yet.</p>
+          : <ul className="space-y-3">{userAdded.map((x) => <ItemCard key={`${x.kind}_${x.row.id}`} kind={x.kind} row={x.row} />)}</ul>
+      )}
+
+      {tab === 'recipes' && (
+        editRecipe ? (
+          <div className="ck-panel rounded-3xl p-5 space-y-3">
+            <h2 className="font-editorial text-xl font-bold">{editRecipe === 'new' ? 'Add a recipe' : `Edit ${editRecipe.name}`}</h2>
+            {editRecipe !== 'new' && !editRecipe.id && (
+              <p className="text-xs text-[var(--ck-text-muted)]">This is a built-in recipe. Publishing saves your version, which replaces it for everyone.</p>
+            )}
+            <RecipeForm
+              initial={editRecipe === 'new' ? null : editRecipe}
+              actions={editRecipe !== 'new' && editRecipe.ownerId ? [{ label: 'Save changes', status: editRecipe.status, primary: true }, ...ADMIN_ACTIONS.filter((a) => a.status !== editRecipe.status)] : ADMIN_ACTIONS}
+              onCancel={() => setEditRecipe(null)}
+              onSave={async (draft: RecipeDraft) => {
+                await saveRecipe(draft, editRecipe === 'new' || !editRecipe.id ? undefined : editRecipe.id);
+                setEditRecipe(null);
+                flash(`Saved “${draft.name}”.`);
+              }}
+            />
+          </div>
+        ) : (
+          <section className="space-y-3">
+            <button type="button" onClick={() => setEditRecipe('new')} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]">
+              <Plus className="w-4 h-4" /> Add a recipe
+            </button>
+            <ul className="grid sm:grid-cols-2 gap-3">
+              {publishedRecipes.map((r) => <ItemCard key={r.id} kind="recipe" row={r} />)}
+              {coreList.map((t) => (
+                <li key={t.id} className="ck-panel rounded-2xl p-4 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--ck-text-muted)]">Built-in recipe</p>
+                  <h3 className="font-semibold">{t.name}</h3>
+                  <p className="text-xs text-[var(--ck-text-muted)]">{t.periods.join(' · ')} · {t.ingredients.length} ingredients</p>
+                  <button type="button" onClick={() => setEditRecipe(coreAsRow(t))} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]">
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      )}
+
+      {tab === 'foods' && (
+        editFood ? (
+          <div className="ck-panel rounded-3xl p-5 space-y-3">
+            <h2 className="font-editorial text-xl font-bold">{editFood === 'new' ? 'Add a food' : `Edit ${editFood.name}`}</h2>
+            <FoodForm
+              initial={editFood === 'new' ? null : editFood}
+              actions={editFood !== 'new' && editFood.ownerId ? [{ label: 'Save changes', status: editFood.status, primary: true }, ...ADMIN_ACTIONS.filter((a) => a.status !== editFood.status)] : ADMIN_ACTIONS}
+              onCancel={() => setEditFood(null)}
+              onSave={async (draft: FoodDraft) => {
+                await saveFood(draft, editFood === 'new' ? undefined : editFood.id);
+                setEditFood(null);
+                flash(`Saved “${draft.name}”.`);
+              }}
+            />
+          </div>
+        ) : (
+          <section className="space-y-3">
+            <button type="button" onClick={() => setEditFood('new')} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]">
+              <Plus className="w-4 h-4" /> Add a food
+            </button>
+            <p className="text-xs text-[var(--ck-text-muted)]">The 27 core foods (rice, beans, garri, tomatoes…) are built in; change their prices on the Store & Price Admin page.</p>
+            <ul className="grid sm:grid-cols-2 gap-3">
+              {listedFoods.map((f) => <ItemCard key={f.id} kind="food" row={f} />)}
+            </ul>
+          </section>
+        )
+      )}
+    </div>
+  );
+};
