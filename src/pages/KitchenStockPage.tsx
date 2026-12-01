@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Bell, ChevronDown, Minus, Package, Plus, Trash2 } from 'lucide-react';
 import { FOOD_CATALOG } from '../data/nigerianCatalog';
+import { useCatalog } from '../context/CatalogContext';
 import { useStock } from '../context/StockContext';
 import {
   batchStatus,
@@ -48,6 +49,7 @@ const input =
 
 export const KitchenStockPage: React.FC = () => {
   const { groups, loading, addStock, updateStock, removeStock } = useStock();
+  const { version: catalogVersion } = useCatalog();
   const [filter, setFilter] = useState<'all' | 'attention'>('all');
   const [open, setOpen] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -71,7 +73,8 @@ export const KitchenStockPage: React.FC = () => {
 
   const nameOptions = useMemo(
     () => [...new Set([...FOOD_CATALOG.map((f) => f.name), ...FOOD_CATALOG.flatMap((f) => f.localAliases)])],
-    []
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- FOOD_CATALOG changes with the catalogue version
+    [catalogVersion]
   );
 
   const active = groups.filter((g) => g.status !== 'empty');

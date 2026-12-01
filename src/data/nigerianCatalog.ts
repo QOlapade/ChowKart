@@ -735,14 +735,16 @@ export const FOOD_CATALOG: FoodCatalogItem[] = [
 ];
 
 // Regional sample baselines adjusted mildly by market tier & Nigerian zone
-const BASE_PRICES: Array<{
+export interface BasePrice {
   item: string;
   category: FoodCatalogItem['category'];
   unit: string;
   min: number;
   max: number;
   trend: 'stable' | 'increased' | 'reduced';
-}> = [
+}
+
+const BASE_PRICES: BasePrice[] = [
   { item: 'Rice (Local / Long Grain)', category: 'Grains & Staples', unit: 'derica', min: 1400, max: 1700, trend: 'stable' },
   { item: 'Honey Beans (Oloyin)', category: 'Grains & Staples', unit: 'derica', min: 1500, max: 1900, trend: 'reduced' },
   { item: 'Garri (Ijebu / Yellow)', category: 'Grains & Staples', unit: 'derica', min: 800, max: 1100, trend: 'stable' },
@@ -772,35 +774,48 @@ const BASE_PRICES: Array<{
   { item: 'Sweet Oranges / Watermelon Slice', category: 'Fruits', unit: 'heap', min: 500, max: 750, trend: 'reduced' },
 ];
 
-export const SAMPLE_MARKET_PRICES: MarketPrice[] = SAMPLE_MARKETS.flatMap((market) => {
-  const venueMult =
-    market.type === 'Supermarket' ? 1.18 : market.type === 'Mini-Mart' ? 1.08 : 1.0;
-  const regionMult =
-    market.state === 'FCT Abuja' ? 1.06 : market.state === 'Kano' || market.state === 'Oyo' ? 0.94 : 1.0;
+/**
+ * Sample prices for every sample market: supermarkets cost a bit more,
+ * Kano/Oyo a bit less, Abuja a bit more. Used for the built-in foods and for
+ * foods added through the catalogue until real prices come in.
+ */
+export function buildSamplePrices(
+  items: BasePrice[],
+  idFor: (marketId: string, index: number) => string,
+  sourceLabel = 'Sample Price'
+): MarketPrice[] {
+  return SAMPLE_MARKETS.flatMap((market) => {
+    const venueMult =
+      market.type === 'Supermarket' ? 1.18 : market.type === 'Mini-Mart' ? 1.08 : 1.0;
+    const regionMult =
+      market.state === 'FCT Abuja' ? 1.06 : market.state === 'Kano' || market.state === 'Oyo' ? 0.94 : 1.0;
 
-  return BASE_PRICES.map((bp, idx) => {
-    const min = Math.round((bp.min * venueMult * regionMult) / 50) * 50;
-    const max = Math.round((bp.max * venueMult * regionMult) / 50) * 50;
-    return {
-      id: `sp_${market.id}_${idx}`,
-      marketId: market.id,
-      marketName: market.name,
-      locationArea: `${market.area}, ${market.state}`,
-      foodItemName: bp.item,
-      category: bp.category,
-      unit: bp.unit,
-      priceMin: min,
-      priceMax: max,
-      previousPriceAvg: Math.round(
-        ((min + max) / 2) * (bp.trend === 'increased' ? 0.92 : bp.trend === 'reduced' ? 1.08 : 1)
-      ),
-      priceTrend: bp.trend,
-      verificationStatus: 'Sample Price',
-      sourceLabel: `Sample Price · ${market.name}`,
-      recordedAt: market.lastUpdated,
-    };
+    return items.map((bp, idx) => {
+      const min = Math.round((bp.min * venueMult * regionMult) / 50) * 50;
+      const max = Math.round((bp.max * venueMult * regionMult) / 50) * 50;
+      return {
+        id: idFor(market.id, idx),
+        marketId: market.id,
+        marketName: market.name,
+        locationArea: `${market.area}, ${market.state}`,
+        foodItemName: bp.item,
+        category: bp.category,
+        unit: bp.unit,
+        priceMin: min,
+        priceMax: max,
+        previousPriceAvg: Math.round(
+          ((min + max) / 2) * (bp.trend === 'increased' ? 0.92 : bp.trend === 'reduced' ? 1.08 : 1)
+        ),
+        priceTrend: bp.trend,
+        verificationStatus: 'Sample Price' as const,
+        sourceLabel: `${sourceLabel} · ${market.name}`,
+        recordedAt: market.lastUpdated,
+      };
+    });
   });
-});
+}
+
+export const SAMPLE_MARKET_PRICES: MarketPrice[] = buildSamplePrices(BASE_PRICES, (m, i) => `sp_${m}_${i}`);
 
 /**
  * Meal recipes, written PER PERSON (baseServings: 1). Each ingredient line
@@ -876,7 +891,7 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
   {
     id: 'meal_egusi_swallow',
     name: 'Egusi Soup & Semovita Swallow',
-    periods: ['Lunch', 'Dinner'],
+    periods: ['Lunch'],
     baseServings: 1,
     prepMinutes: 45,
     batchFriendly: true,
@@ -1113,7 +1128,7 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
   {
     id: 'meal_okro_eba',
     name: 'Okro & Ugu Soup with Eba (Garri)',
-    periods: ['Lunch', 'Dinner'],
+    periods: ['Lunch'],
     baseServings: 1,
     prepMinutes: 20,
     batchFriendly: true,

@@ -1,0 +1,535 @@
+/**
+ * The Nigerian starter catalogue: foods and recipes from every region that are
+ * not in the core catalogue (nigerianCatalog.ts). It is loaded into the
+ * database (supabase/migrations/*_starter_catalog.sql, built by
+ * `npm run build:catalog-seed`) so admins can edit, add to or unpublish
+ * any of it from the Catalogue admin screen. The app does not import this file.
+ *
+ * Recipes are written PER PERSON in grams / ml / pieces (the `size` of each
+ * food says how much one market unit holds), and their diet and allergen tags
+ * are worked out from the ingredients, so they cannot drift.
+ */
+import type { DietType, GroceryCategory, MealPeriod } from '../types/chowkart';
+import type { FoodGroup } from '../lib/nutrition';
+import { coreFoods, deriveRecipeTags, foodFromRow, type CatalogFoodRow, type CatalogRecipeRow } from '../lib/catalog';
+
+export interface StarterFood {
+  name: string;
+  aliases: string[];
+  category: GroceryCategory;
+  unit: string;
+  /** Grams (or ml, or pieces) in one market unit. */
+  size: number;
+  priceMin: number;
+  priceMax: number;
+  groups: FoodGroup[];
+  allergens: string[];
+  excludedFor: DietType[];
+  shelfLifeDays: number;
+}
+
+const MEAT: DietType[] = ['vegetarian', 'vegan', 'pescatarian'];
+const FISH: DietType[] = ['vegetarian', 'vegan'];
+const ANIMAL: DietType[] = ['vegan'];
+
+const f = (
+  name: string, aliases: string[], category: GroceryCategory, unit: string, size: number,
+  priceMin: number, priceMax: number, groups: FoodGroup[], shelfLifeDays: number,
+  allergens: string[] = [], excludedFor: DietType[] = []
+): StarterFood => ({ name, aliases, category, unit, size, priceMin, priceMax, groups, allergens, excludedFor, shelfLifeDays });
+
+export const STARTER_FOODS: StarterFood[] = [
+  // Swallows, grains and tubers
+  f('Amala Flour (Elubo Isu)', ['elubo', 'amala', 'yam flour'], 'Grains & Staples', 'derica', 600, 1500, 1900, ['energy'], 180),
+  f('Poundo Yam Flour (1kg)', ['poundo', 'pounded yam', 'iyan'], 'Grains & Staples', 'pack', 1000, 2600, 3200, ['energy'], 270),
+  f('Fufu / Akpu (Wet Wrap)', ['fufu', 'akpu', 'santana'], 'Grains & Staples', 'pieces', 400, 300, 450, ['energy'], 4),
+  f('Starch (Usi)', ['starch', 'usi', 'cassava starch'], 'Grains & Staples', 'cups', 200, 500, 800, ['energy'], 90),
+  f('Ofada Rice (Local)', ['ofada', 'abakaliki rice', 'local rice'], 'Grains & Staples', 'derica', 800, 2000, 2500, ['energy'], 180),
+  f('Black-Eyed Beans (Drum)', ['drum beans', 'white beans', 'ewa funfun', 'akara beans'], 'Grains & Staples', 'derica', 800, 1300, 1700, ['protein', 'energy'], 270),
+  f('Fresh Maize (Cob)', ['corn', 'agbado', 'oka', 'masara'], 'Grains & Staples', 'pieces', 1, 250, 400, ['energy'], 4),
+  f('Maize Flour (Garin Masara)', ['tuwo flour', 'garin masara', 'corn flour'], 'Grains & Staples', 'derica', 650, 900, 1300, ['energy'], 120),
+  f('Cocoyam (Ede / Ede Ofe)', ['cocoyam', 'ede', 'taro'], 'Grains & Staples', 'heap', 1000, 1200, 1700, ['energy'], 21),
+  f('Sweet Potatoes', ['sweet potato', 'anamo', 'dankali'], 'Grains & Staples', 'heap', 1500, 1500, 2100, ['energy'], 21),
+  f('Irish Potatoes', ['irish potato', 'potatoes'], 'Grains & Staples', 'heap', 1500, 2500, 3300, ['energy'], 21),
+  f('Unripe Plantain', ['green plantain', 'agbagba'], 'Grains & Staples', 'bunch', 5, 1200, 1700, ['energy'], 10),
+  f('Oats (500g Pack)', ['oats', 'oatmeal'], 'Grains & Staples', 'pack', 500, 2200, 2800, ['energy'], 270, ['gluten']),
+  f('Custard Powder (400g)', ['custard'], 'Grains & Staples', 'pack', 400, 1900, 2400, ['energy'], 365),
+  f('Abacha (Dried Cassava Shreds)', ['abacha', 'african salad'], 'Grains & Staples', 'cups', 150, 500, 800, ['energy'], 120),
+  // Leaves and vegetables
+  f('Efo Shoko / Tete (Spinach)', ['efo', 'shoko', 'tete', 'spinach', 'green'], 'Vegetables', 'bunch', 300, 300, 500, ['vegetables'], 3),
+  f('Bitterleaf (Washed)', ['bitterleaf', 'onugbu', 'ewuro'], 'Vegetables', 'bunch', 150, 400, 600, ['vegetables'], 4),
+  f('Oha Leaves', ['oha', 'ora'], 'Vegetables', 'bunch', 100, 500, 800, ['vegetables'], 3),
+  f('Afang / Okazi Leaves (Sliced)', ['afang', 'okazi', 'ukazi'], 'Vegetables', 'bunch', 100, 600, 900, ['vegetables'], 4),
+  f('Waterleaf', ['waterleaf', 'gbure', 'mmong mmong ikong'], 'Vegetables', 'bunch', 500, 300, 500, ['vegetables'], 2),
+  f('Ewedu (Jute Leaves)', ['ewedu', 'jute', 'ahihara', 'rama'], 'Vegetables', 'bunch', 300, 300, 500, ['vegetables'], 2),
+  f('Scent Leaf (Nchanwu / Efirin)', ['scent leaf', 'nchanwu', 'efirin', 'basil'], 'Vegetables', 'bunch', 50, 200, 300, [], 3),
+  f('Garden Egg', ['garden egg', 'anara', 'igba', 'yalo'], 'Vegetables', 'heap', 400, 500, 800, ['vegetables'], 7),
+  f('Cabbage', ['cabbage', 'kabeji'], 'Vegetables', 'pieces', 1000, 900, 1300, ['vegetables'], 14),
+  f('Carrots', ['carrot'], 'Vegetables', 'heap', 500, 500, 800, ['vegetables'], 14),
+  f('Green Beans', ['green beans'], 'Vegetables', 'heap', 300, 400, 700, ['vegetables'], 5),
+  f('Kuka (Baobab Leaf Powder)', ['kuka', 'baobab'], 'Vegetables', 'cups', 60, 400, 600, ['vegetables'], 180),
+  // Soup bases and seasonings
+  f('Ogbono (Ground)', ['ogbono', 'apon', 'draw soup seed'], 'Oils & Seasonings', 'cups', 120, 2000, 2600, ['fats'], 120),
+  f('Palm Fruit Concentrate (Banga Tin)', ['banga', 'palm nut', 'ofe akwu', 'abak'], 'Oils & Seasonings', 'tin', 400, 1600, 2100, ['fats'], 365),
+  f('Locust Beans (Iru / Dawadawa)', ['iru', 'dawadawa', 'ogiri', 'locust beans'], 'Oils & Seasonings', 'pieces', 50, 200, 350, [], 30, ['soy']),
+  f('Pepper Soup Spice (Sachet)', ['pepper soup spice', 'pepper soup seasoning'], 'Oils & Seasonings', 'sachet', 1, 300, 500, [], 365),
+  f('Ginger & Garlic', ['ginger', 'garlic', 'citta', 'tafarnuwa'], 'Oils & Seasonings', 'heap', 200, 500, 800, [], 21),
+  f('Curry & Thyme (Sachets)', ['curry', 'thyme'], 'Oils & Seasonings', 'sachet', 1, 150, 250, [], 365),
+  f('Sugar (500g Pack)', ['sugar'], 'Other Essentials', 'pack', 500, 900, 1200, [], 365),
+  // Fruits
+  f('Bananas (Hand)', ['banana', 'ogede'], 'Fruits', 'bunch', 10, 1000, 1500, ['fruit'], 5),
+  f('Pawpaw', ['pawpaw', 'papaya', 'gwanda'], 'Fruits', 'pieces', 8, 900, 1500, ['fruit'], 4),
+  f('Pineapple', ['pineapple', 'ope oyinbo', 'abarba'], 'Fruits', 'pieces', 8, 1000, 1600, ['fruit'], 5),
+  f('Mango (Seasonal)', ['mango', 'mangoro'], 'Fruits', 'heap', 4, 600, 1000, ['fruit'], 5),
+  f('Coconut', ['coconut', 'agbon', 'kwakwa'], 'Fruits', 'pieces', 1, 500, 800, ['fats'], 30),
+  // Proteins
+  f('Beef (With Bone)', ['beef', 'meat', 'eran malu', 'nama'], 'Proteins', 'kg', 1000, 6500, 8000, ['protein'], 3, [], MEAT),
+  f('Goat Meat', ['goat meat', 'eran ewure', 'anu ewu'], 'Proteins', 'kg', 1000, 8500, 10500, ['protein'], 3, [], MEAT),
+  f('Ponmo (Cow Skin)', ['ponmo', 'kpomo', 'kanda'], 'Proteins', 'pieces', 100, 300, 500, ['protein'], 5, [], MEAT),
+  f('Stockfish (Okporoko)', ['stockfish', 'okporoko', 'panla gbigbe'], 'Proteins', 'pieces', 50, 1000, 1600, ['protein'], 180, ['fish'], FISH),
+  f('Smoked Catfish (Dried)', ['smoked fish', 'dried fish', 'eja kika'], 'Proteins', 'pieces', 150, 1800, 2600, ['protein'], 60, ['fish'], FISH),
+  f('Fresh Catfish', ['catfish', 'point and kill', 'eja aro'], 'Proteins', 'kg', 1000, 4000, 5000, ['protein'], 2, ['fish'], FISH),
+  f('Periwinkle (Shelled)', ['periwinkle', 'isam', 'nkonko'], 'Proteins', 'cups', 150, 1000, 1500, ['protein'], 3, ['shellfish'], FISH),
+  f('Sardines (Tin)', ['sardine', 'sardines'], 'Proteins', 'tin', 125, 1000, 1300, ['protein'], 730, ['fish'], FISH),
+  f('Evaporated Milk (Small Tin)', ['milk', 'evaporated milk', 'peak milk'], 'Proteins', 'tin', 160, 700, 900, ['protein'], 365, ['dairy'], ANIMAL),
+  f('Wara (Local Soft Cheese)', ['wara', 'wagashi', 'beske', 'cheese'], 'Proteins', 'pieces', 150, 400, 600, ['protein'], 3, ['dairy'], ANIMAL),
+];
+
+/** Sizes of the core-catalogue foods the starter recipes also use. */
+const CORE_SIZE: Record<string, number> = {
+  'Rice (Local / Long Grain)': 850, 'Honey Beans (Oloyin)': 800, 'Garri (Ijebu / Yellow)': 650, 'Yam (Medium Tuber)': 2000,
+  'Ripe Plantain': 5, 'Spaghetti (500g Pack)': 500, 'Agege / Sliced Bread (Loaf)': 600, 'Ogi / Akamu (Fresh Pap Wrap)': 1,
+  'Fresh Tomatoes': 4000, 'Tatashe & Rodo (Pepper Mix)': 300, 'Red Onions': 500, 'Ugu (Fluted Pumpkin Leaves)': 300,
+  'Red Palm Oil (75cl Bottle)': 750, 'Groundnut / Vegetable Oil (75cl)': 750, 'Eggs (Fresh Poultry)': 1,
+  'Titus / Mackerel Fish': 450, 'Chicken (Frozen Cuts)': 1000, 'Ground Crayfish': 60, 'Seasoning Cubes & Salt Pack': 10,
+  'Tomato Paste (70g Sachet)': 70, 'Roasted Groundnut & Milk Sachet': 1,
+};
+
+export const STARTER_SIZE: Record<string, number> = {
+  ...CORE_SIZE,
+  ...Object.fromEntries(STARTER_FOODS.map((x) => [x.name, x.size])),
+};
+
+export interface StarterRecipe {
+  name: string;
+  periods: MealPeriod[];
+  budgetTier: 'budget' | 'moderate' | 'rich';
+  prepMinutes: number;
+  batchFriendly: boolean;
+  region: string;
+  /** [food, grams / ml / pieces per person] */
+  ingredients: Array<[string, number]>;
+  steps: string[];
+  dislikeTags?: string[];
+}
+
+const RICE = 'Rice (Local / Long Grain)';
+const OLOYIN = 'Honey Beans (Oloyin)';
+const GARRI = 'Garri (Ijebu / Yellow)';
+const YAM = 'Yam (Medium Tuber)';
+const DODO = 'Ripe Plantain';
+const BREAD = 'Agege / Sliced Bread (Loaf)';
+const PAP = 'Ogi / Akamu (Fresh Pap Wrap)';
+const TOMATO = 'Fresh Tomatoes';
+const PEPPER = 'Tatashe & Rodo (Pepper Mix)';
+const ONION = 'Red Onions';
+const UGU = 'Ugu (Fluted Pumpkin Leaves)';
+const PALM = 'Red Palm Oil (75cl Bottle)';
+const VEG_OIL = 'Groundnut / Vegetable Oil (75cl)';
+const EGG = 'Eggs (Fresh Poultry)';
+const TITUS = 'Titus / Mackerel Fish';
+const CHICKEN = 'Chicken (Frozen Cuts)';
+const CRAY = 'Ground Crayfish';
+const CUBE = 'Seasoning Cubes & Salt Pack';
+const PASTE = 'Tomato Paste (70g Sachet)';
+const GNUT_MILK = 'Roasted Groundnut & Milk Sachet';
+
+const r = (
+  name: string, region: string, periods: MealPeriod[], budgetTier: StarterRecipe['budgetTier'], prepMinutes: number,
+  ingredients: StarterRecipe['ingredients'], steps: string[], batchFriendly = false
+): StarterRecipe => ({ name, region, periods, budgetTier, prepMinutes, batchFriendly, ingredients, steps });
+
+const LD: MealPeriod[] = ['Lunch', 'Dinner'];
+/** Swallow meals (eba, amala, poundo, fufu, starch, tuwo) are heavy: lunch only. */
+const NOON: MealPeriod[] = ['Lunch'];
+
+export const STARTER_RECIPES: StarterRecipe[] = [
+  r('Efo Riro & Poundo Yam with Ponmo & Smoked Fish', 'South-West', NOON, 'moderate', 50, [
+    ['Poundo Yam Flour (1kg)', 120], ['Efo Shoko / Tete (Spinach)', 150], [PEPPER, 40], [ONION, 25], [PALM, 25],
+    ['Locust Beans (Iru / Dawadawa)', 5], [CRAY, 5], ['Ponmo (Cow Skin)', 50], ['Smoked Catfish (Dried)', 40], [CUBE, 0.5],
+  ], [
+    'Blend the pepper mix with half the onions; boil it down until thick.',
+    'Fry the rest of the onions and the iru in palm oil, add the pepper and fry 10 minutes.',
+    'Add the ponmo, smoked fish, crayfish and seasoning; simmer 5 minutes.',
+    'Stir in the washed, chopped efo and cook 3 minutes, no longer.',
+    'Stir poundo flour into boiling water until smooth and stretchy; serve with the efo.',
+  ], true),
+  r('Ogbono Soup & Eba with Beef', 'South-East', NOON, 'moderate', 45, [
+    [GARRI, 100], ['Ogbono (Ground)', 20], [PALM, 20], ['Beef (With Bone)', 100], [UGU, 50], [CRAY, 5],
+    ['Stockfish (Okporoko)', 10], [PEPPER, 20], [ONION, 15], [CUBE, 0.5],
+  ], [
+    'Boil the beef and stockfish with onions and seasoning until soft; keep the stock.',
+    'Melt the palm oil on low heat, take it off the fire and stir in the ogbono until dissolved.',
+    'Add the stock bit by bit, stirring until the soup draws; add pepper and crayfish.',
+    'Add the meat and fish, simmer 10 minutes, then stir in the sliced ugu.',
+    'Make eba by stirring garri into hot water; serve with the soup.',
+  ], true),
+  r('Banga Soup & Starch with Catfish', 'South-South', NOON, 'moderate', 60, [
+    ['Starch (Usi)', 120], ['Palm Fruit Concentrate (Banga Tin)', 100], ['Fresh Catfish', 150],
+    ['Scent Leaf (Nchanwu / Efirin)', 5], [PEPPER, 20], [ONION, 15], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Clean the catfish with hot water and salt; cut into pieces.',
+    'Boil the banga concentrate with water for 20 minutes until the oil rises.',
+    'Add pepper, onions, crayfish and seasoning, then the catfish; cook gently 15 minutes.',
+    'Add the sliced scent leaf and cook 2 minutes.',
+    'Cook the starch with a little palm oil, stirring until thick and glossy; serve with the soup.',
+  ]),
+  r('Afang Soup & Fufu', 'South-South', NOON, 'rich', 75, [
+    ['Fufu / Akpu (Wet Wrap)', 350], ['Afang / Okazi Leaves (Sliced)', 40], ['Waterleaf', 100], [PALM, 25],
+    ['Beef (With Bone)', 80], ['Periwinkle (Shelled)', 30], ['Stockfish (Okporoko)', 10], [CRAY, 5], [PEPPER, 20],
+    [ONION, 15], [CUBE, 0.5],
+  ], [
+    'Boil the beef and stockfish with onions and seasoning until soft.',
+    'Pound or blend the afang leaves.',
+    'Add the waterleaf to the meat and cook until it wilts, then add palm oil, pepper, crayfish and periwinkle.',
+    'Stir in the afang and cook 5 minutes on low heat.',
+    'Steam the fufu until hot, then knead smooth; serve with the soup.',
+  ], true),
+  r('Edikang Ikong & Poundo Yam', 'South-South', NOON, 'rich', 60, [
+    ['Poundo Yam Flour (1kg)', 120], [UGU, 120], ['Waterleaf', 100], [PALM, 25], ['Beef (With Bone)', 80],
+    ['Periwinkle (Shelled)', 30], ['Stockfish (Okporoko)', 10], [CRAY, 5], [PEPPER, 20], [ONION, 15], [CUBE, 0.5],
+  ], [
+    'Boil the beef and stockfish with onions and seasoning until soft; keep very little stock.',
+    'Add the waterleaf and cook until it wilts, then the palm oil, pepper, crayfish and periwinkle.',
+    'Add the sliced ugu, stir and take off the heat after 3 minutes.',
+    'Make poundo yam with boiling water; serve with the soup.',
+  ], true),
+  r('Oha Soup & Fufu', 'South-East', NOON, 'moderate', 60, [
+    ['Fufu / Akpu (Wet Wrap)', 350], ['Oha Leaves', 25], ['Cocoyam (Ede / Ede Ofe)', 50], [PALM, 25],
+    ['Beef (With Bone)', 60], ['Stockfish (Okporoko)', 10], ['Smoked Catfish (Dried)', 20], [CRAY, 5], [PEPPER, 15],
+    [CUBE, 0.5],
+  ], [
+    'Boil the cocoyam until soft, peel and pound to a paste.',
+    'Boil the beef and stockfish with seasoning; add the smoked fish.',
+    'Add palm oil, pepper and crayfish, then dissolve the cocoyam paste in the pot to thicken.',
+    'Tear in the oha leaves by hand and cook 3 minutes.',
+    'Serve with hot fufu.',
+  ], true),
+  r('Bitterleaf Soup (Ofe Onugbu) & Fufu', 'South-East', NOON, 'moderate', 60, [
+    ['Fufu / Akpu (Wet Wrap)', 350], ['Bitterleaf (Washed)', 40], ['Cocoyam (Ede / Ede Ofe)', 50], [PALM, 25],
+    ['Beef (With Bone)', 60], ['Stockfish (Okporoko)', 10], ['Smoked Catfish (Dried)', 20], [CRAY, 5], [PEPPER, 15],
+    [CUBE, 0.5],
+  ], [
+    'Boil the cocoyam until soft, peel and pound to a paste.',
+    'Boil the beef and stockfish with seasoning; add the smoked fish.',
+    'Add palm oil, pepper and crayfish, then the cocoyam paste to thicken.',
+    'Add the washed bitterleaf and cook 5 minutes.',
+    'Serve with hot fufu.',
+  ], true),
+  r('Gbegiri, Ewedu & Amala with Ponmo', 'South-West', NOON, 'budget', 60, [
+    ['Amala Flour (Elubo Isu)', 120], ['Black-Eyed Beans (Drum)', 50], ['Ewedu (Jute Leaves)', 60], [PALM, 20],
+    ['Locust Beans (Iru / Dawadawa)', 5], [CRAY, 5], ['Ponmo (Cow Skin)', 50], [PEPPER, 30], [TOMATO, 40],
+    [ONION, 15], [CUBE, 0.5],
+  ], [
+    'Peel the beans, boil until very soft and mash smooth; season with palm oil, crayfish and pepper (gbegiri).',
+    'Boil the ewedu leaves with iru, then whisk until slimy and smooth (ewedu).',
+    'Fry tomatoes, pepper and onions in a little palm oil with the ponmo for a quick stew.',
+    'Stir amala flour into boiling water until smooth; serve with the three soups.',
+  ], true),
+  r('Catfish Pepper Soup & Boiled Yam', 'South-South', LD, 'moderate', 40, [
+    [YAM, 300], ['Fresh Catfish', 180], ['Pepper Soup Spice (Sachet)', 0.125], ['Scent Leaf (Nchanwu / Efirin)', 5],
+    [PEPPER, 15], [ONION, 15], [CUBE, 0.5],
+  ], [
+    'Clean the catfish with hot water and salt; cut into steaks.',
+    'Boil water with onions, pepper, seasoning and pepper soup spice for 5 minutes.',
+    'Add the fish and cook gently 15 minutes without stirring; add scent leaf at the end.',
+    'Boil the peeled yam in salted water until soft; serve with the soup.',
+  ]),
+  r('Goat Meat Pepper Soup & White Rice', 'Nationwide', LD, 'rich', 60, [
+    [RICE, 120], ['Goat Meat', 150], ['Pepper Soup Spice (Sachet)', 0.125], ['Scent Leaf (Nchanwu / Efirin)', 5],
+    [PEPPER, 15], [ONION, 15], ['Ginger & Garlic', 10], [CUBE, 0.5],
+  ], [
+    'Wash the goat meat and steam it with onions, ginger, garlic and seasoning for 10 minutes.',
+    'Add water, pepper and pepper soup spice; cook until the meat is tender (about 40 minutes).',
+    'Add the scent leaf and cook 2 more minutes.',
+    'Boil the rice and serve with the pepper soup.',
+  ]),
+  r('Tuwo Masara & Miyan Kuka', 'North', NOON, 'budget', 45, [
+    ['Maize Flour (Garin Masara)', 130], ['Kuka (Baobab Leaf Powder)', 15], ['Locust Beans (Iru / Dawadawa)', 5],
+    ['Smoked Catfish (Dried)', 30], [PEPPER, 15], [ONION, 20], [VEG_OIL, 15], [CUBE, 0.5],
+  ], [
+    'Boil water with onions, pepper, dawadawa, the smoked fish and seasoning for 10 minutes.',
+    'Sprinkle the kuka powder in slowly while whisking so it does not form lumps; add the oil and simmer 5 minutes.',
+    'For tuwo, make a thin pap with some maize flour, then add the rest and turn until thick and smooth.',
+    'Shape the tuwo into balls and serve with the miyan kuka.',
+  ], true),
+  r('Ofada Rice & Ayamase-Style Pepper Sauce', 'South-West', LD, 'moderate', 60, [
+    ['Ofada Rice (Local)', 120], [PEPPER, 60], [ONION, 30], [PALM, 30], ['Locust Beans (Iru / Dawadawa)', 5],
+    ['Ponmo (Cow Skin)', 40], ['Beef (With Bone)', 60], [EGG, 1], [CUBE, 0.5],
+  ], [
+    'Pick and wash the ofada rice well, then boil until soft.',
+    'Boil the beef and ponmo with seasoning; boil the eggs.',
+    'Bleach the palm oil for a few minutes (open window!), fry the onions and iru, then the coarsely blended pepper for 20 minutes.',
+    'Add the meat, ponmo and eggs; simmer 5 minutes and serve with the rice.',
+  ], true),
+  r('Nigerian Fried Rice & Chicken', 'Nationwide', LD, 'moderate', 60, [
+    [RICE, 120], [CHICKEN, 150], ['Carrots', 40], ['Green Beans', 30], [ONION, 20], [VEG_OIL, 20],
+    ['Curry & Thyme (Sachets)', 0.1], [CUBE, 0.5],
+  ], [
+    'Boil the chicken with onions, curry, thyme and seasoning; keep the stock and fry or grill the chicken.',
+    'Parboil the rice in the chicken stock until almost done.',
+    'Stir-fry the diced carrots, green beans and onions in oil, add the rice and fry in batches.',
+    'Serve with the chicken.',
+  ], true),
+  r('Coconut Rice & Fried Titus', 'South-South', LD, 'moderate', 50, [
+    [RICE, 120], ['Coconut', 0.25], [TITUS, 110], [PEPPER, 30], [ONION, 20], [TOMATO, 40], [VEG_OIL, 20],
+    [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Grate the coconut, add warm water and squeeze out the milk.',
+    'Season the fish and fry until golden.',
+    'Fry onions, tomatoes and pepper in oil, add the coconut milk, crayfish and seasoning, then the washed rice.',
+    'Cover and cook on low heat until the rice is soft; serve with the fish.',
+  ], true),
+  r('Rice & Beans with Pepper Stew & Ponmo', 'Nationwide', LD, 'budget', 50, [
+    [RICE, 80], [OLOYIN, 50], [TOMATO, 60], [PEPPER, 30], [ONION, 20], [VEG_OIL, 20], ['Ponmo (Cow Skin)', 50],
+    [CUBE, 0.5],
+  ], [
+    'Boil the beans until half done, add the washed rice and cook together until soft.',
+    'Blend tomatoes and pepper; fry with onions in oil until the oil floats.',
+    'Add the ponmo and seasoning to the stew and simmer 10 minutes.',
+    'Serve the rice and beans with the stew.',
+  ], true),
+  r('Moi Moi & Hot Pap', 'Nationwide', ['Breakfast'], 'budget', 70, [
+    ['Black-Eyed Beans (Drum)', 80], [PEPPER, 25], [ONION, 15], [VEG_OIL, 15], [CRAY, 5], [EGG, 0.5], [PAP, 1],
+    ['Sugar (500g Pack)', 10], [CUBE, 0.5],
+  ], [
+    'Soak and peel the beans, then blend smooth with pepper and onions.',
+    'Mix in oil, crayfish, seasoning and a little warm water; pour into wraps or tins with slices of boiled egg.',
+    'Steam for 45 minutes until firm.',
+    'Make the pap with hot water, sweeten lightly and serve with the moi moi.',
+  ], true),
+  r('Akara & Pap', 'Nationwide', ['Breakfast'], 'budget', 40, [
+    ['Black-Eyed Beans (Drum)', 70], [PEPPER, 15], [ONION, 15], [VEG_OIL, 30], [PAP, 1], ['Sugar (500g Pack)', 10],
+  ], [
+    'Soak and peel the beans, then blend thick with pepper and onions.',
+    'Whisk the paste until light and fluffy; add salt.',
+    'Fry spoonfuls in hot oil until golden on both sides.',
+    'Make the pap with hot water and serve with the akara.',
+  ]),
+  r('Akara & Agege Bread', 'South-West', ['Breakfast'], 'budget', 40, [
+    ['Black-Eyed Beans (Drum)', 70], [PEPPER, 15], [ONION, 15], [VEG_OIL, 30], [BREAD, 150],
+  ], [
+    'Soak and peel the beans, then blend thick with pepper and onions.',
+    'Whisk the paste until light and fluffy; add salt.',
+    'Fry spoonfuls in hot oil until golden on both sides.',
+    'Serve inside or beside the bread.',
+  ]),
+  r('Ewa Agoyin & Agege Bread', 'South-West', ['Breakfast', 'Lunch'], 'budget', 90, [
+    [OLOYIN, 100], [PALM, 30], [PEPPER, 30], [ONION, 30], [CUBE, 0.5], [BREAD, 150],
+  ], [
+    'Boil the beans until very soft, then mash lightly with salt.',
+    'Fry plenty of sliced onions in palm oil until dark, add the blended pepper and fry slowly 20 minutes (agoyin sauce).',
+    'Season the sauce and pour it over the beans.',
+    'Serve with the bread.',
+  ], true),
+  r('Adalu (Beans & Sweet Corn Porridge)', 'South-West', LD, 'budget', 60, [
+    [OLOYIN, 100], ['Fresh Maize (Cob)', 1], [PALM, 20], [PEPPER, 20], [ONION, 20], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the beans until soft.',
+    'Cut the corn off the cob and add it with pepper, onions, palm oil and crayfish.',
+    'Season and simmer 10 minutes until thick.',
+  ], true),
+  r('Fried Yam, Egg & Pepper Sauce', 'Nationwide', ['Breakfast', 'Dinner'], 'budget', 30, [
+    [YAM, 300], [VEG_OIL, 30], [PEPPER, 40], [ONION, 20], [EGG, 1], [CUBE, 0.3],
+  ], [
+    'Peel and slice the yam, rinse and salt lightly.',
+    'Fry the yam in hot oil until golden outside and soft inside.',
+    'Fry onions and the coarsely blended pepper in a little of the oil; stir in the beaten egg until set.',
+    'Serve the yam with the sauce.',
+  ]),
+  r('Unripe Plantain Porridge with Smoked Fish', 'Nationwide', LD, 'moderate', 45, [
+    ['Unripe Plantain', 2], [PALM, 20], [PEPPER, 20], [ONION, 15], [UGU, 50], ['Smoked Catfish (Dried)', 40],
+    [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Peel and cut the plantain into chunks.',
+    'Boil with water, pepper, onions, crayfish, seasoning and the smoked fish until soft.',
+    'Add the palm oil and cook until thick, mashing a few pieces.',
+    'Stir in the sliced ugu and cook 2 minutes.',
+  ]),
+  r('Sweet Potato & Egg Sauce', 'Nationwide', ['Breakfast'], 'budget', 30, [
+    ['Sweet Potatoes', 300], [EGG, 1], [TOMATO, 60], [PEPPER, 15], [ONION, 15], [VEG_OIL, 15], [CUBE, 0.3],
+  ], [
+    'Peel and boil the sweet potatoes in salted water until soft.',
+    'Fry onions, chopped tomatoes and pepper in oil.',
+    'Stir in the beaten egg and seasoning until set; serve with the potatoes.',
+  ]),
+  r('Boiled Yam & Garden Egg Sauce', 'South-East', ['Breakfast', 'Lunch'], 'moderate', 35, [
+    [YAM, 300], ['Garden Egg', 100], [PALM, 20], [PEPPER, 20], [ONION, 15], ['Smoked Catfish (Dried)', 30],
+    [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the peeled yam in salted water until soft.',
+    'Boil the garden eggs for 5 minutes, peel and mash.',
+    'Fry onions and pepper in palm oil, add the flaked smoked fish, crayfish and seasoning, then the garden egg.',
+    'Cook 5 minutes and serve with the yam.',
+  ]),
+  r('Abacha (African Salad) with Smoked Fish', 'South-East', ['Lunch'], 'moderate', 30, [
+    ['Abacha (Dried Cassava Shreds)', 100], [PALM, 25], ['Garden Egg', 50], [ONION, 20], [PEPPER, 15],
+    ['Smoked Catfish (Dried)', 40], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Soak the abacha in warm water for 5 minutes, then drain.',
+    'Mix palm oil with a little potash water or warm water until it turns yellow and thick.',
+    'Add pepper, crayfish, seasoning and the abacha; mix well.',
+    'Top with sliced onions, garden egg and the flaked smoked fish.',
+  ]),
+  r('Irish Potato & Egg Sauce', 'Nationwide', ['Breakfast'], 'moderate', 30, [
+    ['Irish Potatoes', 300], [EGG, 1.5], [TOMATO, 60], [PEPPER, 15], [ONION, 20], [VEG_OIL, 15], [CUBE, 0.3],
+  ], [
+    'Peel and boil the potatoes in salted water until soft.',
+    'Fry onions, chopped tomatoes and pepper in oil.',
+    'Stir in the beaten eggs and seasoning until set; serve with the potatoes.',
+  ]),
+  r('Custard with Milk & Akara', 'Nationwide', ['Breakfast'], 'moderate', 40, [
+    ['Custard Powder (400g)', 50], ['Evaporated Milk (Small Tin)', 40], ['Sugar (500g Pack)', 10],
+    ['Black-Eyed Beans (Drum)', 60], [PEPPER, 10], [ONION, 10], [VEG_OIL, 25],
+  ], [
+    'Make akara: blend peeled beans with pepper and onions, whisk, and fry spoonfuls in hot oil.',
+    'Mix custard powder with a little cold water, then pour in boiling water while stirring until it thickens.',
+    'Add the milk and sugar; serve with the akara.',
+  ]),
+  r('Oats with Milk & Banana', 'Nationwide', ['Breakfast'], 'budget', 10, [
+    ['Oats (500g Pack)', 60], ['Evaporated Milk (Small Tin)', 40], ['Sugar (500g Pack)', 10], ['Bananas (Hand)', 1],
+  ], [
+    'Boil the oats in water for 5 minutes, stirring.',
+    'Stir in the milk and a little sugar.',
+    'Slice the banana on top.',
+  ]),
+  r('Stir-Fried Spaghetti with Sardine & Vegetables', 'Nationwide', LD, 'budget', 30, [
+    ['Spaghetti (500g Pack)', 125], ['Sardines (Tin)', 60], ['Cabbage', 60], ['Carrots', 30], [ONION, 20],
+    [PEPPER, 20], [VEG_OIL, 15], ['Curry & Thyme (Sachets)', 0.1], [CUBE, 0.5],
+  ], [
+    'Boil the spaghetti in salted water until just soft; drain.',
+    'Stir-fry onions, pepper, sliced carrots and cabbage in oil with curry, thyme and seasoning.',
+    'Add the sardines and the spaghetti and toss until hot.',
+  ]),
+  r('Beef Stew, White Rice & Dodo', 'Nationwide', LD, 'moderate', 60, [
+    [RICE, 120], ['Beef (With Bone)', 100], [TOMATO, 100], [PEPPER, 30], [ONION, 25], [VEG_OIL, 25], [DODO, 1],
+    [PASTE, 10], [CUBE, 0.5],
+  ], [
+    'Boil the beef with onions and seasoning until soft; fry it briefly.',
+    'Blend tomatoes and pepper, boil down, then fry with onions and paste in oil until the oil floats.',
+    'Add the beef and some stock; simmer 10 minutes.',
+    'Boil the rice and fry the sliced plantain; serve together.',
+  ], true),
+  r('Titus Fish Stew & Boiled Yam', 'Nationwide', LD, 'moderate', 45, [
+    [YAM, 300], [TITUS, 110], [TOMATO, 100], [PEPPER, 30], [ONION, 25], [VEG_OIL, 25], [CUBE, 0.5],
+  ], [
+    'Clean and season the fish; fry lightly or steam.',
+    'Blend tomatoes and pepper, boil down, then fry with onions in oil until the oil floats.',
+    'Add the fish and simmer 10 minutes without stirring.',
+    'Boil the peeled yam in salted water; serve with the stew.',
+  ], true),
+  r('Sardine Egg Sauce & Bread', 'Nationwide', ['Breakfast'], 'budget', 15, [
+    [BREAD, 150], ['Sardines (Tin)', 30], [EGG, 1], [TOMATO, 40], [PEPPER, 10], [ONION, 15], [VEG_OIL, 10],
+  ], [
+    'Fry onions, chopped tomatoes and pepper in oil.',
+    'Add the mashed sardine and the beaten egg; stir until set.',
+    'Serve with the bread.',
+  ]),
+  r('Ukodo (Yam & Goat Meat Pepper Soup)', 'South-South', LD, 'rich', 60, [
+    [YAM, 300], ['Goat Meat', 120], ['Pepper Soup Spice (Sachet)', 0.125], [PEPPER, 15], [ONION, 15],
+    ['Ginger & Garlic', 10], ['Scent Leaf (Nchanwu / Efirin)', 5], [CUBE, 0.5],
+  ], [
+    'Steam the goat meat with onions, ginger, garlic and seasoning.',
+    'Add water, pepper and pepper soup spice and cook until nearly tender.',
+    'Add the peeled yam chunks and cook until soft and the broth thickens a little.',
+    'Finish with scent leaf.',
+  ]),
+  r('Waterleaf & Ugu Vegetable Soup with Eba', 'South-South', NOON, 'moderate', 40, [
+    [GARRI, 100], [UGU, 100], ['Waterleaf', 150], [PALM, 20], ['Ponmo (Cow Skin)', 40], ['Smoked Catfish (Dried)', 30],
+    [CRAY, 5], [PEPPER, 15], [ONION, 15], [CUBE, 0.5],
+  ], [
+    'Boil the ponmo with onions and seasoning; add the smoked fish.',
+    'Add the waterleaf and cook until it wilts; add palm oil, pepper and crayfish.',
+    'Add the sliced ugu and cook 3 minutes.',
+    'Make eba with hot water and serve with the soup.',
+  ], true),
+  r('Wara Stew & White Rice', 'North', LD, 'budget', 40, [
+    [RICE, 120], ['Wara (Local Soft Cheese)', 100], [TOMATO, 80], [PEPPER, 30], [ONION, 20], [VEG_OIL, 20],
+    [CUBE, 0.5],
+  ], [
+    'Cut the wara into cubes and fry until golden.',
+    'Blend tomatoes and pepper, boil down, then fry with onions in oil until the oil floats.',
+    'Add the wara and seasoning and simmer 5 minutes.',
+    'Boil the rice and serve with the stew.',
+  ], true),
+  r('Hot Pap with Pawpaw & Groundnut', 'Nationwide', ['Breakfast'], 'budget', 10, [
+    [PAP, 1], ['Pawpaw', 1], [GNUT_MILK, 0.5], ['Sugar (500g Pack)', 10],
+  ], [
+    'Mix the pap with a little cold water, then pour in boiling water while stirring until it sets.',
+    'Sweeten lightly and add the milk.',
+    'Serve with a slice of pawpaw and the groundnut on the side.',
+  ]),
+];
+
+/**
+ * The starter set as database rows (what the seed migration inserts, and what
+ * the tests load through applyCatalog). Ids are stable so re-seeding is safe.
+ */
+export function starterCatalogRows(): { foods: CatalogFoodRow[]; recipes: CatalogRecipeRow[] } {
+  const stamp = '2026-12-01T00:00:00.000Z';
+  const foods: CatalogFoodRow[] = STARTER_FOODS.map((x, i) => ({
+    id: `00000000-0000-4000-a000-${String(i + 1).padStart(12, '0')}`,
+    ownerId: null,
+    status: 'approved',
+    name: x.name,
+    localAliases: x.aliases,
+    category: x.category,
+    defaultUnit: x.unit,
+    supportedUnits: [x.unit],
+    unitMultipliers: { [x.unit]: 1 },
+    allergenTags: x.allergens,
+    dietaryExclusion: x.excludedFor,
+    foodGroups: x.groups,
+    shelfLifeDays: x.shelfLifeDays,
+    priceMin: x.priceMin,
+    priceMax: x.priceMax,
+    notes: null,
+    reviewNote: null,
+    reviewedAt: stamp,
+    createdAt: stamp,
+    updatedAt: stamp,
+  }));
+  const allFoods = [...coreFoods(), ...foods.map(foodFromRow)];
+  const recipes: CatalogRecipeRow[] = STARTER_RECIPES.map((x, i) => {
+    const ingredients = x.ingredients.map(([name, amount]) => {
+      const food = allFoods.find((a) => a.name === name);
+      const size = STARTER_SIZE[name];
+      if (!food || !size) throw new Error(`${x.name}: unknown food or size for ${name}`);
+      return { itemName: name, baseQty: Math.round((amount / size) * 10000) / 10000, unit: food.defaultUnit };
+    });
+    const tags = deriveRecipeTags(ingredients.map((g) => g.itemName), allFoods);
+    return {
+      id: `00000000-0000-4000-b000-${String(i + 1).padStart(12, '0')}`,
+      ownerId: null,
+      status: 'approved',
+      name: x.name,
+      periods: x.periods,
+      baseServings: 1,
+      ingredients,
+      cookingSteps: x.steps,
+      dietTags: tags.dietTags,
+      allergenTags: tags.allergenTags,
+      dislikeTags: x.dislikeTags ?? [],
+      budgetTier: x.budgetTier,
+      prepMinutes: x.prepMinutes,
+      batchFriendly: x.batchFriendly,
+      region: x.region,
+      notes: null,
+      reviewNote: null,
+      reviewedAt: stamp,
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
+  });
+  return { foods, recipes };
+}

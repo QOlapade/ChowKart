@@ -474,8 +474,8 @@ export function generatePlan(
 
   dayLabels.forEach((dayLabel, dayIndex) => {
     periods.forEach((period, pIdx) => {
-      const candidates = sortPool(fallbackPool.filter((m) => m.periods.includes(period)));
-      const pool = candidates.length > 0 ? candidates : sortPool(fallbackPool);
+      const candidates = sortPool(fallbackPool.filter((m) => fitsSlot(m, period)));
+      const pool = candidates.length > 0 ? candidates : sortPool(fallbackPool.filter((m) => period === 'Lunch' || !isSwallowMeal(m)));
       if (pool.length === 0) return;
       // Encourage ingredient reuse by cycling a tight rotation for budget or batch mode
       const rotationSpan =
@@ -537,8 +537,8 @@ export function generatePlan(
       meals.forEach((meal, idx) => {
         if (useFirstMealIds.has(meal.id)) return; // keep meals that use up food about to expire
         if (meal.name && cheapPool.some((m) => m.name === meal.name)) return; // already a budget meal
-        const periodPool = cheapPool.filter((m) => m.periods.includes(meal.period));
-        const list = periodPool.length > 0 ? periodPool : cheapPool;
+        const periodPool = cheapPool.filter((m) => fitsSlot(m, meal.period));
+        const list = periodPool.length > 0 ? periodPool : cheapPool.filter((m) => meal.period === 'Lunch' || !isSwallowMeal(m));
         // Least-used budget meal not already eaten that day (batch cooking may repeat).
         const sameDay = new Set(meals.filter((m) => m.dayIndex === meal.dayIndex && m.id !== meal.id).map((m) => m.name));
         const counts = new Map<string, number>();
@@ -596,7 +596,7 @@ export function generatePlan(
           if (useFirstMealIds.has(meal.id)) continue;
           const othersPlate = plateOf(dayMeals.filter((m) => m.id !== meal.id));
           for (const tpl of fallbackPool) {
-            if (!tpl.periods.includes(meal.period) || tpl.name === meal.name) continue;
+            if (!fitsSlot(tpl, meal.period) || tpl.name === meal.name) continue;
             if (input.cookingStyle !== 'batch' && dayMeals.some((m) => m.id !== meal.id && m.name === tpl.name)) continue;
             const plate = mealPlate(tpl.ingredients.map((i) => i.itemName));
             if (!plate.has(missing)) continue;
@@ -783,6 +783,26 @@ export function computeBudgetRescueOptions(
   return options;
 }
 
+/**
+ * Swallows (eba, semo, amala, poundo, fufu, starch, tuwo) are heavy: they are
+ * eaten at lunch, never for breakfast or dinner, so a day never has two.
+ */
+const SWALLOW_FOODS = new Set([
+  'Semovita / Wheat Flour (1kg)', 'Amala Flour (Elubo Isu)', 'Poundo Yam Flour (1kg)', 'Fufu / Akpu (Wet Wrap)',
+  'Starch (Usi)', 'Maize Flour (Garin Masara)',
+]);
+const SWALLOW_WORDS = /\b(eba|semo|semovita|amala|poundo|pounded yam|fufu|akpu|starch|tuwo|swallow|iyan|wheat meal)\b/i;
+
+export function isSwallowMeal(t: Pick<MealTemplate, 'name' | 'ingredients'>): boolean {
+  return SWALLOW_WORDS.test(t.name) || t.ingredients.some((i) => SWALLOW_FOODS.has(i.itemName));
+}
+
+/** Can this recipe go in this meal slot? Heavy swallow meals only at lunch. */
+export function fitsSlot(t: MealTemplate, period: MealPeriod): boolean {
+  if (!t.periods.includes(period)) return false;
+  return period === 'Lunch' || !isSwallowMeal(t);
+}
+
 export function getAlternativeMealsForSlot(
   meal: PlannedMeal,
   dietType: DietType,
@@ -795,6 +815,7 @@ export function getAlternativeMealsForSlot(
 ): Array<{ template: MealTemplate; estMin: number; estMax: number }> {
   return SAMPLE_MEAL_TEMPLATES.filter((t) => {
     if (t.name === meal.name) return false;
+    if (meal.period !== 'Lunch' && isSwallowMeal(t)) return false;
     if (!isMealCompatible(t, dietType, allergies, dislikes)) return false;
     if (cheaperOnly && t.budgetTier === 'rich') return false;
     return true;

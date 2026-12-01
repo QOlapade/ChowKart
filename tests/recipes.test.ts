@@ -118,3 +118,32 @@ test('grocery list comes out grouped by category', () => {
   const ranks = r.groceryItems.filter((g) => !g.isCustom).map((g) => order.indexOf(g.category));
   assert.deepEqual(ranks, [...ranks].sort((a, b) => a - b));
 });
+
+test('swallows (eba, semo, amala, fufu…) only at lunch, so never two heavy meals a day', async () => {
+  const { isSwallowMeal } = await import('../src/lib/plannerEngine.ts');
+  const { applyCatalog } = await import('../src/lib/catalog.ts');
+  const { starterCatalogRows } = await import('../src/data/nigerianStarterCatalog.ts');
+  const { foods, recipes } = starterCatalogRows();
+  applyCatalog(foods, recipes); // with the full Nigerian starter set
+  try {
+    const base = {
+      userId: 'u', durationDays: 7, selectedDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+      householdAdults: 2, householdChildren: 1, locationArea: 'x', marketId: 'mkt_mile12_lagos', marketName: 'M',
+      dietType: 'none' as const, allergies: [] as string[], dislikes: [] as string[], pantryItems: [] as string[],
+    };
+    let swallowLunches = 0;
+    for (const input of [{ ...base, totalBudget: 18000 }, { ...base, totalBudget: 60000 }, { ...base, totalBudget: 120000 }, { ...base, totalBudget: 30000, cookingStyle: 'batch' as const }]) {
+      const r = generatePlan(input, undefined, 'p');
+      for (const m of r.meals) {
+        const tpl = SAMPLE_MEAL_TEMPLATES.find((t) => t.name === m.name)!;
+        if (isSwallowMeal(tpl)) {
+          assert.equal(m.period, 'Lunch', `₦${input.totalBudget}: ${m.name} at ${m.period}`);
+          swallowLunches += 1;
+        }
+      }
+    }
+    assert.ok(swallowLunches > 0, 'swallows still appear at lunch');
+  } finally {
+    applyCatalog([], []);
+  }
+});

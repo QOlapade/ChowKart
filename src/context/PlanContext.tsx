@@ -38,8 +38,9 @@ import type {
   PlannedMeal,
 } from '../types/chowkart';
 import { useAuth } from './AuthContext';
+import { useCatalog } from './CatalogContext';
+import { findRecipe } from '../lib/catalog';
 
-const TEMPLATE_BY_NAME = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
 
 // ── Database helpers (Supabase) ────────────────────────────────────────────
 const STAMPS = ['createdAt', 'updatedAt'];
@@ -170,10 +171,18 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return plans.find((p) => p.status === 'active') || plans[0];
   }, [plans, activePlanId]);
 
+  // Re-read prices whenever the food catalogue changes (new foods bring their own typical prices).
+  const { version: catalogVersion } = useCatalog();
   const refreshMarketsAndPrices = useCallback(async () => {
     if (!isOnline) {
       const cached = await getOfflineMarketPrices();
-      if (cached.length > 0) setMarketPrices(cached);
+      if (cached.length > 0) {
+        const byId = new Map(SAMPLE_MARKET_PRICES.map((p) => [p.id, p]));
+        for (const p of cached) byId.set(p.id, p);
+        setMarketPrices([...byId.values()]);
+      } else {
+        setMarketPrices([...SAMPLE_MARKET_PRICES]);
+      }
       return;
     }
 
@@ -207,13 +216,15 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setMarketPrices(mergedPrices);
         void cacheMarketPricesOffline(mergedPrices);
       } else {
+        setMarketPrices([...SAMPLE_MARKET_PRICES]);
         void cacheMarketPricesOffline(SAMPLE_MARKET_PRICES);
       }
     } catch {
       const cached = await getOfflineMarketPrices();
       if (cached.length > 0) setMarketPrices(cached);
     }
-  }, [isOnline]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- catalogVersion: SAMPLE_MARKET_PRICES changed
+  }, [isOnline, catalogVersion]);
 
   useEffect(() => {
     void refreshMarketsAndPrices();
@@ -685,7 +696,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (mealId: string): Promise<{ missing: string[] }> => {
       const meal = meals.find((m) => m.id === mealId);
       if (!activePlan || !meal || meal.cookedAt) return { missing: [] };
-      const template = TEMPLATE_BY_NAME.get(meal.name);
+      const template = findRecipe(meal.name);
       if (!template) return { missing: [] };
       const pantryLower = new Set((activePlan.pantryItems || []).map((p) => p.toLowerCase()));
       const cooking = planCooking(stock, template, meal.servings);
@@ -722,7 +733,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         plan.id,
         plan.userId,
         nextMeals,
-        TEMPLATE_BY_NAME,
+        new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t])),
         plan.pantryItems || [],
         plan.marketId,
         marketPrices,
@@ -786,7 +797,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const clamped = Math.max(1, Math.min(20, newServings));
       const nextMeals = meals.map((m) => {
         if (m.id !== mealId) return m;
-        const tpl = TEMPLATE_BY_NAME.get(m.name);
+        const tpl = findRecipe(m.name);
         if (!tpl) return { ...m, servings: clamped };
         return {
           ...m,
