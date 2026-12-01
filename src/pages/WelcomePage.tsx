@@ -20,7 +20,7 @@ export const WelcomePage: React.FC = () => {
     <div className="min-h-screen flex flex-col">
       {/* 3-Zone Architectural Header */}
       <header className="sticky top-0 z-30 border-b border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-3 sm:gap-4">
           <Link to="/welcome" aria-label="ChowKart Home" className="shrink-0">
             <ChowKartLogo variant="header" />
           </Link>
@@ -48,7 +48,8 @@ export const WelcomePage: React.FC = () => {
               to="/register"
               className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-xs font-semibold min-h-[42px] inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <span>Create Account</span>
+              <span className="sm:hidden">Sign up</span>
+              <span className="hidden sm:inline">Create Account</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
