@@ -13,7 +13,7 @@ await db.exec(`
 // Run: npm run test:db  (applies every migration to an in-memory Postgres and
 // checks who can read and write what)
 const migDir = new URL('../migrations/', import.meta.url);
-const sqlText = fs.readdirSync(migDir).sort().map((f) => fs.readFileSync(new URL(f, migDir), 'utf8')).join('\n').replace('create extension if not exists pgcrypto;', '');
+const sqlText = fs.readdirSync(migDir).sort().map((f) => fs.readFileSync(new URL(f, migDir), 'utf8')).join('\n').replaceAll('create extension if not exists pgcrypto;', ''); // built into Supabase, missing in the in-memory test database
 try { await db.exec(sqlText); } catch (e) { console.log('MIGRATION ERROR:', e.message, e.position, JSON.stringify(sqlText.slice(Math.max(0,(e.position||1)-120), (e.position||1)+60))); process.exit(1); }
 await db.exec(`grant select, insert, update, delete on all tables in schema public to anon, authenticated;`);
 await db.exec(fs.readFileSync(new URL('../seed.sql', import.meta.url),'utf8')); console.log('seeded shops:', (await db.query('select count(*)::int c from markets')).rows[0].c);
@@ -73,6 +73,13 @@ await t('negative stock rejected', false, A, `update kitchen_stock set quantity=
 await t('A cannot give stock to B', false, A, `update kitchen_stock set user_id='${B}' where id='k1'`);
 await t('same shopping item cannot be stocked twice', false, A, `insert into kitchen_stock (id,item_name,quantity,unit,source,source_ref) values ('k3','Rice',1,'derica','market','plan_a:i1'), ('k4','Rice',1,'derica','market','plan_a:i1')`);
 await t('A marks own meal cooked', true, A, `insert into meals (plan_id,id,day_index,day_label,period,name,servings,cooked_at,stock_deductions) values ('plan_a','m9',0,'Mon','Lunch','Jollof',2,now(),'[{"stockId":"k1","quantity":1}]')`);
+await t('A saves a Chowie memory', true, A, `insert into chowie_memories (fact, category) values ('Son dislikes okra', 'household')`);
+await t('B cannot read A memories', true, B, `select * from chowie_memories`, (r) => r.rows.length === 0);
+await t('B cannot delete A memories', true, B, `delete from chowie_memories`, (r) => r.n === 0);
+await t('B cannot save a memory as A', false, B, `insert into chowie_memories (user_id, fact) values ('${A}', 'fake fact')`);
+await t('memories cannot be edited', true, A, `update chowie_memories set fact='changed'`, (r) => r.n === 0);
+await t('bad memory category rejected', false, A, `insert into chowie_memories (fact, category) values ('x y z', 'secrets')`);
+await t('A deletes own memory', true, A, `delete from chowie_memories where fact='Son dislikes okra'`, (r) => r.n === 1);
 await t('A deletes own plan', true, A, `delete from plans where id='plan_a'`, (r) => r.n === 1);
 await t('its items are gone too', true, ADM, `select count(*)::int c from grocery_items where plan_id='plan_a'`, (r) => r.rows[0].c === 0);
 await t('B cannot delete A thread', true, B, `delete from chowie_threads where id='t1'`, (r) => r.n === 0);
