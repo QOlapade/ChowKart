@@ -3,18 +3,13 @@ import { Link } from 'react-router-dom';
 import { BadgeCheck, Plus, Search, Store, TrendingDown, TrendingUp } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { DEFAULT_MARKET_ID, FOOD_CATALOG, NIGERIAN_STATES, NIGERIAN_UNIT_GUIDE } from '../data/nigerianCatalog';
+import { MarketFreshness } from '../components/MarketFreshness';
+import { isOlderThan14Days } from '../lib/marketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatNaira } from '../lib/plannerEngine';
 import type { GroceryCategory } from '../types/chowkart';
-
-function isOlderThan14Days(dateStr: string): boolean {
-  const parsed = Date.parse(dateStr);
-  if (Number.isNaN(parsed)) return false;
-  const diffDays = (Date.now() - parsed) / (1000 * 60 * 60 * 24);
-  return diffDays > 14;
-}
 
 export const MarketsPricePage: React.FC = () => {
   const { user, profile, isGuest } = useAuth();
@@ -370,6 +365,7 @@ export const MarketsPricePage: React.FC = () => {
                   {mkt.area}
                   {mkt.partnerStatus === 'Partnered' ? ' · Official Partner' : ''}
                 </p>
+                <MarketFreshness marketId={mkt.id} />
               </button>
             );
           })}

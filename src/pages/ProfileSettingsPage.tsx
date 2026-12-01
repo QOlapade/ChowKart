@@ -3,12 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Check, LogOut, Palette, Plus, Sparkles } from 'lucide-react';
 import {
   CHOWKART_THEMES,
-  COMMON_ALLERGIES,
   COMMON_DISLIKES,
   LUXURY_JEWEL_PRESETS,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
+import { AllergyPicker } from '../components/AllergyPicker';
+import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
@@ -41,6 +42,7 @@ export const ProfileSettingsPage: React.FC = () => {
     initialMarketId: profile?.preferredMarketId,
     allowCustom: false,
   });
+  const updatedLabel = useMarketUpdatedLabel();
   const [adults, setAdults] = useState(profile?.householdAdults || 1);
   const [children, setChildren] = useState(profile?.householdChildren || 0);
   const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
@@ -320,10 +322,11 @@ export const ProfileSettingsPage: React.FC = () => {
             >
               {marketChoices.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name} ({m.state})
+                  {m.name} ({m.state} · {updatedLabel(m.id)})
                 </option>
               ))}
             </select>
+            <MarketFreshness marketId={marketId} className="mt-1.5" />
           </div>
         </div>
 
@@ -408,22 +411,7 @@ export const ProfileSettingsPage: React.FC = () => {
 
         <div>
           <p className="text-xs font-semibold mb-2">Allergies</p>
-          <div className="flex flex-wrap gap-2">
-            {COMMON_ALLERGIES.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => toggleArr(setAllergies, a.id)}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-medium min-h-[38px] transition-colors ${
-                  allergies.includes(a.id)
-                    ? 'bg-[var(--ck-danger)] text-white border-[var(--ck-danger)]'
-                    : 'border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)]'
-                }`}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
+          <AllergyPicker value={allergies} onChange={setAllergies} />
         </div>
 
         <div>
