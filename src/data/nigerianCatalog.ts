@@ -802,24 +802,37 @@ export const SAMPLE_MARKET_PRICES: MarketPrice[] = SAMPLE_MARKETS.flatMap((marke
   });
 });
 
+/**
+ * Meal recipes, written PER PERSON (baseServings: 1). Each ingredient line
+ * says the real amount per adult serving in the comment; the planner scales
+ * by household size (a child counts as 0.65 of an adult).
+ *
+ * Unit sizes used to turn those amounts into market units:
+ *   derica: rice 850 g, beans 800 g, garri 650 g · paint rubber of tomatoes 4 kg
+ *   heap: onions 500 g, pepper mix 300 g, okro 300 g · bunch: ugu 300 g, plantain 5 fingers
+ *   medium yam tuber ≈ 2 kg usable · cup: egusi 120 g, crayfish 60 g · oil bottle 750 ml
+ *   seasoning pack 10 cubes · tomato paste sachet 70 g · titus ≈ 450 g, panla ≈ 600 g per fish
+ * To change a recipe, edit the per-person amount and recompute baseQty
+ * (amount ÷ unit size). tests/recipes.test.ts checks portions stay realistic.
+ */
 export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
   {
     id: 'meal_jollof_plantain',
     name: 'Party-Style Jollof Rice & Fried Plantain',
     periods: ['Lunch', 'Dinner'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 45,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Rice (Local / Long Grain)', baseQty: 1, unit: 'derica' },
-      { itemName: 'Fresh Tomatoes', baseQty: 0.5, unit: 'paint rubber' },
-      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 1, unit: 'heap' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.25, unit: 'bottle' },
-      { itemName: 'Tomato Paste (70g Sachet)', baseQty: 2, unit: 'sachet' },
-      { itemName: 'Ripe Plantain', baseQty: 0.5, unit: 'bunch' },
-      { itemName: 'Titus / Mackerel Fish', baseQty: 1, unit: 'pieces' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Rice (Local / Long Grain)', baseQty: 0.1412, unit: 'derica' }, // 120 g per person
+      { itemName: 'Fresh Tomatoes', baseQty: 0.025, unit: 'paint rubber' }, // 100 g per person
+      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 0.1333, unit: 'heap' }, // 40 g per person
+      { itemName: 'Red Onions', baseQty: 0.05, unit: 'heap' }, // 25 g per person
+      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.04, unit: 'bottle' }, // 30 ml per person
+      { itemName: 'Tomato Paste (70g Sachet)', baseQty: 0.25, unit: 'sachet' }, // 17.5 g per person
+      { itemName: 'Ripe Plantain', baseQty: 0.2, unit: 'bunch' }, // 1 finger per person
+      { itemName: 'Titus / Mackerel Fish', baseQty: 0.3333, unit: 'pieces' }, // 150 g per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Blend tomatoes, tatashe, rodo, and half the onions into a smooth pepper base and boil down excess water.',
@@ -837,17 +850,17 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_ewa_riro',
     name: 'Ewa Riro (Honey Beans) & Fried Dodo',
     periods: ['Breakfast', 'Lunch', 'Dinner'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 50,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Honey Beans (Oloyin)', baseQty: 1, unit: 'derica' },
-      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.25, unit: 'bottle' },
-      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 1, unit: 'heap' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Ripe Plantain', baseQty: 0.5, unit: 'bunch' },
-      { itemName: 'Eggs (Fresh Poultry)', baseQty: 2, unit: 'pieces' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Honey Beans (Oloyin)', baseQty: 0.1375, unit: 'derica' }, // 110 g per person
+      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 0.1333, unit: 'heap' }, // 40 g per person
+      { itemName: 'Red Onions', baseQty: 0.05, unit: 'heap' }, // 25 g per person
+      { itemName: 'Ripe Plantain', baseQty: 0.2, unit: 'bunch' }, // 1 finger per person
+      { itemName: 'Eggs (Fresh Poultry)', baseQty: 1, unit: 'pieces' }, // 1 egg per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Pick and boil honey beans with sliced onions until soft and creamy.',
@@ -864,19 +877,19 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_egusi_swallow',
     name: 'Egusi Soup & Semovita Swallow',
     periods: ['Lunch', 'Dinner'],
-    baseServings: 3,
+    baseServings: 1,
     prepMinutes: 45,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Egusi (Ground Melon Seeds)', baseQty: 2, unit: 'cups' },
-      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 1, unit: 'bunch' },
-      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.3, unit: 'bottle' },
-      { itemName: 'Panla / Hake Fish (Budget)', baseQty: 2, unit: 'pieces' },
-      { itemName: 'Ground Crayfish', baseQty: 0.5, unit: 'cups' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 1, unit: 'heap' },
-      { itemName: 'Semovita / Wheat Flour (1kg)', baseQty: 0.5, unit: 'pack' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Egusi (Ground Melon Seeds)', baseQty: 0.3333, unit: 'cups' }, // 40 g per person
+      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.1667, unit: 'bunch' }, // 50 g per person
+      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Panla / Hake Fish (Budget)', baseQty: 0.25, unit: 'pieces' }, // 150 g per person
+      { itemName: 'Ground Crayfish', baseQty: 0.1333, unit: 'cups' }, // 8 g per person
+      { itemName: 'Red Onions', baseQty: 0.03, unit: 'heap' }, // 15 g per person
+      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 0.1, unit: 'heap' }, // 30 g per person
+      { itemName: 'Semovita / Wheat Flour (1kg)', baseQty: 0.12, unit: 'pack' }, // 120 g per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Mix ground egusi with blended onion and a splash of water into a thick paste.',
@@ -894,16 +907,16 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_white_rice_stew',
     name: 'White Rice & Tomato Stew with Egg',
     periods: ['Lunch', 'Dinner'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 35,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Rice (Local / Long Grain)', baseQty: 1, unit: 'derica' },
-      { itemName: 'Fresh Tomatoes', baseQty: 0.5, unit: 'paint rubber' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.25, unit: 'bottle' },
-      { itemName: 'Eggs (Fresh Poultry)', baseQty: 2, unit: 'pieces' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Rice (Local / Long Grain)', baseQty: 0.1412, unit: 'derica' }, // 120 g per person
+      { itemName: 'Fresh Tomatoes', baseQty: 0.03, unit: 'paint rubber' }, // 120 g per person
+      { itemName: 'Red Onions', baseQty: 0.05, unit: 'heap' }, // 25 g per person
+      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Eggs (Fresh Poultry)', baseQty: 1, unit: 'pieces' }, // 1 egg per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Boil rice with a pinch of salt until fluffy.',
@@ -919,15 +932,15 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_beans_garri',
     name: 'Stewed Beans & Garri Ijebu',
     periods: ['Lunch', 'Dinner'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 45,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Honey Beans (Oloyin)', baseQty: 0.75, unit: 'derica' },
-      { itemName: 'Garri (Ijebu / Yellow)', baseQty: 0.5, unit: 'derica' },
-      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.15, unit: 'bottle' },
-      { itemName: 'Red Onions', baseQty: 0.25, unit: 'heap' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.5, unit: 'sachet' },
+      { itemName: 'Honey Beans (Oloyin)', baseQty: 0.1375, unit: 'derica' }, // 110 g per person
+      { itemName: 'Garri (Ijebu / Yellow)', baseQty: 0.1231, unit: 'derica' }, // 80 g per person
+      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.02, unit: 'bottle' }, // 15 ml per person
+      { itemName: 'Red Onions', baseQty: 0.04, unit: 'heap' }, // 20 g per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Cook honey beans until tender with chopped onions, palm oil, and seasoning.',
@@ -942,16 +955,16 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_yam_egg_sauce',
     name: 'Boiled Yam & Fresh Tomato Egg Sauce',
     periods: ['Breakfast', 'Dinner'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 22,
     batchFriendly: false,
     ingredients: [
-      { itemName: 'Yam (Medium Tuber)', baseQty: 0.5, unit: 'tuber' },
-      { itemName: 'Eggs (Fresh Poultry)', baseQty: 3, unit: 'pieces' },
-      { itemName: 'Fresh Tomatoes', baseQty: 0.25, unit: 'paint rubber' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.15, unit: 'bottle' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.5, unit: 'sachet' },
+      { itemName: 'Yam (Medium Tuber)', baseQty: 0.15, unit: 'tuber' }, // 300 g per person
+      { itemName: 'Eggs (Fresh Poultry)', baseQty: 1.5, unit: 'pieces' }, // 1.5 eggs per person
+      { itemName: 'Fresh Tomatoes', baseQty: 0.02, unit: 'paint rubber' }, // 80 g per person
+      { itemName: 'Red Onions', baseQty: 0.05, unit: 'heap' }, // 25 g per person
+      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.02, unit: 'bottle' }, // 15 ml per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Peel, slice, and boil yam with salt until fork-tender.',
@@ -966,17 +979,17 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_asaro_yam_porridge',
     name: 'Asaro (Yam Porridge) with Ugu & Crayfish',
     periods: ['Lunch', 'Dinner'],
-    baseServings: 3,
+    baseServings: 1,
     prepMinutes: 35,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Yam (Medium Tuber)', baseQty: 1, unit: 'tuber' },
-      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.25, unit: 'bottle' },
-      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.5, unit: 'bunch' },
-      { itemName: 'Ground Crayfish', baseQty: 0.5, unit: 'cups' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Yam (Medium Tuber)', baseQty: 0.15, unit: 'tuber' }, // 300 g per person
+      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.1333, unit: 'bunch' }, // 40 g per person
+      { itemName: 'Ground Crayfish', baseQty: 0.1333, unit: 'cups' }, // 8 g per person
+      { itemName: 'Red Onions', baseQty: 0.04, unit: 'heap' }, // 20 g per person
+      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 0.1, unit: 'heap' }, // 30 g per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Boil yam cubes with blended pepper, onions, crayfish, and palm oil.',
@@ -991,17 +1004,17 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_spaghetti_jollof',
     name: 'Spaghetti Jollof & Panla Fish',
     periods: ['Lunch', 'Dinner'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 25,
     batchFriendly: false,
     ingredients: [
-      { itemName: 'Spaghetti (500g Pack)', baseQty: 1, unit: 'pack' },
-      { itemName: 'Tomato Paste (70g Sachet)', baseQty: 2, unit: 'sachet' },
-      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.2, unit: 'bottle' },
-      { itemName: 'Panla / Hake Fish (Budget)', baseQty: 1, unit: 'pieces' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Spaghetti (500g Pack)', baseQty: 0.25, unit: 'pack' }, // 125 g per person
+      { itemName: 'Tomato Paste (70g Sachet)', baseQty: 0.25, unit: 'sachet' }, // 17.5 g per person
+      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 0.1333, unit: 'heap' }, // 40 g per person
+      { itemName: 'Red Onions', baseQty: 0.05, unit: 'heap' }, // 25 g per person
+      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Panla / Hake Fish (Budget)', baseQty: 0.25, unit: 'pieces' }, // 150 g per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Parboil spaghetti for 5 minutes and drain.',
@@ -1020,10 +1033,10 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     prepMinutes: 12,
     batchFriendly: false,
     ingredients: [
-      { itemName: 'Instant Noodles (Super Pack)', baseQty: 2, unit: 'pieces' },
-      { itemName: 'Eggs (Fresh Poultry)', baseQty: 1, unit: 'pieces' },
-      { itemName: 'Red Onions', baseQty: 0.25, unit: 'heap' },
-      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.25, unit: 'bunch' },
+      { itemName: 'Instant Noodles (Super Pack)', baseQty: 1, unit: 'pieces' }, // 1 pack per person
+      { itemName: 'Eggs (Fresh Poultry)', baseQty: 1, unit: 'pieces' }, // 1 egg per person
+      { itemName: 'Red Onions', baseQty: 0.04, unit: 'heap' }, // 20 g per person
+      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.1, unit: 'bunch' }, // 30 g per person
     ],
     cookingSteps: [
       'Simmer noodles with sliced onions and seasoning pack for 3 minutes.',
@@ -1038,14 +1051,14 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_bread_egg',
     name: 'Toasted Bread & Spiced Omelette',
     periods: ['Breakfast'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 10,
     batchFriendly: false,
     ingredients: [
-      { itemName: 'Agege / Sliced Bread (Loaf)', baseQty: 0.5, unit: 'pieces' },
-      { itemName: 'Eggs (Fresh Poultry)', baseQty: 3, unit: 'pieces' },
-      { itemName: 'Red Onions', baseQty: 0.25, unit: 'heap' },
-      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.1, unit: 'bottle' },
+      { itemName: 'Agege / Sliced Bread (Loaf)', baseQty: 0.25, unit: 'pieces' }, // 150 g per person
+      { itemName: 'Eggs (Fresh Poultry)', baseQty: 1.5, unit: 'pieces' }, // 1.5 eggs per person
+      { itemName: 'Red Onions', baseQty: 0.04, unit: 'heap' }, // 20 g per person
+      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.0133, unit: 'bottle' }, // 10 ml per person
     ],
     cookingSteps: [
       'Whisk eggs with diced onions, pinch of salt, and pepper.',
@@ -1060,14 +1073,14 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_pap_plantain',
     name: 'Hot Ogi (Pap) & Fried Ripe Plantain',
     periods: ['Breakfast'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 15,
     batchFriendly: false,
     ingredients: [
-      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 2, unit: 'sachet' },
-      { itemName: 'Ripe Plantain', baseQty: 0.5, unit: 'bunch' },
-      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.15, unit: 'bottle' },
-      { itemName: 'Roasted Groundnut & Milk Sachet', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 1, unit: 'sachet' }, // 1 wrap per person
+      { itemName: 'Ripe Plantain', baseQty: 0.2, unit: 'bunch' }, // 1 finger per person
+      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Roasted Groundnut & Milk Sachet', baseQty: 0.5, unit: 'sachet' }, // ½ sachet per person
     ],
     cookingSteps: [
       'Dissolve fresh ogi in cold water, then pour boiling water slowly while stirring until thick and glossy.',
@@ -1086,8 +1099,8 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     prepMinutes: 5,
     batchFriendly: false,
     ingredients: [
-      { itemName: 'Garri (Ijebu / Yellow)', baseQty: 0.35, unit: 'derica' },
-      { itemName: 'Roasted Groundnut & Milk Sachet', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Garri (Ijebu / Yellow)', baseQty: 0.1538, unit: 'derica' }, // 100 g per person
+      { itemName: 'Roasted Groundnut & Milk Sachet', baseQty: 1, unit: 'sachet' }, // 1 sachet per person
     ],
     cookingSteps: [
       'Pour crunchy Ijebu garri into a bowl of cold water, skim any chaff, add roasted groundnuts and milk.',
@@ -1101,17 +1114,17 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_okro_eba',
     name: 'Okro & Ugu Soup with Eba (Garri)',
     periods: ['Lunch', 'Dinner'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 20,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Fresh Okro', baseQty: 1, unit: 'heap' },
-      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.5, unit: 'bunch' },
-      { itemName: 'Panla / Hake Fish (Budget)', baseQty: 1, unit: 'pieces' },
-      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.2, unit: 'bottle' },
-      { itemName: 'Ground Crayfish', baseQty: 0.5, unit: 'cups' },
-      { itemName: 'Garri (Ijebu / Yellow)', baseQty: 0.5, unit: 'derica' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Fresh Okro', baseQty: 0.25, unit: 'heap' }, // 75 g per person
+      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.1, unit: 'bunch' }, // 30 g per person
+      { itemName: 'Panla / Hake Fish (Budget)', baseQty: 0.25, unit: 'pieces' }, // 150 g per person
+      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Ground Crayfish', baseQty: 0.1333, unit: 'cups' }, // 8 g per person
+      { itemName: 'Garri (Ijebu / Yellow)', baseQty: 0.1538, unit: 'derica' }, // 100 g per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Simmer Panla fish, crayfish, palm oil, and seasoning in a small pot of stock.',
@@ -1126,17 +1139,17 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_veg_jollof_vegan',
     name: 'Vegetable Coconut-Free Jollof Rice & Beans',
     periods: ['Lunch', 'Dinner'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 45,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Rice (Local / Long Grain)', baseQty: 0.75, unit: 'derica' },
-      { itemName: 'Honey Beans (Oloyin)', baseQty: 0.25, unit: 'derica' },
-      { itemName: 'Fresh Tomatoes', baseQty: 0.4, unit: 'paint rubber' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.2, unit: 'bottle' },
-      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.5, unit: 'bunch' },
-      { itemName: 'Ripe Plantain', baseQty: 0.5, unit: 'bunch' },
+      { itemName: 'Rice (Local / Long Grain)', baseQty: 0.1059, unit: 'derica' }, // 90 g per person
+      { itemName: 'Honey Beans (Oloyin)', baseQty: 0.05, unit: 'derica' }, // 40 g per person
+      { itemName: 'Fresh Tomatoes', baseQty: 0.025, unit: 'paint rubber' }, // 100 g per person
+      { itemName: 'Red Onions', baseQty: 0.05, unit: 'heap' }, // 25 g per person
+      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.1, unit: 'bunch' }, // 30 g per person
+      { itemName: 'Ripe Plantain', baseQty: 0.2, unit: 'bunch' }, // 1 finger per person
     ],
     cookingSteps: [
       'Boil beans until 80% tender, then cook together in spiced tomato pepper sauce with parboiled rice.',
@@ -1151,17 +1164,17 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_chicken_stew_rice',
     name: 'Steamed Rice & Chicken Pepper Stew',
     periods: ['Lunch', 'Dinner'],
-    baseServings: 3,
+    baseServings: 1,
     prepMinutes: 45,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Rice (Local / Long Grain)', baseQty: 1.25, unit: 'derica' },
-      { itemName: 'Chicken (Frozen Cuts)', baseQty: 1, unit: 'kg' },
-      { itemName: 'Fresh Tomatoes', baseQty: 0.75, unit: 'paint rubber' },
-      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 1, unit: 'heap' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
-      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.3, unit: 'bottle' },
-      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Rice (Local / Long Grain)', baseQty: 0.1412, unit: 'derica' }, // 120 g per person
+      { itemName: 'Chicken (Frozen Cuts)', baseQty: 0.15, unit: 'kg' }, // 150 g per person
+      { itemName: 'Fresh Tomatoes', baseQty: 0.03, unit: 'paint rubber' }, // 120 g per person
+      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 0.1333, unit: 'heap' }, // 40 g per person
+      { itemName: 'Red Onions', baseQty: 0.05, unit: 'heap' }, // 25 g per person
+      { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Seasoning Cubes & Salt Pack', baseQty: 0.05, unit: 'sachet' }, // ½ cube per person
     ],
     cookingSteps: [
       'Season and steam chicken with onions until tender; reserve rich chicken stock.',
@@ -1177,15 +1190,15 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_veg_porridge_vegan',
     name: 'Plant-Based Yam & Ugu Porridge',
     periods: ['Breakfast', 'Lunch', 'Dinner'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 25,
     batchFriendly: true,
     ingredients: [
-      { itemName: 'Yam (Medium Tuber)', baseQty: 0.75, unit: 'tuber' },
-      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.2, unit: 'bottle' },
-      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.75, unit: 'bunch' },
-      { itemName: 'Fresh Tomatoes', baseQty: 0.25, unit: 'paint rubber' },
-      { itemName: 'Red Onions', baseQty: 0.5, unit: 'heap' },
+      { itemName: 'Yam (Medium Tuber)', baseQty: 0.15, unit: 'tuber' }, // 300 g per person
+      { itemName: 'Red Palm Oil (75cl Bottle)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
+      { itemName: 'Ugu (Fluted Pumpkin Leaves)', baseQty: 0.1667, unit: 'bunch' }, // 50 g per person
+      { itemName: 'Fresh Tomatoes', baseQty: 0.015, unit: 'paint rubber' }, // 60 g per person
+      { itemName: 'Red Onions', baseQty: 0.04, unit: 'heap' }, // 20 g per person
     ],
     cookingSteps: [
       'Boil cubed yam with chopped tomatoes, onions, salt, and red palm oil until thick.',
@@ -1200,12 +1213,12 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     id: 'meal_fruit_snack_pap',
     name: 'Warm Ogi & Fresh Sweet Oranges',
     periods: ['Breakfast'],
-    baseServings: 2,
+    baseServings: 1,
     prepMinutes: 10,
     batchFriendly: false,
     ingredients: [
-      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 2, unit: 'sachet' },
-      { itemName: 'Sweet Oranges / Watermelon Slice', baseQty: 1, unit: 'heap' },
+      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 1, unit: 'sachet' }, // 1 wrap per person
+      { itemName: 'Sweet Oranges / Watermelon Slice', baseQty: 0.4, unit: 'heap' }, // 2 oranges per person
     ],
     cookingSteps: [
       'Prepare smooth warm ogi with boiling water.',

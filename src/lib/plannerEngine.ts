@@ -58,7 +58,8 @@ export interface GeneratedPlanResult {
 }
 
 export function formatNaira(amount: number): string {
-  return `₦${Math.round(amount).toLocaleString('en-NG')}`;
+  const v = Math.round(amount);
+  return `${v < 0 ? '-' : ''}₦${Math.abs(v).toLocaleString('en-NG')}`;
 }
 
 export interface MealCostBreakdown {
@@ -229,11 +230,20 @@ export function lookupItemPrice(
   };
 }
 
-function roundPracticalQty(raw: number, unit: string): number {
+/**
+ * Round a needed amount up to what a market will actually sell:
+ * whole pieces, tubers, sachets and packs; half dericas/mudus of grain; and
+ * quarter heaps, bunches, cups, bottles, kg or paint rubbers (sellers portion
+ * these, e.g. "₦200 of ugu" or a small nylon of oil).
+ */
+export function roundPracticalQty(raw: number, unit: string): number {
   if (unit === 'pieces' || unit === 'tuber' || unit === 'sachet' || unit === 'pack') {
-    return Math.max(1, Math.ceil(raw));
+    return Math.max(1, Math.ceil(raw - 1e-9));
   }
-  return Math.max(0.5, Math.ceil(raw * 2) / 2);
+  if (unit === 'derica' || unit === 'mudu') {
+    return Math.max(0.5, Math.ceil(raw * 2 - 1e-9) / 2);
+  }
+  return Math.max(0.25, Math.ceil(raw * 4 - 1e-9) / 4);
 }
 
 export function recalculateGroceryTotals(
