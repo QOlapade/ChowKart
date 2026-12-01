@@ -1,19 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import {
-  collection,
-  doc,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
+import React, { useCallback, useEffect, useState } from 'react';
 import { BadgeCheck, Check, Flag, ShieldAlert, Store, X } from 'lucide-react';
 import { DEFAULT_MARKET_ID, NIGERIAN_STATES } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import { formatNaira } from '../lib/plannerEngine';
 import type { GroceryCategory, PriceContribution } from '../types/chowkart';
 
@@ -45,18 +35,22 @@ export const AdminPricesPage: React.FC = () => {
   const [newMktPartnerStatus, setNewMktPartnerStatus] = useState<'Partnered' | 'Pending' | 'Baseline'>('Partnered');
   const [newMktVendors, setNewMktVendors] = useState(1);
 
+  const loadContributions = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('price_contributions')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) {
+      console.error('Could not load price reports', error.message);
+      return;
+    }
+    setContributions((data || []).map((r) => fromRow<PriceContribution>(r)));
+  }, []);
+
   useEffect(() => {
     if (!isAdmin || !user) return;
-    const q = query(collection(db, 'priceContributions'), orderBy('createdAt', 'desc'));
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        setContributions(snap.docs.map((d) => d.data() as PriceContribution));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'priceContributions')
-    );
-    return () => unsub();
-  }, [isAdmin, user]);
+    void loadContributions();
+  }, [isAdmin, user, loadContributions]);
 
   if (!isAdmin) {
     return (
@@ -75,38 +69,41 @@ export const AdminPricesPage: React.FC = () => {
     status: 'approved' | 'rejected' | 'flagged'
   ) => {
     try {
-      await updateDoc(doc(db, 'priceContributions', c.id), {
-        moderationStatus: status,
-        updatedAt: serverTimestamp(),
-      });
+      const { error: modError } = await supabase
+        .from('price_contributions')
+        .update({ moderation_status: status })
+        .eq('id', c.id);
+      throwDbError(modError, 'update', 'price_contributions');
+      setContributions((prev) => prev.map((x) => (x.id === c.id ? { ...x, moderationStatus: status } : x)));
 
       if (status === 'approved') {
         const matchedMarket =
           markets.find((m) => m.name.toLowerCase() === c.marketName.toLowerCase()) || markets[0];
         const priceId = `vp_${c.id}`;
-        await setDoc(doc(db, 'marketPrices', priceId), {
-          id: priceId,
-          marketId: matchedMarket.id,
-          marketName: c.marketName,
-          locationArea: c.locationArea,
-          foodItemName: c.itemName,
-          category: c.category || 'Grains & Staples',
-          unit: c.unit,
-          priceMin: c.priceMin,
-          priceMax: c.priceMax,
-          previousPriceAvg: null,
-          priceTrend: 'stable',
-          verificationStatus: 'Verified Price',
-          sourceLabel: `Verified Price · ${c.marketName}`,
-          recordedAt: c.dateObserved,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        const { error: priceIdError } = await supabase.from('market_prices').upsert(
+          toRow({
+            id: priceId,
+            marketId: matchedMarket.id,
+            marketName: c.marketName,
+            locationArea: c.locationArea,
+            foodItemName: c.itemName,
+            category: c.category || 'Grains & Staples',
+            unit: c.unit,
+            priceMin: c.priceMin,
+            priceMax: c.priceMax,
+            previousPriceAvg: null,
+            priceTrend: 'stable',
+            verificationStatus: 'Verified Price',
+            sourceLabel: `Verified Price · ${c.marketName}`,
+            recordedAt: c.dateObserved,
+          })
+        );
+        throwDbError(priceIdError, 'save', 'market_prices');
         await refreshMarketsAndPrices();
       }
       setStatusMsg(`Submission for ${c.itemName} marked as ${status}.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `priceContributions/${c.id}`);
+      setStatusMsg(err instanceof Error ? `Could not save: ${err.message}` : 'Could not save. Please try again.');
     }
   };
 
@@ -116,29 +113,30 @@ export const AdminPricesPage: React.FC = () => {
     const mkt = markets.find((m) => m.id === mktId) || markets[0];
     const id = `mp_${Date.now()}`;
     try {
-      await setDoc(doc(db, 'marketPrices', id), {
-        id,
-        marketId: mkt.id,
-        marketName: mkt.name,
-        locationArea: `${mkt.area}, ${mkt.state}`,
-        foodItemName: itemName.trim(),
-        category,
-        unit,
-        priceMin: Number(priceMin),
-        priceMax: Math.max(Number(priceMin), Number(priceMax)),
-        previousPriceAvg: null,
-        priceTrend: 'stable',
-        verificationStatus,
-        sourceLabel: `${verificationStatus} · ${mkt.name}`,
-        recordedAt: new Date().toISOString().slice(0, 10),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const { error: idError } = await supabase.from('market_prices').upsert(
+        toRow({
+          id,
+          marketId: mkt.id,
+          marketName: mkt.name,
+          locationArea: `${mkt.area}, ${mkt.state}`,
+          foodItemName: itemName.trim(),
+          category,
+          unit,
+          priceMin: Number(priceMin),
+          priceMax: Math.max(Number(priceMin), Number(priceMax)),
+          previousPriceAvg: null,
+          priceTrend: 'stable',
+          verificationStatus,
+          sourceLabel: `${verificationStatus} · ${mkt.name}`,
+          recordedAt: new Date().toISOString().slice(0, 10),
+        })
+      );
+      throwDbError(idError, 'save', 'market_prices');
       await refreshMarketsAndPrices();
       setItemName('');
       setStatusMsg(`Published verified price record for ${mkt.name}.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `marketPrices/${id}`);
+      setStatusMsg(err instanceof Error ? `Could not save: ${err.message}` : 'Could not save. Please try again.');
     }
   };
 
@@ -148,28 +146,29 @@ export const AdminPricesPage: React.FC = () => {
     const stateMeta = NIGERIAN_STATES.find((s) => s.state === newMktState);
     const id = `mkt_${Date.now()}`;
     try {
-      await setDoc(doc(db, 'markets', id), {
-        id,
-        name: newMktName.trim(),
-        type: newMktType,
-        state: newMktState,
-        city: stateMeta?.capitalOrHub || newMktState,
-        area: newMktArea.trim(),
-        ...(newMktAddress.trim() ? { address: newMktAddress.trim() } : {}),
-        partnerStatus: newMktPartnerStatus,
-        isVerified: newMktPartnerStatus === 'Partnered',
-        verifiedVendorsCount: Math.max(0, Math.min(20, Number(newMktVendors) || 1)),
-        lastUpdated: new Date().toISOString().slice(0, 10),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const { error: idError } = await supabase.from('markets').upsert(
+        toRow({
+          id,
+          name: newMktName.trim(),
+          type: newMktType,
+          state: newMktState,
+          city: stateMeta?.capitalOrHub || newMktState,
+          area: newMktArea.trim(),
+          ...(newMktAddress.trim() ? { address: newMktAddress.trim() } : {}),
+          partnerStatus: newMktPartnerStatus,
+          isVerified: newMktPartnerStatus === 'Partnered',
+          verifiedVendorsCount: Math.max(0, Math.min(20, Number(newMktVendors) || 1)),
+          lastUpdated: new Date().toISOString().slice(0, 10),
+        })
+      );
+      throwDbError(idError, 'save', 'markets');
       await refreshMarketsAndPrices();
       setNewMktName('');
       setNewMktArea('');
       setNewMktAddress('');
       setStatusMsg(`${newMktName.trim()} (${newMktState}) onboarded to ChowKart nationwide directory.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `markets/${id}`);
+      setStatusMsg(err instanceof Error ? `Could not save: ${err.message}` : 'Could not save. Please try again.');
     }
   };
 

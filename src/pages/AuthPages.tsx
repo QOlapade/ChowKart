@@ -32,8 +32,7 @@ export const LoginPage: React.FC = () => {
     setError(null);
     setBusy(true);
     try {
-      await loginWithGoogle();
-      navigate('/home');
+      await loginWithGoogle(); // the browser now goes to Google and comes back signed in
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in could not complete.');
     } finally {
@@ -209,6 +208,7 @@ export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState('');
+  const [confirmSentTo, setConfirmSentTo] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -223,8 +223,9 @@ export const RegisterPage: React.FC = () => {
     setError(null);
     setBusy(true);
     try {
-      await registerWithEmail(fullName, email, password);
-      navigate('/onboarding');
+      const { needsEmailConfirmation } = await registerWithEmail(fullName, email, password);
+      if (needsEmailConfirmation) setConfirmSentTo(email.trim());
+      else navigate('/onboarding');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create your account.');
     } finally {
@@ -236,8 +237,7 @@ export const RegisterPage: React.FC = () => {
     setError(null);
     setBusy(true);
     try {
-      await loginWithGoogle();
-      navigate('/onboarding');
+      await loginWithGoogle(); // the browser now goes to Google and comes back signed in
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-up could not complete.');
     } finally {
@@ -308,6 +308,16 @@ export const RegisterPage: React.FC = () => {
                 </p>
               </div>
 
+              {confirmSentTo && (
+                <div
+                  role="status"
+                  className="rounded-2xl border border-[var(--ck-primary)] p-3.5 text-xs font-medium"
+                  style={{ backgroundColor: 'var(--ck-success-bg)', color: 'var(--ck-success-text)' }}
+                >
+                  Almost there! We sent a confirmation link to {confirmSentTo}. Open it on this device, then you
+                  will be signed in.
+                </div>
+              )}
               {error && (
                 <div
                   role="alert"

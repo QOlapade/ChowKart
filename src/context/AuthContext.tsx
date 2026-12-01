@@ -1,30 +1,11 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import {
-  createUserWithEmailAndPassword,
-  onAuthStateChanged,
-  sendEmailVerification,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-  updateProfile,
-  type User,
-} from 'firebase/auth';
-import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import {
-  ADMIN_EMAIL,
-  auth,
-  db,
-  googleProvider,
-  handleFirestoreError,
-  OperationType,
-} from '../lib/firebase';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { supabase, supabaseConfigured, throwDbError, toAppUser, toRow, fromRow, type AppUser } from '../lib/supabase';
 import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
 import type { ThemeId, UserProfile } from '../types/chowkart';
 
 interface AuthContextValue {
-  user: User | null;
+  user: AppUser | null;
   profile: UserProfile | null;
   isGuest: boolean;
   isAdmin: boolean;
@@ -32,10 +13,14 @@ interface AuthContextValue {
   profileLoading: boolean;
   enterGuestMode: () => void;
   exitGuestMode: () => void;
-  registerWithEmail: (fullName: string, email: string, password: string) => Promise<void>;
+  /** Resolves to true when the user must confirm their email before signing in. */
+  registerWithEmail: (fullName: string, email: string, password: string) => Promise<{ needsEmailConfirmation: boolean }>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
+  updatePassword: (newPassword: string) => Promise<void>;
+  /** True after the user opened a password-reset link from their email. */
+  passwordRecovery: boolean;
   resendVerificationEmail: () => Promise<void>;
   logout: () => Promise<void>;
   saveUserProfile: (patch: Partial<UserProfile>) => Promise<void>;
@@ -78,9 +63,45 @@ export function buildDefaultProfile(
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const PROFILE_KEYS: Array<keyof UserProfile> = [
+  'fullName',
+  'email',
+  'themePreference',
+  'customThemeColor',
+  'locationState',
+  'locationCity',
+  'locationArea',
+  'preferredMarketId',
+  'preferredMarketName',
+  'householdAdults',
+  'householdChildren',
+  'defaultBudgetNgn',
+  'defaultDurationDays',
+  'pantryItems',
+  'allergies',
+  'dislikes',
+  'dietType',
+  'foodNotes',
+  'onboardingCompleted',
+  'deletionRequested',
+];
+
+function profileFromRow(row: Record<string, unknown>): UserProfile {
+  const { id, ...rest } = fromRow<UserProfile & { id: string }>(row);
+  return { ...rest, uid: id };
+}
+
+function cleanProfilePatch(patch: Partial<UserProfile>): Partial<UserProfile> {
+  const clean: Partial<UserProfile> = {};
+  for (const k of PROFILE_KEYS) {
+    if (patch[k] !== undefined) (clean as Record<string, unknown>)[k] = patch[k];
+  }
+  return clean;
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { theme, customColor, setTheme, setCustomTheme } = useTheme();
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AppUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isGuest, setIsGuest] = useState<boolean>(() => {
     try {
@@ -92,6 +113,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAdmin, setIsAdmin] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
+
+  // Keep the latest theme in a ref so loading a profile doesn't re-run auth effects.
+  const themeRef = useRef({ theme, customColor });
+  themeRef.current = { theme, customColor };
+
+  const applyTheme = useCallback(
+    (p: Pick<UserProfile, 'themePreference' | 'customThemeColor'>) => {
+      if (p.themePreference === 'custom' && p.customThemeColor) setCustomTheme(p.customThemeColor);
+      else if (p.themePreference && p.themePreference !== 'custom') setTheme(p.themePreference);
+    },
+    [setTheme, setCustomTheme]
+  );
 
   useEffect(() => {
     if (isGuest && !user) {
@@ -100,11 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (raw) {
           const parsed = JSON.parse(raw) as UserProfile;
           setProfile(parsed);
-          if (parsed.themePreference === 'custom' && parsed.customThemeColor) {
-            setCustomTheme(parsed.customThemeColor);
-          } else if (parsed.themePreference) {
-            setTheme(parsed.themePreference);
-          }
+          applyTheme(parsed);
         } else {
           setProfile(buildDefaultProfile('guest', 'Guest Preview', '', theme, customColor));
         }
@@ -113,101 +143,99 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setProfileLoading(false);
     }
-  }, [isGuest, user, setTheme, setCustomTheme, theme, customColor]);
+  }, [isGuest, user, applyTheme, theme, customColor]);
+
+  /** Load (or, if the sign-up trigger hasn't run yet, create) the user's profile. */
+  const loadProfile = useCallback(
+    async (appUser: AppUser) => {
+      setProfileLoading(true);
+      try {
+        const [{ data: row, error }, { data: adminRow }] = await Promise.all([
+          supabase.from('profiles').select('*').eq('id', appUser.uid).maybeSingle(),
+          supabase.from('admins').select('user_id').eq('user_id', appUser.uid).maybeSingle(),
+        ]);
+        setIsAdmin(Boolean(adminRow));
+        throwDbError(error, 'read', 'profiles');
+
+        if (row) {
+          const loaded = profileFromRow(row);
+          setProfile(loaded);
+          applyTheme(loaded);
+          return;
+        }
+
+        const { theme: t, customColor: c } = themeRef.current;
+        const initial = buildDefaultProfile(
+          appUser.uid,
+          appUser.displayName || appUser.email?.split('@')[0] || 'ChowKart Shopper',
+          appUser.email || '',
+          t,
+          c
+        );
+        const { error: insertError } = await supabase
+          .from('profiles')
+          .upsert(toRow({ ...initial, id: initial.uid }, ['uid']), { onConflict: 'id', ignoreDuplicates: true });
+        throwDbError(insertError, 'create', 'profiles');
+        setProfile(initial);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setProfileLoading(false);
+        setAuthReady(true);
+      }
+    },
+    [applyTheme]
+  );
 
   useEffect(() => {
-    let unsubProfile: (() => void) | null = null;
+    if (!supabaseConfigured) {
+      setAuthReady(true);
+      setProfileLoading(false);
+      return;
+    }
 
-    const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (unsubProfile) {
-        unsubProfile();
-        unsubProfile = null;
-      }
+    let currentUid: string | null = null;
 
-      setUser(firebaseUser);
-
-      if (!firebaseUser) {
+    const handleSession = (sessionUser: import('@supabase/supabase-js').User | null) => {
+      if (!sessionUser) {
+        currentUid = null;
+        setUser(null);
         setIsAdmin(false);
-        if (!isGuest) {
-          setProfile(null);
+        let guest = false;
+        try {
+          guest = sessionStorage.getItem('chowkart_guest_mode') === 'true';
+        } catch {
+          // ignore
         }
+        if (!guest) setProfile(null);
         setAuthReady(true);
         setProfileLoading(false);
         return;
       }
 
+      const appUser = toAppUser(sessionUser);
+      setUser(appUser);
       setIsGuest(false);
       try {
         sessionStorage.removeItem('chowkart_guest_mode');
       } catch {
         // ignore
       }
-
-      let adminFlag =
-        firebaseUser.email?.toLowerCase() === ADMIN_EMAIL && Boolean(firebaseUser.emailVerified);
-      if (!adminFlag) {
-        try {
-          const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
-          adminFlag = adminSnap.exists();
-        } catch {
-          adminFlag = false;
-        }
+      // Token refreshes fire this too; only reload the profile for a new user.
+      if (currentUid !== appUser.uid) {
+        currentUid = appUser.uid;
+        // Run outside the auth callback (Supabase advises against awaiting in it).
+        setTimeout(() => void loadProfile(appUser), 0);
       }
-      setIsAdmin(adminFlag);
+    };
 
-      setProfileLoading(true);
-      const userPath = `users/${firebaseUser.uid}`;
-      const userRef = doc(db, 'users', firebaseUser.uid);
-
-      unsubProfile = onSnapshot(
-        userRef,
-        async (snap) => {
-          if (snap.exists()) {
-            const data = snap.data() as UserProfile;
-            setProfile(data);
-            if (data.themePreference === 'custom' && data.customThemeColor) {
-              setCustomTheme(data.customThemeColor);
-            } else if (data.themePreference) {
-              setTheme(data.themePreference);
-            }
-            setProfileLoading(false);
-            setAuthReady(true);
-          } else {
-            const initial = buildDefaultProfile(
-              firebaseUser.uid,
-              firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'ChowKart Shopper',
-              firebaseUser.email || '',
-              theme,
-              customColor
-            );
-            try {
-              await setDoc(userRef, {
-                ...initial,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-              setProfile(initial);
-            } catch (err) {
-              handleFirestoreError(err, OperationType.CREATE, userPath);
-            } finally {
-              setProfileLoading(false);
-              setAuthReady(true);
-            }
-          }
-        },
-        (error) => {
-          setProfileLoading(false);
-          setAuthReady(true);
-          handleFirestoreError(error, OperationType.GET, userPath);
-        }
-      );
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
+      handleSession(session?.user ?? null);
     });
 
-    return () => {
-      unsubAuth();
-      if (unsubProfile) unsubProfile();
-    };
-  }, [isGuest, setTheme, setCustomTheme, theme, customColor]);
+    return () => sub.subscription.unsubscribe();
+  }, [loadProfile]);
 
   const enterGuestMode = useCallback(() => {
     setIsGuest(true);
@@ -237,45 +265,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const registerWithEmail = useCallback(
     async (fullName: string, email: string, password: string) => {
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      await updateProfile(cred.user, { displayName: fullName.trim() });
-      const userRef = doc(db, 'users', cred.user.uid);
-      const initial = buildDefaultProfile(cred.user.uid, fullName, email, theme, customColor);
-      try {
-        await setDoc(userRef, {
-          ...initial,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `users/${cred.user.uid}`);
-      }
-      try {
-        await sendEmailVerification(cred.user);
-      } catch {
-        // non-blocking verification email send
-      }
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/`,
+          data: {
+            full_name: fullName.trim().slice(0, 100),
+            theme_preference: theme,
+            custom_theme_color: theme === 'custom' ? customColor : null,
+          },
+        },
+      });
+      if (error) throw error;
+      // No session means Supabase is waiting for the user to confirm their email.
+      return { needsEmailConfirmation: !data.session };
     },
     [theme, customColor]
   );
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
-    await signInWithEmailAndPassword(auth, email.trim(), password);
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) throw error;
   }, []);
 
   const loginWithGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/` },
+    });
+    if (error) throw error;
   }, []);
 
   const sendResetEmail = useCallback(async (email: string) => {
-    await sendPasswordResetEmail(auth, email.trim());
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (error) throw error;
+  }, []);
+
+  const updatePassword = useCallback(async (newPassword: string) => {
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+    setPasswordRecovery(false);
   }, []);
 
   const resendVerificationEmail = useCallback(async () => {
-    if (auth.currentUser) {
-      await sendEmailVerification(auth.currentUser);
-    }
-  }, []);
+    if (!user?.email) return;
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: user.email,
+      options: { emailRedirectTo: `${window.location.origin}/` },
+    });
+    if (error) throw error;
+  }, [user]);
 
   const logout = useCallback(async () => {
     setIsGuest(false);
@@ -284,19 +327,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     }
-    if (auth.currentUser) {
-      await signOut(auth);
-    }
+    if (user) await supabase.auth.signOut();
     setProfile(null);
-  }, []);
+  }, [user]);
 
   const saveUserProfile = useCallback(
     async (patch: Partial<UserProfile>) => {
-      if (patch.themePreference === 'custom' && patch.customThemeColor) {
-        setCustomTheme(patch.customThemeColor);
-      } else if (patch.themePreference) {
-        setTheme(patch.themePreference);
-      }
+      applyTheme({
+        themePreference: patch.themePreference as ThemeId,
+        customThemeColor: patch.customThemeColor,
+      });
 
       if (isGuest || !user) {
         setProfile((prev) => {
@@ -314,51 +354,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      const cleanPatch: Record<string, unknown> = {};
-      const allowedKeys: Array<keyof UserProfile> = [
-        'fullName',
-        'email',
-        'themePreference',
-        'customThemeColor',
-        'locationState',
-        'locationCity',
-        'locationArea',
-        'preferredMarketId',
-        'preferredMarketName',
-        'householdAdults',
-        'householdChildren',
-        'defaultBudgetNgn',
-        'defaultDurationDays',
-        'pantryItems',
-        'allergies',
-        'dislikes',
-        'dietType',
-        'foodNotes',
-        'onboardingCompleted',
-        'deletionRequested',
-      ];
-      for (const k of allowedKeys) {
-        if (patch[k] !== undefined) {
-          cleanPatch[k] = patch[k];
-        }
-      }
-
-      const userPath = `users/${user.uid}`;
-      try {
-        await updateDoc(doc(db, 'users', user.uid), {
-          ...cleanPatch,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, userPath);
+      const clean = cleanProfilePatch(patch);
+      // Show the change straight away; roll back if the save fails.
+      let previous: UserProfile | null = null;
+      setProfile((prev) => {
+        previous = prev;
+        return prev ? { ...prev, ...clean } : prev;
+      });
+      const { error } = await supabase.from('profiles').update(toRow(clean)).eq('id', user.uid);
+      if (error) {
+        setProfile(previous);
+        throwDbError(error, 'update', 'profiles');
       }
     },
-    [isGuest, setTheme, setCustomTheme, theme, customColor, user]
+    [applyTheme, isGuest, theme, customColor, user]
   );
 
   const getIdToken = useCallback(async () => {
-    if (!auth.currentUser) return null;
-    return auth.currentUser.getIdToken();
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token ?? null;
   }, []);
 
   return (
@@ -376,6 +390,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithEmail,
         loginWithGoogle,
         sendResetEmail,
+        updatePassword,
+        passwordRecovery,
         resendVerificationEmail,
         logout,
         saveUserProfile,

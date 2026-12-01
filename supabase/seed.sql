@@ -1,0 +1,29 @@
+-- Seed data: the 22 starting shops. Sample prices ship inside the app
+-- (src/data/nigerianCatalog.ts); the database only holds real prices that
+-- admins enter, which replace the sample ones with the same id.
+
+insert into public.markets (id, name, type, state, city, area, address, partner_status, is_verified, verified_vendors_count, last_updated) values
+  ('mkt_mile12_lagos', 'Mile 12 International Market', 'Open Market', 'Lagos', 'Lagos', 'Ketu / Mile 12 / Ikorodu', null, 'Baseline', true, 6, '2026-11-26'),
+  ('mkt_shoprite_ikeja', 'Shoprite (Ikeja City Mall)', 'Supermarket', 'Lagos', 'Lagos', 'Ikeja / Ojodu / Berger', null, 'Baseline', true, 1, '2026-11-26'),
+  ('mkt_prince_ebeano_lekki', 'Prince Ebeano Supermarket (Lekki)', 'Supermarket', 'Lagos', 'Lagos', 'Lekki / Victoria Island / Ajah', null, 'Baseline', true, 1, '2026-11-25'),
+  ('mkt_spar_vi', 'SPAR Nigeria (Victoria Island)', 'Supermarket', 'Lagos', 'Lagos', 'Lekki / Victoria Island / Ajah', null, 'Baseline', true, 1, '2026-11-25'),
+  ('mkt_hubmart_yaba', 'Hubmart / Justrite (Yaba & Surulere)', 'Supermarket', 'Lagos', 'Lagos', 'Yaba / Surulere', null, 'Baseline', true, 2, '2026-11-25'),
+  ('mkt_tejuosho_yaba', 'Tejuosho / Oyingbo Market', 'Open Market', 'Lagos', 'Lagos', 'Yaba / Surulere', null, 'Baseline', true, 4, '2026-11-24'),
+  ('mkt_market_square_festac', 'Market Square (Festac)', 'Supermarket', 'Lagos', 'Lagos', 'Festac / Amuwo-Odofin', null, 'Baseline', true, 1, '2026-11-25'),
+  ('mkt_jendol_abule_egba', 'Jendol Superstores (Lagos Mainland)', 'Supermarket', 'Lagos', 'Lagos', 'Ikeja / Ojodu / Berger', null, 'Baseline', true, 1, '2026-11-25'),
+  ('mkt_iyana_iba', 'Iyana-Ìba Market', 'Open Market', 'Lagos', 'Lagos', 'Ojo / Iyana-Ìba', null, 'Baseline', true, 4, '2026-11-24'),
+  ('mkt_bokku_lagos', 'Bokku! Mart (Neighbourhood Outlets)', 'Mini-Mart', 'Lagos', 'Lagos', 'Ojo / Iyana-Ìba', null, 'Baseline', true, 2, '2026-11-25'),
+  ('mkt_wuse_abuja', 'Wuse Market', 'Open Market', 'FCT Abuja', 'Abuja', 'Wuse / Garki / Maitama', null, 'Baseline', true, 4, '2026-11-26'),
+  ('mkt_next_cash_abuja', 'Next Cash & Carry (Abuja)', 'Supermarket', 'FCT Abuja', 'Abuja', 'Gwarinpa / Kubwa / Utako', null, 'Baseline', true, 1, '2026-11-25'),
+  ('mkt_sahad_abuja', 'Sahad Stores (Garki / Central)', 'Supermarket', 'FCT Abuja', 'Abuja', 'Wuse / Garki / Maitama', null, 'Baseline', true, 1, '2026-11-25'),
+  ('mkt_mile1_ph', 'Mile 1 / Creek Road Market', 'Open Market', 'Rivers', 'Port Harcourt', 'GRA / Rumukrushi / Mile 1', null, 'Baseline', true, 3, '2026-11-24'),
+  ('mkt_market_square_ph', 'Market Square (Port Harcourt)', 'Supermarket', 'Rivers', 'Port Harcourt', 'GRA / Rumukrushi / Mile 1', null, 'Baseline', true, 1, '2026-11-25'),
+  ('mkt_bodija_ibadan', 'Bodija Market', 'Open Market', 'Oyo', 'Ibadan', 'Bodija / Akobo / UI', null, 'Baseline', true, 4, '2026-11-25'),
+  ('mkt_shoprite_ibadan', 'Shoprite (Palms / Cocoa Mall Ibadan)', 'Supermarket', 'Oyo', 'Ibadan', 'Bodija / Akobo / UI', null, 'Baseline', true, 1, '2026-11-25'),
+  ('mkt_sabon_gari_kano', 'Sabon Gari / Dawanau Market', 'Open Market', 'Kano', 'Kano', 'Sabon Gari / Nassarawa', null, 'Baseline', true, 4, '2026-11-24'),
+  ('mkt_ogbete_enugu', 'Ogbete Main Market & Roban Stores', 'Open Market', 'Enugu', 'Enugu', 'New Haven / Independence Layout', null, 'Baseline', true, 3, '2026-11-24'),
+  ('mkt_new_benin_edo', 'New Benin / Oba Market', 'Open Market', 'Edo', 'Benin City', 'GRA / New Benin', null, 'Baseline', true, 2, '2026-11-24'),
+  ('mkt_barnawa_kaduna', 'Kaduna Central / Barnawa Market', 'Open Market', 'Kaduna', 'Kaduna', 'Barnawa / Central Market', null, 'Baseline', true, 2, '2026-11-23'),
+  ('mkt_onitsha_anambra', 'Onitsha / Eke Awka Market', 'Open Market', 'Anambra', 'Awka / Onitsha', 'Awka / Onitsha Main', null, 'Baseline', true, 3, '2026-11-24')
+on conflict (id) do nothing;
+
