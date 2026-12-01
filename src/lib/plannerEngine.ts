@@ -16,6 +16,7 @@ import type {
   PlannedMeal,
 } from '../types/chowkart';
 import { convertQty, defaultUnitFor } from './kitchenStock';
+import { mealPlate, type PlateGroup } from './nutrition';
 
 export interface PlannerInput {
   userId: string;
@@ -477,6 +478,62 @@ export function generatePlan(
           );
         }
       });
+      groceryItems = buildGroceryFromMeals(
+        planId,
+        input.userId,
+        meals,
+        templateByName,
+        input.pantryItems,
+        input.marketId,
+        allPrices,
+        [],
+        stockOnHand
+      );
+      totals = recalculateGroceryTotals(groceryItems, input.totalBudget);
+    }
+  }
+
+  // Balanced eating: every day needs an energy food, a protein and vegetables/fruit.
+  // Fix a day that's missing one by swapping in the cheapest meal that adds it,
+  // without losing what the day already had or touching "use it up" meals.
+  if (!noCompatibleMeals) {
+    let rebalanced = false;
+    const dayIndexes = [...new Set(meals.map((m) => m.dayIndex))];
+    for (const dayIndex of dayIndexes) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const dayMeals = meals.filter((m) => m.dayIndex === dayIndex);
+        const plateOf = (list: PlannedMeal[]) => {
+          const plate = new Set<PlateGroup>();
+          for (const m of list) for (const g of mealPlate(m.ingredients)) plate.add(g);
+          return plate;
+        };
+        const dayPlate = plateOf(dayMeals);
+        const missing = (['protein', 'vegFruit', 'energy'] as PlateGroup[]).find((g) => !dayPlate.has(g));
+        if (!missing) break;
+
+        let best: { meal: PlannedMeal; tpl: MealTemplate; cost: number } | null = null;
+        for (const meal of dayMeals) {
+          if (useFirstMealIds.has(meal.id)) continue;
+          const othersPlate = plateOf(dayMeals.filter((m) => m.id !== meal.id));
+          for (const tpl of fallbackPool) {
+            if (!tpl.periods.includes(meal.period) || tpl.name === meal.name) continue;
+            const plate = mealPlate(tpl.ingredients.map((i) => i.itemName));
+            if (!plate.has(missing)) continue;
+            const after = new Set([...othersPlate, ...plate]);
+            if (![...dayPlate].every((g) => after.has(g))) continue;
+            const cost = priceMealTemplate(tpl, meal.servings, input.pantryItems, input.marketId, allPrices).estimatedCostMax;
+            if (!best || cost < best.cost) best = { meal, tpl, cost };
+          }
+        }
+        if (!best) break; // nothing the person can eat fills this gap
+        Object.assign(
+          best.meal,
+          mealFieldsFromTemplate(best.tpl, best.meal.servings, input.pantryItems, input.marketId, allPrices)
+        );
+        rebalanced = true;
+      }
+    }
+    if (rebalanced) {
       groceryItems = buildGroceryFromMeals(
         planId,
         input.userId,

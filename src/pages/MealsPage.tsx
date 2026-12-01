@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, ChefHat, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { usePlan } from '../context/PlanContext';
+import { DayBalanceStrip } from '../components/BalancedEating';
 import { formatNaira, getAlternativeMealsForSlot, isMealCompatible } from '../lib/plannerEngine';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
 
@@ -283,6 +284,8 @@ export const MealsPage: React.FC = () => {
           </Link>
         </p>
       )}
+
+      <DayBalanceStrip />
 
       {/* Mobile Day Selector Tabs */}
       <div className="lg:hidden space-y-4">
