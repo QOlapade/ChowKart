@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, Palette, Plus, Sparkles, Users } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
@@ -7,28 +7,44 @@ import {
   COMMON_ALLERGIES,
   COMMON_DISLIKES,
   LUXURY_JEWEL_PRESETS,
-  NIGERIAN_LOCATIONS,
+  CUSTOM_MARKET_ID,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
-import { usePlan } from '../context/PlanContext';
+import { useMarketPicker } from '../hooks/useMarketPicker';
 import { useTheme, normalizeHexColor } from '../context/ThemeContext';
 import { formatNaira } from '../lib/plannerEngine';
 import type { DietType } from '../types/chowkart';
 
 export const OnboardingPage: React.FC = () => {
   const { profile, saveUserProfile } = useAuth();
-  const { markets } = usePlan();
   const { theme, customColor, setTheme, setCustomTheme } = useTheme();
   const navigate = useNavigate();
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [fullName, setFullName] = useState(profile?.fullName || '');
-  const [selectedState, setSelectedState] = useState(profile?.locationState || 'Lagos');
-  const [areaInput, setAreaInput] = useState(profile?.locationArea || '');
-  const [marketId, setMarketId] = useState(profile?.preferredMarketId || markets[0]?.id || 'mkt_mile12_lagos');
-  const [customMarketName, setCustomMarketName] = useState('');
+  const {
+    selectedState,
+    changeState,
+    area: areaInput,
+    setArea: setAreaInput,
+    marketId,
+    setMarketId,
+    customMarketName,
+    setCustomMarketName,
+    isCustomMarket,
+    stateAreas,
+    stateMarkets,
+    resolvedMarketId,
+    resolvedMarketName,
+    resolvedArea,
+    resolvedCity,
+  } = useMarketPicker({
+    initialState: profile?.locationState || 'Lagos',
+    initialArea: profile?.locationArea || '',
+    initialMarketId: profile?.preferredMarketId,
+  });
 
   const [adults, setAdults] = useState(profile?.householdAdults || 1);
   const [children, setChildren] = useState(profile?.householdChildren || 0);
@@ -44,16 +60,6 @@ export const OnboardingPage: React.FC = () => {
   const [customPantryInput, setCustomPantryInput] = useState('');
   const [hexDraft, setHexDraft] = useState(customColor);
   const [saving, setSaving] = useState(false);
-
-  const stateAreas = useMemo(
-    () => NIGERIAN_LOCATIONS.filter((l) => l.state === selectedState),
-    [selectedState]
-  );
-
-  const stateMarkets = useMemo(() => {
-    const inState = markets.filter((m) => m.state === selectedState);
-    return inState.length > 0 ? inState : markets;
-  }, [markets, selectedState]);
 
   const toggleItem = (list: string[], setter: (v: string[]) => void, val: string) => {
     setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
@@ -71,25 +77,16 @@ export const OnboardingPage: React.FC = () => {
   const handleFinish = async () => {
     setSaving(true);
     try {
-      const stateMeta = NIGERIAN_STATES.find((s) => s.state === selectedState);
-      const chosenMarket = markets.find((m) => m.id === marketId);
-      const finalMarketId = marketId === 'custom_market' ? 'mkt_mile12_lagos' : chosenMarket?.id || markets[0]?.id || 'mkt_mile12_lagos';
-      const finalMarketName =
-        marketId === 'custom_market' && customMarketName.trim()
-          ? customMarketName.trim()
-          : chosenMarket?.name || markets[0]?.name || 'Local Market';
-      const finalArea =
-        areaInput.trim() || stateAreas[0]?.area || stateMeta?.capitalOrHub || selectedState;
 
       await saveUserProfile({
         fullName: fullName.trim() || 'ChowKart Shopper',
         themePreference: theme,
         customThemeColor: theme === 'custom' ? customColor : null,
         locationState: selectedState,
-        locationCity: stateMeta?.capitalOrHub || selectedState,
-        locationArea: finalArea,
-        preferredMarketId: finalMarketId,
-        preferredMarketName: finalMarketName,
+        locationCity: resolvedCity,
+        locationArea: resolvedArea,
+        preferredMarketId: resolvedMarketId,
+        preferredMarketName: resolvedMarketName,
         householdAdults: adults,
         householdChildren: children,
         defaultBudgetNgn: budgetNgn,
@@ -162,14 +159,7 @@ export const OnboardingPage: React.FC = () => {
                       <label className="block text-xs font-semibold mb-1.5">State / FCT</label>
                       <select
                         value={selectedState}
-                        onChange={(e) => {
-                          const nextState = e.target.value;
-                          setSelectedState(nextState);
-                          const firstArea = NIGERIAN_LOCATIONS.find((l) => l.state === nextState);
-                          setAreaInput(firstArea?.area || '');
-                          const firstMkt = markets.find((m) => m.state === nextState);
-                          setMarketId(firstMkt ? firstMkt.id : 'custom_market');
-                        }}
+                        onChange={(e) => changeState(e.target.value)}
                         className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[46px]"
                       >
                         {NIGERIAN_STATES.map((s) => (
@@ -212,11 +202,11 @@ export const OnboardingPage: React.FC = () => {
                           {m.name} ({m.type} · {m.state})
                         </option>
                       ))}
-                      <option value="custom_market">Other — Enter my local market or supermarket</option>
+                      <option value={CUSTOM_MARKET_ID}>Other — Enter my local market or supermarket</option>
                     </select>
                   </div>
 
-                  {marketId === 'custom_market' && (
+                  {isCustomMarket && (
                     <div>
                       <label className="block text-xs font-semibold mb-1.5">
                         Enter Your Market or Supermarket Name

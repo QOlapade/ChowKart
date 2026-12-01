@@ -19,6 +19,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
 import type { ThemeId, UserProfile } from '../types/chowkart';
 
@@ -59,7 +60,7 @@ export function buildDefaultProfile(
     locationState: 'Lagos',
     locationCity: 'Lagos',
     locationArea: 'Ikeja / Ojodu / Berger',
-    preferredMarketId: 'mkt_mile12_lagos',
+    preferredMarketId: DEFAULT_MARKET_ID,
     preferredMarketName: 'Mile 12 International Market',
     householdAdults: 1,
     householdChildren: 0,

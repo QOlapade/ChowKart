@@ -6,12 +6,12 @@ import {
   COMMON_ALLERGIES,
   COMMON_DISLIKES,
   LUXURY_JEWEL_PRESETS,
-  NIGERIAN_LOCATIONS,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
+import { useMarketPicker } from '../hooks/useMarketPicker';
 import { normalizeHexColor, useTheme } from '../context/ThemeContext';
 import { formatNaira } from '../lib/plannerEngine';
 import type { DietType, ThemeId } from '../types/chowkart';
@@ -19,13 +19,28 @@ import type { DietType, ThemeId } from '../types/chowkart';
 export const ProfileSettingsPage: React.FC = () => {
   const { user, profile, isGuest, saveUserProfile, logout } = useAuth();
   const { theme, customColor, setTheme, setCustomTheme } = useTheme();
-  const { markets, plans, activePlan, setActivePlanId } = usePlan();
+  const { plans, activePlan, setActivePlanId } = usePlan();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState(profile?.fullName || '');
-  const [selectedState, setSelectedState] = useState(profile?.locationState || 'Lagos');
-  const [locationArea, setLocationArea] = useState(profile?.locationArea || 'Ikeja / Ojodu / Berger');
-  const [marketId, setMarketId] = useState(profile?.preferredMarketId || markets[0]?.id || 'mkt_mile12_lagos');
+  const {
+    selectedState,
+    changeState,
+    area: locationArea,
+    setArea: setLocationArea,
+    marketId,
+    setMarketId,
+    stateMarkets: marketChoices,
+    resolvedMarketId,
+    resolvedMarketName,
+    resolvedArea,
+    resolvedCity,
+  } = useMarketPicker({
+    initialState: profile?.locationState || 'Lagos',
+    initialArea: profile?.locationArea || 'Ikeja / Ojodu / Berger',
+    initialMarketId: profile?.preferredMarketId,
+    allowCustom: false,
+  });
   const [adults, setAdults] = useState(profile?.householdAdults || 1);
   const [children, setChildren] = useState(profile?.householdChildren || 0);
   const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
@@ -36,9 +51,6 @@ export const ProfileSettingsPage: React.FC = () => {
   const [hexDraft, setHexDraft] = useState(customColor);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
-
-  const stateMarkets = markets.filter((m) => m.state === selectedState);
-  const marketChoices = stateMarkets.length > 0 ? stateMarkets : markets;
 
   const handleThemeChange = async (nextTheme: Exclude<ThemeId, 'custom'>) => {
     setTheme(nextTheme);
@@ -72,16 +84,14 @@ export const ProfileSettingsPage: React.FC = () => {
     e.preventDefault();
     setSaving(true);
     setSavedMsg(null);
-    const stateMeta = NIGERIAN_STATES.find((s) => s.state === selectedState);
-    const mkt = markets.find((m) => m.id === marketId) || marketChoices[0] || markets[0];
     try {
       await saveUserProfile({
         fullName: fullName.trim() || 'ChowKart Shopper',
         locationState: selectedState,
-        locationCity: stateMeta?.capitalOrHub || selectedState,
-        locationArea: locationArea.trim() || stateMeta?.capitalOrHub || selectedState,
-        preferredMarketId: mkt.id,
-        preferredMarketName: mkt.name,
+        locationCity: resolvedCity,
+        locationArea: resolvedArea,
+        preferredMarketId: resolvedMarketId,
+        preferredMarketName: resolvedMarketName,
         householdAdults: adults,
         householdChildren: children,
         dietType,
@@ -282,15 +292,7 @@ export const ProfileSettingsPage: React.FC = () => {
             <label className="block text-xs font-semibold mb-1.5">State / FCT</label>
             <select
               value={selectedState}
-              onChange={(e) => {
-                const st = e.target.value;
-                setSelectedState(st);
-                const loc = NIGERIAN_LOCATIONS.find((l) => l.state === st);
-                const meta = NIGERIAN_STATES.find((s) => s.state === st);
-                setLocationArea(loc?.area || meta?.capitalOrHub || st);
-                const firstMkt = markets.find((m) => m.state === st);
-                if (firstMkt) setMarketId(firstMkt.id);
-              }}
+              onChange={(e) => changeState(e.target.value)}
               className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
             >
               {NIGERIAN_STATES.map((s) => (

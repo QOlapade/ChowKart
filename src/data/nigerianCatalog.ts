@@ -128,6 +128,11 @@ export const NIGERIAN_LOCATIONS = [
   { state: 'Imo', city: 'Owerri', area: 'World Bank / Relief Market' },
 ];
 
+/** Market used when nothing else is known (first seeded market). */
+export const DEFAULT_MARKET_ID = 'mkt_mile12_lagos';
+/** Select-box value for "Other — enter my local market". Never saved as a market id. */
+export const CUSTOM_MARKET_ID = 'custom_market';
+
 export const SAMPLE_MARKETS: Market[] = [
   {
     id: 'mkt_mile12_lagos',
