@@ -386,6 +386,7 @@ export async function loadChowieContext(
         balanced: d.balanced,
         missing: d.missing.map((g) => PLATE_LABEL[g]),
       })),
+      cheapestEnergyHere: choices.filter((c) => c.group === 'energy').map((c) => `${c.portion}: about ${naira(c.costPerPortion)}`),
       cheapestProteinsHere: choices.filter((c) => c.group === 'protein').map((c) => `${c.portion}: about ${naira(c.costPerPortion)}`),
       cheapestVegAndFruitHere: choices.filter((c) => c.group === 'vegFruit').map((c) => `${c.portion}: about ${naira(c.costPerPortion)}`),
       cheaperSwapsForThisList: swaps.slice(0, 5).map((s) => ({

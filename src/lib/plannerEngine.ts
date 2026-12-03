@@ -77,24 +77,125 @@ export function formatQty(qty: number): string {
   return String(Math.round(qty * 100) / 100);
 }
 
-const PLURAL: Record<string, string> = {
-  derica: 'dericas', mudu: 'mudus', 'paint rubber': 'paint rubbers', heap: 'heaps', bunch: 'bunches',
-  tuber: 'tubers', pack: 'packs', sachet: 'sachets', bottle: 'bottles', cups: 'cups', pieces: 'pieces', kg: 'kg',
-  congo: 'congos', reserve: 'reserve',
-};
-const SINGULAR: Record<string, string> = { pieces: 'piece', cups: 'cup' };
+const WHOLE_UNITS = new Set([
+  'pieces', 'piece',
+  'tuber', 'tubers',
+  'sachet', 'sachets',
+  'pack', 'packs',
+  'tin', 'tins',
+  'wrap', 'wraps',
+  'loaf', 'loaves',
+]);
+const HALF_UNITS = new Set(['derica', 'dericas', 'mudu', 'mudus', 'congo', 'congos']);
 
-/** "2¾ heaps", "1 piece", "½ derica". */
-export function formatQtyUnit(qty: number, unit: string): string {
-  const many = qty > 1 + 1e-9;
-  const u = many ? PLURAL[unit] || unit : SINGULAR[unit] || unit;
-  return `${formatQty(qty)} ${u}`;
+const PLURAL: Record<string, string> = {
+  derica: 'dericas',
+  dericas: 'dericas',
+  mudu: 'mudus',
+  mudus: 'mudus',
+  'paint rubber': 'paint rubbers',
+  'paint rubbers': 'paint rubbers',
+  heap: 'heaps',
+  heaps: 'heaps',
+  bunch: 'bunches',
+  bunches: 'bunches',
+  tuber: 'tubers',
+  tubers: 'tubers',
+  pack: 'packs',
+  packs: 'packs',
+  sachet: 'sachets',
+  sachets: 'sachets',
+  bottle: 'bottles',
+  bottles: 'bottles',
+  cup: 'cups',
+  cups: 'cups',
+  piece: 'pieces',
+  pieces: 'pieces',
+  tin: 'tins',
+  tins: 'tins',
+  wrap: 'wraps',
+  wraps: 'wraps',
+  litre: 'litres',
+  litres: 'litres',
+  basket: 'baskets',
+  baskets: 'baskets',
+  bag: 'bags',
+  bags: 'bags',
+  loaf: 'loaves',
+  loaves: 'loaves',
+  congo: 'congos',
+  congos: 'congos',
+  crate: 'crates',
+  crates: 'crates',
+  bowl: 'bowls',
+  bowls: 'bowls',
+  box: 'boxes',
+  boxes: 'boxes',
+  jar: 'jars',
+  jars: 'jars',
+  can: 'cans',
+  cans: 'cans',
+  kg: 'kg',
+  g: 'g',
+  mg: 'mg',
+  ml: 'ml',
+  l: 'l',
+  oz: 'oz',
+  lb: 'lb',
+  reserve: 'reserve',
+};
+const SINGULAR: Record<string, string> = {
+  dericas: 'derica',
+  mudus: 'mudu',
+  'paint rubbers': 'paint rubber',
+  heaps: 'heap',
+  bunches: 'bunch',
+  tubers: 'tuber',
+  packs: 'pack',
+  sachets: 'sachet',
+  bottles: 'bottle',
+  cups: 'cup',
+  pieces: 'piece',
+  tins: 'tin',
+  wraps: 'wrap',
+  litres: 'litre',
+  baskets: 'basket',
+  bags: 'bag',
+  loaves: 'loaf',
+  congos: 'congo',
+  crates: 'crate',
+  bowls: 'bowl',
+  boxes: 'box',
+  jars: 'jar',
+  cans: 'can',
+};
+
+/** Pluralize or singularize a market unit cleanly for a given quantity. */
+export function formatUnit(qty: number, unit: string): string {
+  const trimmed = unit.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  const many = qty === 0 || qty > 1 + 1e-9;
+  if (many) {
+    if (lower in PLURAL) return PLURAL[lower];
+    if (lower.endsWith('s')) return lower;
+    if (/(ch|sh|x|z)$/.test(lower)) return `${lower}es`;
+    return `${lower}s`;
+  }
+  if (lower in SINGULAR) return SINGULAR[lower];
+  return lower in PLURAL ? lower : trimmed;
 }
 
-/** How much −/+ changes an amount: whole pieces, half dericas, quarter heaps. */
+/** "2¾ heaps", "1 piece", "2 tins", "½ derica". */
+export function formatQtyUnit(qty: number, unit: string): string {
+  return `${formatQty(qty)} ${formatUnit(qty, unit)}`.trim();
+}
+
+/** How much −/+ changes an amount: whole pieces/tins/packs, half dericas, quarter heaps. */
 export function qtyStep(unit: string): number {
-  if (unit === 'pieces' || unit === 'tuber' || unit === 'sachet' || unit === 'pack') return 1;
-  if (unit === 'derica' || unit === 'mudu') return 0.5;
+  const u = unit.trim().toLowerCase();
+  if (WHOLE_UNITS.has(u)) return 1;
+  if (HALF_UNITS.has(u)) return 0.5;
   return 0.25;
 }
 
@@ -235,15 +336,16 @@ export function lookupItemPrice(
 
 /**
  * Round a needed amount up to what a market will actually sell:
- * whole pieces, tubers, sachets and packs; half dericas/mudus of grain; and
- * quarter heaps, bunches, cups, bottles, kg or paint rubbers (sellers portion
- * these, e.g. "₦200 of ugu" or a small nylon of oil).
+ * whole pieces, tubers, sachets, packs, tins, wraps and loaves; half
+ * dericas/mudus of grain; and quarter heaps, bunches, cups, bottles, kg or
+ * paint rubbers (sellers portion these, e.g. "₦200 of ugu" or a small nylon of oil).
  */
 export function roundPracticalQty(raw: number, unit: string): number {
-  if (unit === 'pieces' || unit === 'tuber' || unit === 'sachet' || unit === 'pack') {
+  const u = unit.trim().toLowerCase();
+  if (WHOLE_UNITS.has(u)) {
     return Math.max(1, Math.ceil(raw - 1e-9));
   }
-  if (unit === 'derica' || unit === 'mudu') {
+  if (HALF_UNITS.has(u)) {
     return Math.max(0.5, Math.ceil(raw * 2 - 1e-9) / 2);
   }
   return Math.max(0.25, Math.ceil(raw * 4 - 1e-9) / 4);
@@ -299,6 +401,7 @@ export function buildGroceryFromMeals(
   stockOnHand: Record<string, number> = {}
 ): GroceryItem[] {
   const pantryLower = new Set(pantryItems.map((p) => p.toLowerCase()));
+  const existingByName = new Map(existingItems.map((i) => [i.name, i]));
   const aggregated = new Map<
     string,
     {
@@ -315,41 +418,95 @@ export function buildGroceryFromMeals(
     const scale = meal.servings / Math.max(1, template.baseServings);
     for (const ing of template.ingredients) {
       if (pantryLower.has(ing.itemName.toLowerCase())) continue;
-      const existing = aggregated.get(ing.itemName);
+      const catalog = FOOD_CATALOG.find((f) => f.name === ing.itemName);
+      const prev = existingByName.get(ing.itemName);
+      const preferredUnit = prev?.unit || catalog?.defaultUnit || ing.unit;
+      const rawAmount = ing.baseQty * scale;
+
+      // Convert ingredient quantity into the canonical shopping unit so different
+      // recipes using different units (e.g. cups vs derica, heap vs paint rubber)
+      // never sum raw numbers across incompatible units.
+      let targetUnit = ing.unit;
+      let convertedQty = rawAmount;
+      const toPreferred = convertQty(ing.itemName, rawAmount, ing.unit, preferredUnit);
+      if (toPreferred !== null) {
+        targetUnit = preferredUnit;
+        convertedQty = toPreferred;
+      } else if (catalog?.defaultUnit && catalog.defaultUnit !== preferredUnit) {
+        const toDefault = convertQty(ing.itemName, rawAmount, ing.unit, catalog.defaultUnit);
+        if (toDefault !== null) {
+          targetUnit = catalog.defaultUnit;
+          convertedQty = toDefault;
+        }
+      }
+
+      const key = aggregated.has(ing.itemName)
+        ? ing.itemName
+        : `${ing.itemName}`;
+      const existing = aggregated.get(key);
       if (existing) {
-        existing.rawQty += ing.baseQty * scale;
-        if (!existing.linkedMealIds.includes(meal.id)) {
-          existing.linkedMealIds.push(meal.id);
+        const intoExisting = convertQty(ing.itemName, convertedQty, targetUnit, existing.unit);
+        if (intoExisting !== null) {
+          existing.rawQty += intoExisting;
+          if (!existing.linkedMealIds.includes(meal.id)) {
+            existing.linkedMealIds.push(meal.id);
+          }
+        } else {
+          const splitKey = `${ing.itemName}::${targetUnit.trim().toLowerCase()}`;
+          const splitExisting = aggregated.get(splitKey);
+          if (splitExisting) {
+            splitExisting.rawQty += convertedQty;
+            if (!splitExisting.linkedMealIds.includes(meal.id)) {
+              splitExisting.linkedMealIds.push(meal.id);
+            }
+          } else {
+            aggregated.set(splitKey, {
+              name: ing.itemName,
+              rawQty: convertedQty,
+              unit: targetUnit,
+              linkedMealIds: [meal.id],
+            });
+          }
         }
       } else {
-        aggregated.set(ing.itemName, {
+        aggregated.set(key, {
           name: ing.itemName,
-          rawQty: ing.baseQty * scale,
-          unit: ing.unit,
+          rawQty: convertedQty,
+          unit: targetUnit,
           linkedMealIds: [meal.id],
         });
       }
     }
   }
 
-  const existingByName = new Map(existingItems.map((i) => [i.name, i]));
   const items: GroceryItem[] = [];
   let idx = 0;
 
   // Subtract what is already in the kitchen; only buy the rest.
-  for (const [name, entry] of aggregated) {
-    const have = stockOnHand[name];
-    if (!have) continue;
-    const haveInUnit = convertQty(name, have, defaultUnitFor(name), entry.unit);
+  const remainingStock: Record<string, number> = { ...stockOnHand };
+  for (const [key, entry] of aggregated) {
+    const have = remainingStock[entry.name];
+    if (!have || have <= 0) continue;
+    const stockUnit = defaultUnitFor(entry.name);
+    const haveInUnit = convertQty(entry.name, have, stockUnit, entry.unit);
     if (haveInUnit === null) continue;
-    entry.rawQty -= haveInUnit;
-    if (entry.rawQty <= 0.05) aggregated.delete(name);
+    const usedInUnit = Math.min(entry.rawQty, haveInUnit);
+    entry.rawQty -= usedInUnit;
+    const usedInStockUnit = convertQty(entry.name, usedInUnit, entry.unit, stockUnit);
+    if (usedInStockUnit !== null) {
+      remainingStock[entry.name] = Math.max(0, have - usedInStockUnit);
+    }
+    if (entry.rawQty <= 0.05) aggregated.delete(key);
   }
 
+  const usedPrevIds = new Set<string>();
   for (const [, entry] of aggregated) {
     const catalog = FOOD_CATALOG.find((f) => f.name === entry.name);
-    const prev = existingByName.get(entry.name);
-    const unit = prev?.unit || catalog?.defaultUnit || entry.unit;
+    const prevCandidate = existingByName.get(entry.name);
+    const prev = prevCandidate && !usedPrevIds.has(prevCandidate.id) ? prevCandidate : undefined;
+    if (prev) usedPrevIds.add(prev.id);
+
+    const unit = entry.unit;
     const qty = roundPracticalQty(entry.rawQty, unit);
     const pricing = lookupItemPrice(entry.name, marketId, unit, allPrices);
 
@@ -587,13 +744,20 @@ export function getAlternativeMealsForSlot(
   cheaperOnly = false,
   allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
 ): Array<{ template: MealTemplate; estMin: number; estMax: number }> {
-  return SAMPLE_MEAL_TEMPLATES.filter((t) => {
+  const baseEligible = SAMPLE_MEAL_TEMPLATES.filter((t) => {
     if (t.name === meal.name) return false;
     if (meal.period !== 'Lunch' && isSwallowMeal(t)) return false;
     if (!isMealCompatible(t, dietType, allergies, dislikes)) return false;
     if (cheaperOnly && t.budgetTier === 'rich') return false;
     return true;
-  })
+  });
+
+  // Respect the meal slot's period (Breakfast / Lunch / Dinner), falling back
+  // only when extreme restrictions leave zero period-tagged alternatives.
+  const periodMatched = baseEligible.filter((t) => fitsSlot(t, meal.period));
+  const candidates = periodMatched.length > 0 ? periodMatched : baseEligible;
+
+  return candidates
     .map((t) => {
       const cost = priceMealTemplate(t, meal.servings, pantryItems, marketId, allPrices);
       return { template: t, estMin: cost.estimatedCostMin, estMax: cost.estimatedCostMax };

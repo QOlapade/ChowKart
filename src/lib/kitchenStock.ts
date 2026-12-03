@@ -85,11 +85,24 @@ export function categoryFor(itemName: string): GroceryCategory {
  * unit sizes (e.g. 1 mudu of rice = 1.4 derica). Returns null when the units
  * can't be compared (unknown food or unit).
  */
+function unitMultiplierFor(
+  multipliers: Record<string, number> | undefined,
+  unit: string
+): number | undefined {
+  if (!multipliers) return undefined;
+  if (unit in multipliers) return multipliers[unit];
+  const lower = unit.trim().toLowerCase();
+  for (const [k, v] of Object.entries(multipliers)) {
+    if (k.trim().toLowerCase() === lower) return v;
+  }
+  return undefined;
+}
+
 export function convertQty(itemName: string, qty: number, fromUnit: string, toUnit: string): number | null {
-  if (fromUnit === toUnit) return qty;
+  if (fromUnit.trim().toLowerCase() === toUnit.trim().toLowerCase()) return qty;
   const food = catalogItem(itemName);
-  const from = food?.unitMultipliers[fromUnit];
-  const to = food?.unitMultipliers[toUnit];
+  const from = unitMultiplierFor(food?.unitMultipliers, fromUnit);
+  const to = unitMultiplierFor(food?.unitMultipliers, toUnit);
   if (!from || !to) return null;
   return (qty * from) / to;
 }

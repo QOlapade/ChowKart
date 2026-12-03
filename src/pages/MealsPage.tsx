@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ChefHat, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { useCatalog } from '../context/CatalogContext';
 import { usePlan } from '../context/PlanContext';
 import { DayBalanceStrip } from '../components/BalancedEating';
-import { formatNaira, getAlternativeMealsForSlot, isMealCompatible, isSwallowMeal } from '../lib/plannerEngine';
+import { fitsSlot, formatNaira, getAlternativeMealsForSlot, isMealCompatible, isSwallowMeal } from '../lib/plannerEngine';
+import { clampDayIndex, formatDayOrdinal } from '../lib/planningDays';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
 
 function getMealImage(name: string, period: MealPeriod): string {
@@ -83,6 +84,17 @@ export const MealsPage: React.FC = () => {
       : Array.from({ length: activePlan.durationDays }, (_, i) => `Day ${i + 1}`);
   }, [activePlan]);
 
+  // Reset to Day 1 when switching plans, and clamp if the plan shrinks in duration.
+  useEffect(() => {
+    setActiveDayIdx(0);
+  }, [activePlan?.id]);
+
+  useEffect(() => {
+    setActiveDayIdx((prev) => clampDayIndex(prev, days.length));
+  }, [days.length]);
+
+  const safeActiveDayIdx = clampDayIndex(activeDayIdx, days.length);
+
   const alternatives = useMemo(() => {
     if (!replaceModalMeal || !activePlan) return [];
     return getAlternativeMealsForSlot(
@@ -95,15 +107,19 @@ export const MealsPage: React.FC = () => {
       replaceModalMeal.cheaperOnly,
       marketPrices
     );
-  }, [replaceModalMeal, activePlan, marketPrices]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- SAMPLE_MEAL_TEMPLATES changes with catalogVersion
+  }, [replaceModalMeal, activePlan, marketPrices, catalogVersion]);
 
   const manualCandidates = useMemo(() => {
-    // Swallows are heavy: only offered for lunch.
-    const forSlot = SAMPLE_MEAL_TEMPLATES.filter((t) => !addSlot || addSlot.period === 'Lunch' || !isSwallowMeal(t));
-    if (!activePlan) return forSlot;
-    return forSlot.filter((t) =>
-      isMealCompatible(t, activePlan.dietType, activePlan.allergies, activePlan.dislikes)
-    );
+    const compatible = activePlan
+      ? SAMPLE_MEAL_TEMPLATES.filter((t) =>
+          isMealCompatible(t, activePlan.dietType, activePlan.allergies, activePlan.dislikes)
+        )
+      : SAMPLE_MEAL_TEMPLATES;
+    if (!addSlot) return compatible;
+    const exactPeriod = compatible.filter((t) => fitsSlot(t, addSlot.period));
+    if (exactPeriod.length > 0) return exactPeriod;
+    return compatible.filter((t) => addSlot.period === 'Lunch' || !isSwallowMeal(t));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- SAMPLE_MEAL_TEMPLATES changes with the catalogue version
   }, [activePlan, catalogVersion, addSlot]);
 
@@ -297,11 +313,11 @@ export const MealsPage: React.FC = () => {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {days.map((d, idx) => (
             <button
-              key={d}
+              key={`${d}_${idx}`}
               type="button"
               onClick={() => setActiveDayIdx(idx)}
               className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 min-h-[40px] border ${
-                activeDayIdx === idx
+                safeActiveDayIdx === idx
                   ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]'
                   : 'bg-[var(--ck-surface)] border-[var(--ck-border)] text-[var(--ck-text-muted)]'
               }`}
@@ -312,10 +328,12 @@ export const MealsPage: React.FC = () => {
         </div>
 
         <div className="flex items-center justify-between">
-          <h2 className="font-editorial text-xl font-bold">{days[activeDayIdx]}</h2>
+          <h2 className="font-editorial text-xl font-bold">
+            {days[safeActiveDayIdx] || `Day ${safeActiveDayIdx + 1}`}
+          </h2>
           <button
             type="button"
-            onClick={() => void regenerateDayMeals(activeDayIdx)}
+            onClick={() => void regenerateDayMeals(safeActiveDayIdx)}
             className="text-xs font-semibold text-[var(--ck-primary)] hover:underline"
           >
             Refresh day
@@ -324,8 +342,13 @@ export const MealsPage: React.FC = () => {
 
         <div className="space-y-4">
           {periods.map((period) => {
-            const meal = meals.find((m) => m.dayIndex === activeDayIdx && m.period === period);
-            return renderMealCard(meal, activeDayIdx, days[activeDayIdx] || `Day ${activeDayIdx + 1}`, period);
+            const meal = meals.find((m) => m.dayIndex === safeActiveDayIdx && m.period === period);
+            return renderMealCard(
+              meal,
+              safeActiveDayIdx,
+              days[safeActiveDayIdx] || `Day ${safeActiveDayIdx + 1}`,
+              period
+            );
           })}
         </div>
       </div>
@@ -337,7 +360,7 @@ export const MealsPage: React.FC = () => {
             <div className="flex items-center justify-between border-b border-[var(--ck-border)] pb-2.5">
               <div className="flex items-baseline gap-3">
                 <span className="font-mono-num text-xs font-semibold text-[var(--ck-primary)]">
-                  0{dayIndex + 1}
+                  {formatDayOrdinal(dayIndex)}
                 </span>
                 <h2 className="font-editorial text-xl font-bold">{dayLabel}</h2>
               </div>

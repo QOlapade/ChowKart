@@ -57,3 +57,14 @@ export function dayLabelsFor(durationDays: number, preferredWeekdays?: string[])
   }
   return Array.from({ length: days }, (_, i) => `Day ${i + 1}`);
 }
+
+/** Zero-padded 2-digit day badge ("01"–"09", "10"–"31") without producing "010". */
+export function formatDayOrdinal(dayIndex: number): string {
+  return String(Math.max(1, Math.floor(dayIndex) + 1)).padStart(2, '0');
+}
+
+/** Clamp a selected day tab index into the valid [0, dayCount - 1] range. */
+export function clampDayIndex(index: number, dayCount: number): number {
+  if (dayCount <= 0 || !Number.isFinite(index)) return 0;
+  return Math.min(Math.max(0, Math.floor(index)), dayCount - 1);
+}
