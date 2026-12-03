@@ -12,7 +12,7 @@ import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
+import { assertDbMutation, fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import { formatNaira } from '../lib/plannerEngine';
 import type {
   ChowieMessage,
@@ -150,14 +150,20 @@ export const ChowiePage: React.FC = () => {
       setMessages([]);
       return;
     }
-    const { error } = await supabase.from('chowie_threads').delete().eq('id', activeThreadId);
-    if (error) {
+    try {
+      const res = await supabase
+        .from('chowie_threads')
+        .delete()
+        .eq('user_id', user.uid)
+        .eq('id', activeThreadId)
+        .select('id');
+      assertDbMutation(res, 'delete', 'chowie_threads', { exactRows: 1 });
+      setThreads((prev) => prev.filter((t) => t.id !== activeThreadId));
+      setActiveThreadId(null);
+      setMessages([]);
+    } catch {
       setLastError('Could not delete this chat. Please try again.');
-      return;
     }
-    setThreads((prev) => prev.filter((t) => t.id !== activeThreadId));
-    setActiveThreadId(null);
-    setMessages([]);
   };
 
   const sendMessage = useCallback(
@@ -211,11 +217,13 @@ export const ChowiePage: React.FC = () => {
             setActiveThreadId(threadId);
             setMessages([]);
           } else {
-            const { error } = await supabase
+            const res = await supabase
               .from('chowie_threads')
               .update({ message_count: messages.length + 1 })
-              .eq('id', threadId);
-            throwDbError(error, 'update', 'chowie_threads');
+              .eq('user_id', user.uid)
+              .eq('id', threadId)
+              .select('id');
+            assertDbMutation(res, 'update', 'chowie_threads', { exactRows: 1 });
             touchThread(threadId, messages.length + 1);
           }
 
@@ -285,7 +293,13 @@ export const ChowiePage: React.FC = () => {
             .from('chowie_messages')
             .insert(toRow({ ...assistantMsg, proposedActions: proposed }));
           throwDbError(aErr, 'save', 'chowie_messages');
-          await supabase.from('chowie_threads').update({ message_count: messages.length + 2 }).eq('id', threadId);
+          const countRes = await supabase
+            .from('chowie_threads')
+            .update({ message_count: messages.length + 2 })
+            .eq('user_id', user.uid)
+            .eq('id', threadId)
+            .select('id');
+          assertDbMutation(countRes, 'update', 'chowie_threads', { exactRows: 1 });
           touchThread(threadId, messages.length + 2);
         }
         setMessages((prev) => [...prev, assistantMsg]);
@@ -395,27 +409,41 @@ export const ChowiePage: React.FC = () => {
       }
 
       if (activeThreadId) {
-        await supabase
+        const res = await supabase
           .from('chowie_messages')
           .update({ action_status: 'applied' })
+          .eq('user_id', user.uid)
           .eq('thread_id', activeThreadId)
-          .eq('id', msg.id);
+          .eq('id', msg.id)
+          .select('id');
+        assertDbMutation(res, 'update', 'chowie_messages', { exactRows: 1 });
       }
       setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, actionStatus: 'applied' } : m)));
+    } catch (err) {
+      setLastError(
+        err instanceof Error ? err.message : 'Could not apply all proposed changes. Please retry.'
+      );
     } finally {
       setApplyingActionMsgId(null);
     }
   };
 
   const dismissProposedActions = async (msg: ChowieMessage) => {
-    if (user && !isGuest && activeThreadId) {
-      await supabase
-        .from('chowie_messages')
-        .update({ action_status: 'dismissed' })
-        .eq('thread_id', activeThreadId)
-        .eq('id', msg.id);
+    try {
+      if (user && !isGuest && activeThreadId) {
+        const res = await supabase
+          .from('chowie_messages')
+          .update({ action_status: 'dismissed' })
+          .eq('user_id', user.uid)
+          .eq('thread_id', activeThreadId)
+          .eq('id', msg.id)
+          .select('id');
+        assertDbMutation(res, 'update', 'chowie_messages', { exactRows: 1 });
+      }
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, actionStatus: 'dismissed' } : m)));
+    } catch {
+      setLastError('Could not update that suggestion right now. Please try again.');
     }
-    setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, actionStatus: 'dismissed' } : m)));
   };
 
   return (

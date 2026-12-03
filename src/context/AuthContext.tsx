@@ -1,5 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { supabase, supabaseConfigured, throwDbError, toAppUser, toRow, fromRow, type AppUser } from '../lib/supabase';
+import {
+  assertDbMutation,
+  supabase,
+  supabaseConfigured,
+  throwDbError,
+  toAppUser,
+  toRow,
+  fromRow,
+  type AppUser,
+} from '../lib/supabase';
 import { createAccountGuard } from '../lib/accountScope';
 import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
@@ -451,12 +460,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         previous = prev;
         return prev && prev.uid === user.uid ? { ...prev, ...clean } : prev;
       });
-      const { error } = await supabase.from('profiles').update(toRow(clean)).eq('id', user.uid);
-      if (error) {
+      const res = await supabase.from('profiles').update(toRow(clean)).eq('id', user.uid).select('id');
+      try {
+        assertDbMutation(res, 'update', 'profiles', { exactRows: 1 });
+      } catch (err) {
         if (authGuardRef.current.isSameAccount(ticket)) {
           setProfile(previous);
         }
-        throwDbError(error, 'update', 'profiles');
+        throw err;
       }
     },
     [applyTheme, isGuest, user]

@@ -70,3 +70,5 @@ export function throwDbError(
   console.error(`Database ${operation} on ${table} failed`, error.code || '', error.message);
   throw new Error(error.message || `Could not ${operation} ${table}.`);
 }
+
+export { assertDbMutation, type AssertMutationOptions, type DbMutationResponse } from './dbMutation';
