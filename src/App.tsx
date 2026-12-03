@@ -58,11 +58,14 @@ const RootRedirect: React.FC = () => {
   return <Navigate to="/welcome" replace />;
 };
 
-const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const PublicOnlyRoute: React.FC<{ children: React.ReactNode; allowGuest?: boolean }> = ({
+  children,
+  allowGuest = false,
+}) => {
   const { user, isGuest, authReady, profile, profileLoading } = useAuth();
   if (!authReady && !isGuest) return <FullScreenLoader />;
   if (user && profileLoading) return <FullScreenLoader />;
-  if (user || isGuest) {
+  if (user || (isGuest && !allowGuest)) {
     if (profile && !profile.onboardingCompleted) {
       return <Navigate to="/onboarding" replace />;
     }
@@ -161,7 +164,7 @@ export default function App() {
                       <Route
                         path="/register"
                         element={
-                          <PublicOnlyRoute>
+                          <PublicOnlyRoute allowGuest>
                             <RegisterPage />
                           </PublicOnlyRoute>
                         }
@@ -169,7 +172,7 @@ export default function App() {
                       <Route
                         path="/login"
                         element={
-                          <PublicOnlyRoute>
+                          <PublicOnlyRoute allowGuest>
                             <LoginPage />
                           </PublicOnlyRoute>
                         }
