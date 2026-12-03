@@ -15,6 +15,7 @@ import {
   type AccountScope,
 } from '../lib/accountScope';
 import { planCooking, restoreCooking } from '../lib/kitchenStock';
+import { mergeMarketPrices } from '../lib/marketPrices';
 import { useStock } from './StockContext';
 import {
   cacheMarketPricesOffline,
@@ -206,20 +207,17 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshMarketsAndPrices = useCallback(async () => {
     if (!isOnline) {
       const cached = await getOfflineMarketPrices();
-      if (cached.length > 0) {
-        const byId = new Map(SAMPLE_MARKET_PRICES.map((p) => [p.id, p]));
-        for (const p of cached) byId.set(p.id, p);
-        setMarketPrices([...byId.values()]);
-      } else {
-        setMarketPrices([...SAMPLE_MARKET_PRICES]);
-      }
+      const merged = cached.length > 0
+        ? mergeMarketPrices(SAMPLE_MARKET_PRICES, cached)
+        : [...SAMPLE_MARKET_PRICES];
+      setMarketPrices(merged);
       return;
     }
 
     try {
       const [mktRes, priceRes] = await Promise.all([
         supabase.from('markets').select('*'),
-        supabase.from('market_prices').select('*'),
+        supabase.from('market_prices').select('*').order('recorded_at', { ascending: false }),
       ]);
       throwDbError(mktRes.error, 'read', 'markets');
       throwDbError(priceRes.error, 'read', 'market_prices');
@@ -237,12 +235,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (priceRes.data && priceRes.data.length > 0) {
         const remotePrices = priceRes.data.map((r) => fromRow<MarketPrice>(r));
-        const mergedPrices = [...SAMPLE_MARKET_PRICES];
-        for (const rp of remotePrices) {
-          const idx = mergedPrices.findIndex((p) => p.id === rp.id);
-          if (idx >= 0) mergedPrices[idx] = rp;
-          else mergedPrices.push(rp);
-        }
+        const mergedPrices = mergeMarketPrices(SAMPLE_MARKET_PRICES, remotePrices);
         setMarketPrices(mergedPrices);
         void cacheMarketPricesOffline(mergedPrices);
       } else {
@@ -251,7 +244,9 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch {
       const cached = await getOfflineMarketPrices();
-      if (cached.length > 0) setMarketPrices(cached);
+      if (cached.length > 0) {
+        setMarketPrices(mergeMarketPrices(SAMPLE_MARKET_PRICES, cached));
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- catalogVersion: SAMPLE_MARKET_PRICES changed
   }, [isOnline, catalogVersion]);

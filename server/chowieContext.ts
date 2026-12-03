@@ -1,8 +1,37 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  FOOD_CATALOG,
+  SAMPLE_MARKET_PRICES,
+  SAMPLE_MEAL_TEMPLATES,
+} from '../src/data/nigerianCatalog.js';
+import {
+  checkMealSafety,
+  normalizeSafetyList,
+  type SafetyProfile,
+} from '../src/lib/dietarySafety.js';
 import { groupStock, todayISO, type StockItem } from '../src/lib/kitchenStock.js';
-import { affordableChoices, cheaperSwaps, planBalance, PLATE_LABEL } from '../src/lib/nutrition.js';
-import { SAMPLE_MARKET_PRICES } from '../src/data/nigerianCatalog.js';
-import type { DietType, MarketPrice } from '../src/types/chowkart.js';
+import {
+  findBestMarketPrice,
+  mergeMarketPrices,
+  normalizeFoodKey,
+} from '../src/lib/marketPrices.js';
+import {
+  affordableChoices,
+  cheaperSwaps,
+  FOOD_GROUPS,
+  planBalance,
+  PLATE_LABEL,
+  type FoodGroup,
+} from '../src/lib/nutrition.js';
+import type {
+  DietType,
+  FoodCatalogItem,
+  GroceryCategory,
+  MarketPrice,
+  MealIngredientSpec,
+  MealPeriod,
+  MealTemplate,
+} from '../src/types/chowkart';
 
 /**
  * Everything Chowie knows about the user, loaded on the server from their own
@@ -17,15 +46,17 @@ export interface ChowieMemory {
   createdAt: string;
 }
 
+export interface ChowieCatalogContext {
+  foods: FoodCatalogItem[];
+  recipes: MealTemplate[];
+}
+
 export interface ChowieUserContext {
   data: Record<string, unknown>;
   memories: ChowieMemory[];
   recentConversation: Array<{ thread: string; role: string; text: string; when: string }>;
-  safety: {
-    dietType: DietType;
-    allergies: string[];
-    dislikes: string[];
-  };
+  safety: SafetyProfile;
+  catalog?: ChowieCatalogContext;
 }
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -50,11 +81,76 @@ const clip = (s: unknown, n: number) => {
 };
 const day = (ts: unknown) => (typeof ts === 'string' ? ts.slice(0, 10) : '');
 
+function mapDbCatalogFood(r: Row): FoodCatalogItem {
+  const defaultUnit = String(r.default_unit || 'pieces');
+  const supportedUnits = Array.isArray(r.supported_units) && r.supported_units.length > 0
+    ? r.supported_units.map(String)
+    : [defaultUnit];
+  return {
+    id: `db_${r.id}`,
+    name: String(r.name || ''),
+    localAliases: Array.isArray(r.local_aliases) ? r.local_aliases.map(String) : [],
+    category: (r.category as GroceryCategory) || 'Other Essentials',
+    defaultUnit,
+    supportedUnits: supportedUnits.includes(defaultUnit) ? supportedUnits : [defaultUnit, ...supportedUnits],
+    unitMultipliers: {
+      [defaultUnit]: 1,
+      ...((r.unit_multipliers && typeof r.unit_multipliers === 'object') ? r.unit_multipliers : {}),
+    },
+    allergenTags: Array.isArray(r.allergen_tags) ? r.allergen_tags.map(String) : [],
+    dietaryExclusion: Array.isArray(r.dietary_exclusion) ? (r.dietary_exclusion as DietType[]) : [],
+    shelfLifeDays: Number(r.shelf_life_days) || 7,
+  };
+}
+
+function mapDbCatalogRecipe(r: Row): MealTemplate {
+  const ingredients: MealIngredientSpec[] = Array.isArray(r.ingredients)
+    ? r.ingredients.map((ing: Row) => ({
+        itemName: String(ing.itemName || ing.item_name || ''),
+        baseQty: Number(ing.baseQty ?? ing.base_qty ?? 0.25) || 0.25,
+        unit: String(ing.unit || 'pieces'),
+      }))
+    : [];
+  return {
+    id: `db_${r.id}`,
+    name: String(r.name || ''),
+    periods: Array.isArray(r.periods) ? (r.periods as MealPeriod[]) : ['Lunch', 'Dinner'],
+    baseServings: Math.max(1, Number(r.base_servings) || 1),
+    ingredients,
+    cookingSteps: Array.isArray(r.cooking_steps) ? r.cooking_steps.map(String) : [],
+    dietTags: Array.isArray(r.diet_tags) ? (r.diet_tags as DietType[]) : ['none'],
+    allergenTags: Array.isArray(r.allergen_tags) ? r.allergen_tags.map(String) : [],
+    dislikeTags: Array.isArray(r.dislike_tags) ? r.dislike_tags.map(String) : [],
+    budgetTier: (r.budget_tier as MealTemplate['budgetTier']) || 'moderate',
+    prepMinutes: r.prep_minutes != null ? Number(r.prep_minutes) : undefined,
+    batchFriendly: Boolean(r.batch_friendly),
+  };
+}
+
+function mergeByName<T extends { name: string }>(core: readonly T[], extras: readonly T[]): T[] {
+  const byName = new Map<string, T>();
+  for (const item of core) byName.set(normalizeFoodKey(item.name), item);
+  for (const item of extras) {
+    const k = normalizeFoodKey(item.name);
+    if (k) byName.set(k, item);
+  }
+  return [...byName.values()];
+}
+
 export async function loadChowieContext(
   db: SupabaseClient,
   opts: { userId: string; activePlanId?: string | null; threadId?: string | null }
 ): Promise<ChowieUserContext> {
-  const [profileRes, plansRes, stockRes, memRes, msgRes, threadsRes] = await Promise.all([
+  const [
+    profileRes,
+    plansRes,
+    stockRes,
+    memRes,
+    msgRes,
+    threadsRes,
+    catalogFoodsRes,
+    catalogRecipesRes,
+  ] = await Promise.all([
     db.from('profiles').select('*').eq('id', opts.userId).maybeSingle(),
     db
       .from('plans')
@@ -71,6 +167,14 @@ export async function loadChowieContext(
       .order('created_at', { ascending: false })
       .limit(40),
     db.from('chowie_threads').select('id,title').eq('user_id', opts.userId),
+    db
+      .from('catalog_foods')
+      .select('id,owner_id,status,name,local_aliases,category,default_unit,supported_units,unit_multipliers,allergen_tags,dietary_exclusion,food_groups,shelf_life_days')
+      .in('status', ['approved', 'private']),
+    db
+      .from('catalog_recipes')
+      .select('id,owner_id,status,name,periods,base_servings,ingredients,cooking_steps,diet_tags,allergen_tags,dislike_tags,budget_tier,prep_minutes,batch_friendly')
+      .in('status', ['approved', 'private']),
   ]);
 
   for (const [label, res] of [
@@ -80,8 +184,26 @@ export async function loadChowieContext(
     ['chowie_memories', memRes],
     ['chowie_messages', msgRes],
     ['chowie_threads', threadsRes],
+    ['catalog_foods', catalogFoodsRes],
+    ['catalog_recipes', catalogRecipesRes],
   ] as const) {
     if (res.error) console.error(`Chowie context query failed (${label}):`, res.error.code, res.error.message);
+  }
+
+  const dbFoodRows = ((catalogFoodsRes.data || []) as Row[]).filter(
+    (r) => r.status === 'approved' || r.owner_id === opts.userId
+  );
+  const dbRecipeRows = ((catalogRecipesRes.data || []) as Row[]).filter(
+    (r) => r.status === 'approved' || r.owner_id === opts.userId
+  );
+  const catalogFoods = mergeByName(FOOD_CATALOG, dbFoodRows.map(mapDbCatalogFood));
+  const catalogRecipes = mergeByName(SAMPLE_MEAL_TEMPLATES, dbRecipeRows.map(mapDbCatalogRecipe));
+
+  const foodGroups: Record<string, FoodGroup[]> = { ...FOOD_GROUPS };
+  for (const r of dbFoodRows) {
+    if (r.name && Array.isArray(r.food_groups)) {
+      foodGroups[String(r.name)] = r.food_groups as FoodGroup[];
+    }
   }
 
   const profile = (profileRes.data || {}) as Row;
@@ -130,54 +252,81 @@ export async function loadChowieContext(
     itemsBought: `${p.purchased_count}/${p.item_count}`,
   });
 
-  // Prices at the user's market: admin-entered real prices override sample rows by (marketId, foodItemName).
+  // Live DB prices override sample rows by (marketId, foodItemName) using the
+  // same canonical merge helper as the browser app.
   const marketId = (activePlan?.market_id as string) || (profile.preferred_market_id as string) || '';
-  let prices: MarketPrice[] = SAMPLE_MARKET_PRICES;
-  if (marketId) {
-    const { data: real, error: priceErr } = await db
-      .from('market_prices')
-      .select('*')
-      .eq('market_id', marketId)
-      .order('recorded_at', { ascending: false });
-    if (priceErr) console.error('Chowie context query failed (market_prices):', priceErr.code, priceErr.message);
-    if (real && real.length > 0) {
-      const realMapped: MarketPrice[] = (real as Row[]).map((r) => ({
-        id: r.id, marketId: r.market_id, marketName: r.market_name, locationArea: r.location_area,
-        foodItemName: r.food_item_name, category: r.category, unit: r.unit, priceMin: Number(r.price_min),
-        priceMax: Number(r.price_max), previousPriceAvg: r.previous_price_avg, priceTrend: r.price_trend,
-        verificationStatus: r.verification_status, sourceLabel: r.source_label, recordedAt: r.recorded_at,
-      }));
-      const realKeys = new Set(realMapped.map((p) => `${p.marketId}::${p.foodItemName.toLowerCase()}`));
-      prices = [
-        ...realMapped,
-        ...SAMPLE_MARKET_PRICES.filter((p) => !realKeys.has(`${p.marketId}::${p.foodItemName.toLowerCase()}`)),
-      ];
-    }
-  }
-  const diet = ((activePlan?.diet_type || profile.diet_type || 'none') as DietType);
-  const allergies: string[] = Array.from(
-    new Set([
-      ...(((profile.allergies as string[]) || [])),
-      ...(((activePlan?.allergies as string[]) || [])),
-    ].map((s) => String(s).trim()).filter(Boolean))
-  );
-  const dislikes: string[] = Array.from(
-    new Set([
-      ...(((profile.dislikes as string[]) || [])),
-      ...(((activePlan?.dislikes as string[]) || [])),
-    ].map((s) => String(s).trim()).filter(Boolean))
-  );
+  const { data: realPricesData, error: priceErr } = await db
+    .from('market_prices')
+    .select('*')
+    .order('recorded_at', { ascending: false });
+  if (priceErr) console.error('Chowie context query failed (market_prices):', priceErr.code, priceErr.message);
 
-  // Balanced eating: the same check and swap list the app shows.
+  const realMapped: MarketPrice[] = ((realPricesData || []) as Row[]).map((r) => ({
+    id: r.id,
+    marketId: r.market_id,
+    marketName: r.market_name,
+    locationArea: r.location_area,
+    foodItemName: r.food_item_name,
+    category: r.category,
+    unit: r.unit,
+    priceMin: Number(r.price_min),
+    priceMax: Number(r.price_max),
+    previousPriceAvg: r.previous_price_avg != null ? Number(r.previous_price_avg) : null,
+    priceTrend: r.price_trend,
+    verificationStatus: r.verification_status,
+    sourceLabel: r.source_label,
+    recordedAt: r.recorded_at,
+  }));
+  const prices = mergeMarketPrices(SAMPLE_MARKET_PRICES, realMapped);
+
+  const diet = ((activePlan?.diet_type || profile.diet_type || 'none') as DietType);
+  const allergies = normalizeSafetyList([
+    ...(((profile.allergies as string[]) || [])),
+    ...(((activePlan?.allergies as string[]) || [])),
+  ]);
+  const dislikes = normalizeSafetyList([
+    ...(((profile.dislikes as string[]) || [])),
+    ...(((activePlan?.dislikes as string[]) || [])),
+  ]);
+  const pantryItems = Array.from(
+    new Set(
+      [
+        ...(((profile.pantry_items as string[]) || [])),
+        ...(((activePlan?.pantry_items as string[]) || [])),
+      ]
+        .map((s) => String(s).trim())
+        .filter(Boolean)
+    )
+  );
+  const safety: SafetyProfile = { dietType: diet, allergies, dislikes };
+
+  // Safe recipes from the user's full catalogue (core + starter + personal) grouped by period.
+  const safeRecipes = catalogRecipes.filter((tpl) => checkMealSafety(tpl, safety, catalogFoods).safe);
+  const safeMealsByPeriod = {
+    Breakfast: safeRecipes.filter((r) => r.periods.includes('Breakfast')).map((r) => r.name).slice(0, 20),
+    Lunch: safeRecipes.filter((r) => r.periods.includes('Lunch')).map((r) => r.name).slice(0, 25),
+    Dinner: safeRecipes.filter((r) => r.periods.includes('Dinner')).map((r) => r.name).slice(0, 25),
+  };
+
+  // Balanced eating: the same check and swap list the app shows, using full DB food groups.
   const days = planBalance(
-    meals.map((m) => ({ dayIndex: m.day_index, dayLabel: m.day_label, ingredients: (m.ingredients as string[]) || [] }))
+    meals.map((m) => ({ dayIndex: m.day_index, dayLabel: m.day_label, ingredients: (m.ingredients as string[]) || [] })),
+    foodGroups
   );
   const swaps = cheaperSwaps(
     items.map((g) => ({
-      name: g.name, quantity: Number(g.quantity), unit: g.unit, lineTotalMin: Number(g.line_total_min),
-      lineTotalMax: Number(g.line_total_max), isPurchased: Boolean(g.is_purchased),
+      name: g.name,
+      quantity: Number(g.quantity),
+      unit: g.unit,
+      lineTotalMin: Number(g.line_total_min),
+      lineTotalMax: Number(g.line_total_max),
+      isPurchased: Boolean(g.is_purchased),
     })),
-    marketId, diet, allergies, dislikes, prices
+    marketId,
+    diet,
+    allergies,
+    dislikes,
+    prices
   );
   const choices = affordableChoices(marketId, diet, allergies, dislikes, prices);
 
@@ -196,7 +345,7 @@ export async function loadChowieContext(
       dietType: diet,
       allergies,
       dislikes,
-      alwaysInKitchen: (activePlan?.pantry_items as string[])?.length ? activePlan.pantry_items : (profile.pantry_items || []),
+      alwaysInKitchen: pantryItems,
       foodNotes: profile.food_notes || '',
     },
     activePlan: activePlan
@@ -206,13 +355,18 @@ export async function loadChowieContext(
           market: activePlan.market_name,
           area: activePlan.location_area,
           remainingAtMaxEstimate: naira(Number(activePlan.total_budget) - Number(activePlan.estimated_max_total)),
-          groceryList: items.slice(0, 60).map((g) => ({
-            item: g.name,
-            qty: `${g.quantity} ${g.unit}`,
-            unitPrice: `${naira(g.unit_price_min)}–${naira(g.unit_price_max)}`,
-            price: `${naira(g.line_total_min)}–${naira(g.line_total_max)}`,
-            bought: g.is_purchased ? (g.actual_paid != null ? `yes, paid ${naira(g.actual_paid)}` : 'yes') : 'no',
-          })),
+          groceryList: items.slice(0, 60).map((g) => {
+            const livePrice = findBestMarketPrice(String(g.name || ''), marketId, String(g.unit || ''), prices);
+            return {
+              item: g.name,
+              qty: `${g.quantity} ${g.unit}`,
+              unitPrice: `${naira(g.unit_price_min)}–${naira(g.unit_price_max)}`,
+              price: `${naira(g.line_total_min)}–${naira(g.line_total_max)}`,
+              priceSource: livePrice?.verificationStatus || 'Sample Price',
+              priceDate: livePrice?.recordedAt || null,
+              bought: g.is_purchased ? (g.actual_paid != null ? `yes, paid ${naira(g.actual_paid)}` : 'yes') : 'no',
+            };
+          }),
           meals: meals.slice(0, 42).map((m) => ({
             when: `${m.day_label} ${m.period}`,
             meal: m.name,
@@ -223,6 +377,7 @@ export async function loadChowieContext(
           })),
         }
       : null,
+    availableSafeMeals: safeMealsByPeriod,
     otherPlans: plans.filter((p) => p.id !== activePlan?.id).slice(0, 8).map(spentOrPlanned),
     balancedEating: {
       rule: 'Every day: an energy food + a protein + vegetables or fruit. Swap within a group when money is tight.',
@@ -267,5 +422,11 @@ export async function loadChowieContext(
       when: day(m.created_at),
     }));
 
-  return { data, memories, recentConversation, safety: { dietType: diet, allergies, dislikes } };
+  return {
+    data,
+    memories,
+    recentConversation,
+    safety,
+    catalog: { foods: catalogFoods, recipes: catalogRecipes },
+  };
 }

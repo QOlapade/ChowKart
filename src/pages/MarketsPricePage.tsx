@@ -6,6 +6,7 @@ import { FigureInput } from '../components/FigureInput.js';
 import { MarketFreshness } from '../components/MarketFreshness';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { isOlderThan14Days } from '../lib/marketFreshness';
+import { isSamplePrice } from '../lib/marketPrices';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { supabase, throwDbError, toRow } from '../lib/supabase';
@@ -51,13 +52,15 @@ export const MarketsPricePage: React.FC = () => {
 
   const filteredPrices = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return marketPrices.filter((p) => {
-      if (p.marketId !== selectedMarket?.id) return false;
-      if (q && !p.foodItemName.toLowerCase().includes(q) && !p.category.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
+    return marketPrices
+      .filter((p) => {
+        if (p.marketId !== selectedMarket?.id) return false;
+        if (q && !p.foodItemName.toLowerCase().includes(q) && !p.category.toLowerCase().includes(q)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => Number(isSamplePrice(a)) - Number(isSamplePrice(b)));
   }, [marketPrices, search, selectedMarket]);
 
   const handleSubmitContribution = async (e: React.FormEvent) => {
