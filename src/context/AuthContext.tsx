@@ -9,6 +9,7 @@ import {
   fromRow,
   type AppUser,
 } from '../lib/supabase';
+import { apiUrl } from '../lib/apiBase';
 import { createAccountGuard } from '../lib/accountScope';
 import { shouldMarkProfileLoadingAfterAuth } from '../lib/authHelpers';
 import { clearAllOfflineData } from '../lib/offlineDb';
