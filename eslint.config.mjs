@@ -27,7 +27,7 @@ const tsParserOptions = {
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'server.js', 'public/**'],
+    ignores: ['dist/**', 'node_modules/**', 'server.js', 'public/**', 'android/**', 'ios/**'],
   },
   js.configs.recommended,
   {

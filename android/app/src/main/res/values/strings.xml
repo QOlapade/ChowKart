@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ChowKart</string>
+    <string name="title_activity_main">ChowKart</string>
+    <string name="package_name">app.chowkart.mobile</string>
+    <string name="custom_url_scheme">app.chowkart.mobile</string>
+</resources>

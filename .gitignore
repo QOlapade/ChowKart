@@ -9,3 +9,13 @@ coverage/
 
 .aistudio/
 dev-dist/
+server.js
+
+# Capacitor native build caches (keep android/ and ios/ project files tracked)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/

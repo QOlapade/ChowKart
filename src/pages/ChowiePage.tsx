@@ -24,6 +24,7 @@ import {
   resolveSafeMealTemplate,
   type SafetyProfile,
 } from '../lib/dietarySafety';
+import { apiUrl } from '../lib/apiBase';
 import { dayLabelsFor } from '../lib/planningDays';
 import { assertDbMutation, fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import { formatNaira } from '../lib/plannerEngine';
@@ -264,7 +265,7 @@ export const ChowiePage: React.FC = () => {
         }
 
         const token = user && !isGuest ? await getIdToken() : null;
-        const res = await fetch('/api/chowie/chat', {
+        const res = await fetch(apiUrl('/api/chowie/chat'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

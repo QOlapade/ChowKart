@@ -10,6 +10,7 @@ import {
   type AppUser,
 } from '../lib/supabase';
 import { createAccountGuard } from '../lib/accountScope';
+import { apiUrl } from '../lib/apiBase';
 import { clearAllOfflineData } from '../lib/offlineDb';
 import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
@@ -523,7 +524,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!token) {
       throw new Error('Your session expired. Sign in again and retry deleting your account.');
     }
-    const res = await fetch('/api/account/delete', {
+    const res = await fetch(apiUrl('/api/account/delete'), {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });

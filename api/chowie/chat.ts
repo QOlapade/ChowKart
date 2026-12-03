@@ -1,16 +1,25 @@
 import { handleChowieChat } from '../../server/chowie.js';
 import { extractClientIp, MAX_CHOWIE_BODY_BYTES } from '../../server/chowieSecurity.js';
+import { corsHeadersFor } from '../../server/cors.js';
 
 // Vercel Function: POST /api/chowie/chat
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
+export async function OPTIONS(request: Request): Promise<Response> {
+  const cors = corsHeadersFor(request.headers.get('origin'), 'POST, OPTIONS');
+  return new Response(null, { status: 204, headers: { ...NO_STORE, ...cors } });
+}
+
 export async function POST(request: Request): Promise<Response> {
+  const cors = corsHeadersFor(request.headers.get('origin'), 'POST, OPTIONS');
+  const baseHeaders = { ...NO_STORE, ...cors };
+
   const contentType = (request.headers.get('content-type') || '').toLowerCase();
   if (!contentType.includes('application/json')) {
     return Response.json(
       { error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Content-Type must be application/json.' },
-      { status: 415, headers: NO_STORE }
+      { status: 415, headers: baseHeaders }
     );
   }
 
@@ -18,7 +27,7 @@ export async function POST(request: Request): Promise<Response> {
   if (Number.isFinite(contentLength) && contentLength > MAX_CHOWIE_BODY_BYTES) {
     return Response.json(
       { error: 'PAYLOAD_TOO_LARGE', message: 'Request payload is too large.' },
-      { status: 413, headers: NO_STORE }
+      { status: 413, headers: baseHeaders }
     );
   }
 
@@ -28,14 +37,14 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return Response.json(
       { error: 'INVALID_REQUEST', message: 'Could not read request body.' },
-      { status: 400, headers: NO_STORE }
+      { status: 400, headers: baseHeaders }
     );
   }
 
   if (Buffer.byteLength(rawText, 'utf8') > MAX_CHOWIE_BODY_BYTES) {
     return Response.json(
       { error: 'PAYLOAD_TOO_LARGE', message: 'Request payload is too large.' },
-      { status: 413, headers: NO_STORE }
+      { status: 413, headers: baseHeaders }
     );
   }
 
@@ -45,7 +54,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return Response.json(
       { error: 'INVALID_JSON', message: 'Request body must be valid JSON.' },
-      { status: 400, headers: NO_STORE }
+      { status: 400, headers: baseHeaders }
     );
   }
 
@@ -58,6 +67,6 @@ export async function POST(request: Request): Promise<Response> {
 
   return Response.json(result.json, {
     status: result.status,
-    headers: { ...NO_STORE, ...(result.headers || {}) },
+    headers: { ...baseHeaders, ...(result.headers || {}) },
   });
 }
