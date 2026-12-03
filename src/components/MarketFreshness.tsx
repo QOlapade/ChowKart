@@ -1,7 +1,12 @@
 import React from 'react';
 import { AlertTriangle, Clock } from 'lucide-react';
 import { usePlan } from '../context/PlanContext';
-import { formatAgo, formatShortDate, isOlderThan14Days, marketLastUpdated } from '../lib/marketFreshness';
+import {
+  formatAgo,
+  formatShortDate,
+  marketFreshnessSummary,
+  marketLastUpdated,
+} from '../lib/marketFreshness';
 
 /** "Prices last updated" note for one shop (SRS FR-14, FR-18). */
 export const MarketFreshness: React.FC<{ marketId: string; className?: string }> = ({
@@ -11,20 +16,26 @@ export const MarketFreshness: React.FC<{ marketId: string; className?: string }>
   const { markets, marketPrices } = usePlan();
   const market = markets.find((m) => m.id === marketId);
   if (!market) return null;
-  const date = marketLastUpdated(market, marketPrices);
-  const stale = !date || isOlderThan14Days(date);
-  const Icon = stale ? AlertTriangle : Clock;
+  const summary = marketFreshnessSummary(market, marketPrices);
+  const date = summary.lastUpdated;
+  const hasAnyWarning = summary.isStale || summary.staleCount > 0;
+  const Icon = hasAnyWarning ? AlertTriangle : Clock;
+  const labelPrefix = summary.allSample ? 'Sample baseline reviewed' : 'Prices last updated';
   return (
     <p
       className={`inline-flex items-center gap-1.5 text-[11px] ${
-        stale ? 'text-[var(--ck-danger)]' : 'text-[var(--ck-text-muted)]'
+        hasAnyWarning ? 'text-[var(--ck-danger)]' : 'text-[var(--ck-text-muted)]'
       } ${className}`}
     >
       <Icon className="w-3.5 h-3.5 shrink-0" />
       <span>
-        Prices last updated {formatShortDate(date)}
+        {labelPrefix} {formatShortDate(date)}
         {date ? ` (${formatAgo(date)})` : ''}
-        {stale ? ' · may be outdated' : ''}
+        {summary.isStale
+          ? ' · may be outdated'
+          : summary.staleCount > 0
+            ? ` · ${summary.staleCount} ${summary.staleCount === 1 ? 'item' : 'items'} >14 days old`
+            : ''}
       </span>
     </p>
   );

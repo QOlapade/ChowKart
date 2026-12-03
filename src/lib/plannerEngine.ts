@@ -1,4 +1,5 @@
 import {
+  BASELINE_PRICE_DATE,
   FOOD_CATALOG,
   SAMPLE_MARKETS,
   SAMPLE_MARKET_PRICES,
@@ -212,7 +213,7 @@ export function lookupItemPrice(
       unitPriceMin: 500,
       unitPriceMax: 800,
       priceSource: 'Sample Price',
-      priceUpdatedAt: '2026-11-24',
+      priceUpdatedAt: BASELINE_PRICE_DATE,
     };
   }
 

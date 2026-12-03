@@ -206,21 +206,38 @@ test('the hard budget cap uses the top of the range; unaffordable top-ups are no
   }
 });
 
-test('stale prices (older than 14 days) are flagged and not silently trusted', () => {
-  const stalePrices = SAMPLE_MARKET_PRICES.map((p) => ({ ...p, recordedAt: '2026-01-01' }));
-  assert.equal(isOlderThan14Days('2026-01-01'), true);
-  assert.ok(STALE_AFTER_DAYS === 14);
+test('stale prices (older than 14 days) are flagged deterministically against input.today', () => {
+  assert.equal(STALE_AFTER_DAYS, 14);
+  assert.equal(isOlderThan14Days('2026-01-01', TODAY), true);
+  assert.equal(isOlderThan14Days('2026-11-17', TODAY), false); // exactly 14 days before 2026-12-01
+  assert.equal(isOlderThan14Days('2026-11-16', TODAY), true);  // 15 days before 2026-12-01
+
   const stock = [batch(GARRI, 5, 'derica')];
-  const r = suggestMealsFromStock(baseInput({ stock, allPrices: stalePrices }));
+
+  // Explicit stale price (>14 days before TODAY) is flagged and warned.
+  const stalePrices = SAMPLE_MARKET_PRICES.map((p) => ({ ...p, recordedAt: '2026-11-10' }));
+  const r = suggestMealsFromStock(baseInput({ stock, allPrices: stalePrices, today: TODAY }));
   const s = r.suggestions.find((x) => x.mealName === 'Chilled Garri Ijebu, Groundnut & Milk')!;
   assert.equal(s.pricesStale, true);
   assert.ok(s.missing.every((m) => m.priceStale));
   assert.match(s.message, /may be outdated/);
-  // Fresh catalog prices on 1 Dec 2026 (recorded 26 Nov) are not stale.
-  const fresh = suggestMealsFromStock(baseInput({ stock }));
+
+  // Explicit fresh price (3 days before TODAY) is NOT stale, regardless of wall-clock Date.now().
+  const freshPrices = SAMPLE_MARKET_PRICES.map((p) => ({ ...p, recordedAt: '2026-11-28' }));
+  const fresh = suggestMealsFromStock(baseInput({ stock, allPrices: freshPrices, today: TODAY }));
   const f = fresh.suggestions.find((x) => x.mealName === s.mealName)!;
   assert.equal(f.pricesStale, false);
   assert.ok(!f.message.includes('may be outdated'));
+
+  // Built-in baseline prices remain fresh on Demo Day (2026-12-11) and turn stale once >14 days old.
+  const demoDay = suggestMealsFromStock(baseInput({ stock, today: '2026-12-11' }));
+  const demoMeal = demoDay.suggestions.find((x) => x.mealName === s.mealName)!;
+  assert.equal(demoMeal.pricesStale, false);
+
+  const futureDay = suggestMealsFromStock(baseInput({ stock, today: '2027-06-01' }));
+  const futureMeal = futureDay.suggestions.find((x) => x.mealName === s.mealName)!;
+  assert.equal(futureMeal.pricesStale, true);
+  assert.match(futureMeal.message, /may be outdated/);
 });
 
 test('empty stock leaves list-first plan output unchanged', () => {
