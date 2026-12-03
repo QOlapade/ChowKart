@@ -55,12 +55,21 @@ export const ChowieMemoryPanel: React.FC = () => {
   }, [user?.uid, isGuest]);
 
   const forget = async (ids: string[]) => {
-    if (!user || isGuest) return;
+    if (!user || isGuest || ids.length === 0) return;
     const uid = user.uid;
     setError(null);
-    const { error: err } = await supabase.from('chowie_memories').delete().eq('user_id', uid).in('id', ids);
-    if (err) setError('Could not delete. Please try again.');
-    else setMemories((prev) => prev.filter((m) => !ids.includes(m.id)));
+    const { data, error: err } = await supabase
+      .from('chowie_memories')
+      .delete()
+      .eq('user_id', uid)
+      .in('id', ids)
+      .select('id');
+    if (err || !data || data.length === 0) {
+      setError('Could not delete. Please try again.');
+    } else {
+      const deleted = new Set((data as Array<{ id: string }>).map((r) => r.id));
+      setMemories((prev) => prev.filter((m) => !deleted.has(m.id)));
+    }
     setConfirmAll(false);
   };
 

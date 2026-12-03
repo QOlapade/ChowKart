@@ -3,7 +3,7 @@ import { BadgeCheck, Check, Flag, ShieldAlert, Store, X } from 'lucide-react';
 import { DEFAULT_MARKET_ID, NIGERIAN_STATES } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
-import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
+import { assertDbMutation, fromRow, supabase, toRow } from '../lib/supabase';
 import { FigureInput } from '../components/FigureInput.js';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
@@ -72,36 +72,40 @@ export const AdminPricesPage: React.FC = () => {
     status: 'approved' | 'rejected' | 'flagged'
   ) => {
     try {
-      const { error: modError } = await supabase
+      const modRes = await supabase
         .from('price_contributions')
         .update({ moderation_status: status })
-        .eq('id', c.id);
-      throwDbError(modError, 'update', 'price_contributions');
+        .eq('id', c.id)
+        .select('id');
+      assertDbMutation(modRes, 'update', 'price_contributions', { exactRows: 1 });
       setContributions((prev) => prev.map((x) => (x.id === c.id ? { ...x, moderationStatus: status } : x)));
 
       if (status === 'approved') {
         const matchedMarket =
           markets.find((m) => m.name.toLowerCase() === c.marketName.toLowerCase()) || markets[0];
         const priceId = `vp_${c.id}`;
-        const { error: priceIdError } = await supabase.from('market_prices').upsert(
-          toRow({
-            id: priceId,
-            marketId: matchedMarket.id,
-            marketName: c.marketName,
-            locationArea: c.locationArea,
-            foodItemName: c.itemName,
-            category: c.category || 'Grains & Staples',
-            unit: c.unit,
-            priceMin: c.priceMin,
-            priceMax: c.priceMax,
-            previousPriceAvg: null,
-            priceTrend: 'stable',
-            verificationStatus: 'Verified Price',
-            sourceLabel: `Verified Price · ${c.marketName}`,
-            recordedAt: c.dateObserved,
-          })
-        );
-        throwDbError(priceIdError, 'save', 'market_prices');
+        const priceRes = await supabase
+          .from('market_prices')
+          .upsert(
+            toRow({
+              id: priceId,
+              marketId: matchedMarket.id,
+              marketName: c.marketName,
+              locationArea: c.locationArea,
+              foodItemName: c.itemName,
+              category: c.category || 'Grains & Staples',
+              unit: c.unit,
+              priceMin: c.priceMin,
+              priceMax: c.priceMax,
+              previousPriceAvg: null,
+              priceTrend: 'stable',
+              verificationStatus: 'Verified Price',
+              sourceLabel: `Verified Price · ${c.marketName}`,
+              recordedAt: c.dateObserved,
+            })
+          )
+          .select('id');
+        assertDbMutation(priceRes, 'save', 'market_prices', { exactRows: 1 });
         await refreshMarketsAndPrices();
       }
       setStatusMsg(`Submission for ${c.itemName} marked as ${status}.`);
@@ -119,25 +123,28 @@ export const AdminPricesPage: React.FC = () => {
     const mkt = markets.find((m) => m.id === mktId) || markets[0];
     const id = `mp_${Date.now()}`;
     try {
-      const { error: idError } = await supabase.from('market_prices').upsert(
-        toRow({
-          id,
-          marketId: mkt.id,
-          marketName: mkt.name,
-          locationArea: `${mkt.area}, ${mkt.state}`,
-          foodItemName: itemName.trim(),
-          category,
-          unit,
-          priceMin: priceMin.value!,
-          priceMax: Math.max(priceMin.value!, priceMax.value!),
-          previousPriceAvg: null,
-          priceTrend: 'stable',
-          verificationStatus,
-          sourceLabel: `${verificationStatus} · ${mkt.name}`,
-          recordedAt: new Date().toISOString().slice(0, 10),
-        })
-      );
-      throwDbError(idError, 'save', 'market_prices');
+      const res = await supabase
+        .from('market_prices')
+        .upsert(
+          toRow({
+            id,
+            marketId: mkt.id,
+            marketName: mkt.name,
+            locationArea: `${mkt.area}, ${mkt.state}`,
+            foodItemName: itemName.trim(),
+            category,
+            unit,
+            priceMin: priceMin.value!,
+            priceMax: Math.max(priceMin.value!, priceMax.value!),
+            previousPriceAvg: null,
+            priceTrend: 'stable',
+            verificationStatus,
+            sourceLabel: `${verificationStatus} · ${mkt.name}`,
+            recordedAt: new Date().toISOString().slice(0, 10),
+          })
+        )
+        .select('id');
+      assertDbMutation(res, 'save', 'market_prices', { exactRows: 1 });
       await refreshMarketsAndPrices();
       setItemName('');
       setStatusMsg(`Published verified price record for ${mkt.name}.`);
@@ -153,22 +160,25 @@ export const AdminPricesPage: React.FC = () => {
     const stateMeta = NIGERIAN_STATES.find((s) => s.state === newMktState);
     const id = `mkt_${Date.now()}`;
     try {
-      const { error: idError } = await supabase.from('markets').upsert(
-        toRow({
-          id,
-          name: newMktName.trim(),
-          type: newMktType,
-          state: newMktState,
-          city: stateMeta?.capitalOrHub || newMktState,
-          area: newMktArea.trim(),
-          ...(newMktAddress.trim() ? { address: newMktAddress.trim() } : {}),
-          partnerStatus: newMktPartnerStatus,
-          isVerified: newMktPartnerStatus === 'Partnered',
-          verifiedVendorsCount: newMktVendors.value!,
-          lastUpdated: new Date().toISOString().slice(0, 10),
-        })
-      );
-      throwDbError(idError, 'save', 'markets');
+      const res = await supabase
+        .from('markets')
+        .upsert(
+          toRow({
+            id,
+            name: newMktName.trim(),
+            type: newMktType,
+            state: newMktState,
+            city: stateMeta?.capitalOrHub || newMktState,
+            area: newMktArea.trim(),
+            ...(newMktAddress.trim() ? { address: newMktAddress.trim() } : {}),
+            partnerStatus: newMktPartnerStatus,
+            isVerified: newMktPartnerStatus === 'Partnered',
+            verifiedVendorsCount: newMktVendors.value!,
+            lastUpdated: new Date().toISOString().slice(0, 10),
+          })
+        )
+        .select('id');
+      assertDbMutation(res, 'save', 'markets', { exactRows: 1 });
       await refreshMarketsAndPrices();
       setNewMktName('');
       setNewMktArea('');

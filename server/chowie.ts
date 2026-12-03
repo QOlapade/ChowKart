@@ -562,12 +562,18 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
         const known = isValidUuid(id) ? ctx.memories.find((m) => m.id === id) : undefined;
         let result = 'not found';
         if (known) {
-          const { error } = await db.from('chowie_memories').delete().eq('id', id);
-          if (!error) {
+          const { data: deleted, error } = await db
+            .from('chowie_memories')
+            .delete()
+            .eq('id', id)
+            .select('id');
+          if (!error && Array.isArray(deleted) && deleted.length > 0) {
             memoriesForgotten.push(known.fact);
             result = 'deleted';
-          } else {
+          } else if (error) {
             console.error('Could not delete memory', error.message);
+          } else {
+            console.warn('Chowie memory delete matched 0 rows for id:', id);
           }
         }
         toolOutputs.push({ type: 'function_call_output', call_id: call.callId, output: result });

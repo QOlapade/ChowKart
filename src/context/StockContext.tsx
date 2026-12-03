@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
-import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
+import { assertDbMutation, fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import {
   createAccountGuard,
   isOwnedByScope,
@@ -196,8 +196,8 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const next = stockRef.current.map((s) => (s.id === id ? { ...s, ...patch } : s));
       await commit(next, async () => {
         const q = supabase.from('kitchen_stock').update(toRow(patch, STAMPS)).eq('id', id);
-        const { error } = await (uid ? q.eq('user_id', uid) : q);
-        throwDbError(error, 'update', 'kitchen_stock');
+        const res = await (uid ? q.eq('user_id', uid) : q).select('id');
+        assertDbMutation(res, 'update', 'kitchen_stock', { exactRows: 1 });
       });
     },
     [commit, user?.uid]
@@ -210,8 +210,8 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         stockRef.current.filter((s) => s.id !== id),
         async () => {
           const q = supabase.from('kitchen_stock').delete().eq('id', id);
-          const { error } = await (uid ? q.eq('user_id', uid) : q);
-          throwDbError(error, 'delete', 'kitchen_stock');
+          const res = await (uid ? q.eq('user_id', uid) : q).select('id');
+          assertDbMutation(res, 'delete', 'kitchen_stock', { exactRows: 1 });
         }
       );
     },
@@ -228,10 +228,10 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const results = await Promise.all(
           updates.map((u) => {
             const q = supabase.from('kitchen_stock').update({ quantity: u.quantity }).eq('id', u.id);
-            return uid ? q.eq('user_id', uid) : q;
+            return (uid ? q.eq('user_id', uid) : q).select('id');
           })
         );
-        for (const r of results) throwDbError(r.error, 'update', 'kitchen_stock');
+        for (const r of results) assertDbMutation(r, 'update', 'kitchen_stock', { exactRows: 1 });
       });
     },
     [commit, user?.uid]
@@ -260,10 +260,11 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       const next = [...stockRef.current.filter((s) => s.sourceRef !== ref), stocked];
       await commit(next, async () => {
-        const { error } = await supabase
+        const res = await supabase
           .from('kitchen_stock')
-          .upsert(toRow(stocked, ['userId', ...STAMPS]), { onConflict: 'id' });
-        throwDbError(error, 'save', 'kitchen_stock');
+          .upsert(toRow(stocked, ['userId', ...STAMPS]), { onConflict: 'id' })
+          .select('id');
+        assertDbMutation(res, 'save', 'kitchen_stock', { exactRows: 1 });
       });
     },
     [commit, user?.uid]
@@ -278,8 +279,8 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         stockRef.current.filter((s) => s.sourceRef !== ref),
         async () => {
           const q = supabase.from('kitchen_stock').delete().eq('source_ref', ref);
-          const { error } = await (uid ? q.eq('user_id', uid) : q);
-          throwDbError(error, 'delete', 'kitchen_stock');
+          const res = await (uid ? q.eq('user_id', uid) : q).select('id');
+          assertDbMutation(res, 'delete', 'kitchen_stock', { minRows: 1 });
         }
       );
     },
