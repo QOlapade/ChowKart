@@ -1,34 +1,47 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
-import { AppShell } from './components/AppShell';
 import { ChowKartLogo } from './components/ChowKartLogo';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { KitchenStockPage } from './pages/KitchenStockPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { PlanProvider } from './context/PlanContext';
 import { StockProvider } from './context/StockContext';
 import { CatalogProvider } from './context/CatalogContext';
 import { ThemeProvider } from './context/ThemeContext';
-import { AdminPricesPage } from './pages/AdminPricesPage';
-import { AdminCatalogPage } from './pages/AdminCatalogPage';
-import { MyFoodsPage } from './pages/MyFoodsPage';
-import { LoginPage, RegisterPage } from './pages/AuthPages';
-import { ChowiePage } from './pages/ChowiePage';
-import { GroceryListPage } from './pages/GroceryListPage';
-import { HomePage } from './pages/HomePage';
-import { MarketModePage } from './pages/MarketModePage';
-import { MarketsPricePage } from './pages/MarketsPricePage';
-import { MealsPage } from './pages/MealsPage';
-import { OnboardingPage } from './pages/OnboardingPage';
-import { PlannerPage } from './pages/PlannerPage';
-import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
-import { WelcomePage } from './pages/WelcomePage';
+import { lazyNamed } from './lib/lazyRoute';
+
+// Route-level code splitting: pages and the signed-in shell load on demand so
+// initial download stays small on slower connections and low-end devices.
+const AppShell = lazyNamed(() => import('./components/AppShell'), 'AppShell');
+const WelcomePage = lazyNamed(() => import('./pages/WelcomePage'), 'WelcomePage');
+const LoginPage = lazyNamed(() => import('./pages/AuthPages'), 'LoginPage');
+const RegisterPage = lazyNamed(() => import('./pages/AuthPages'), 'RegisterPage');
+const ResetPasswordPage = lazyNamed(() => import('./pages/ResetPasswordPage'), 'ResetPasswordPage');
+const OnboardingPage = lazyNamed(() => import('./pages/OnboardingPage'), 'OnboardingPage');
+const HomePage = lazyNamed(() => import('./pages/HomePage'), 'HomePage');
+const PlannerPage = lazyNamed(() => import('./pages/PlannerPage'), 'PlannerPage');
+const GroceryListPage = lazyNamed(() => import('./pages/GroceryListPage'), 'GroceryListPage');
+const KitchenStockPage = lazyNamed(() => import('./pages/KitchenStockPage'), 'KitchenStockPage');
+const MealsPage = lazyNamed(() => import('./pages/MealsPage'), 'MealsPage');
+const MarketModePage = lazyNamed(() => import('./pages/MarketModePage'), 'MarketModePage');
+const ChowiePage = lazyNamed(() => import('./pages/ChowiePage'), 'ChowiePage');
+const MarketsPricePage = lazyNamed(() => import('./pages/MarketsPricePage'), 'MarketsPricePage');
+const ProfileSettingsPage = lazyNamed(() => import('./pages/ProfileSettingsPage'), 'ProfileSettingsPage');
+const AdminPricesPage = lazyNamed(() => import('./pages/AdminPricesPage'), 'AdminPricesPage');
+const AdminCatalogPage = lazyNamed(() => import('./pages/AdminCatalogPage'), 'AdminCatalogPage');
+const MyFoodsPage = lazyNamed(() => import('./pages/MyFoodsPage'), 'MyFoodsPage');
 
 const FullScreenLoader: React.FC = () => (
   <div className="min-h-screen bg-[var(--ck-bg)] text-[var(--ck-text)] flex flex-col items-center justify-center p-6 gap-4">
     <ChowKartLogo />
     <p className="text-sm text-[var(--ck-text-muted)]">Loading your kitchen plan…</p>
+  </div>
+);
+
+const RouteContentLoader: React.FC = () => (
+  <div className="ck-panel rounded-3xl p-8 animate-pulse space-y-4">
+    <div className="h-6 w-48 bg-[var(--ck-surface-alt)] rounded-lg" />
+    <div className="h-24 w-full bg-[var(--ck-surface-alt)] rounded-2xl" />
+    <div className="h-24 w-full bg-[var(--ck-surface-alt)] rounded-2xl" />
   </div>
 );
 
@@ -55,21 +68,27 @@ const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
     return <Navigate to="/home" replace />;
   }
-  return <>{children}</>;
+  return <Suspense fallback={<FullScreenLoader />}>{children}</Suspense>;
 };
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isGuest, authReady } = useAuth();
   if (!authReady && !isGuest) return <FullScreenLoader />;
   if (!user && !isGuest) return <Navigate to="/welcome" replace />;
-  return <AppShell>{children}</AppShell>;
+  return (
+    <Suspense fallback={<FullScreenLoader />}>
+      <AppShell>
+        <Suspense fallback={<RouteContentLoader />}>{children}</Suspense>
+      </AppShell>
+    </Suspense>
+  );
 };
 
 const OnboardingRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isGuest, authReady } = useAuth();
   if (!authReady && !isGuest) return <FullScreenLoader />;
   if (!user && !isGuest) return <Navigate to="/welcome" replace />;
-  return <>{children}</>;
+  return <Suspense fallback={<FullScreenLoader />}>{children}</Suspense>;
 };
 
 const MarketsRoute: React.FC = () => {
@@ -77,9 +96,13 @@ const MarketsRoute: React.FC = () => {
   if (!authReady && !isGuest) return <FullScreenLoader />;
   if (user || isGuest) {
     return (
-      <AppShell>
-        <MarketsPricePage />
-      </AppShell>
+      <Suspense fallback={<FullScreenLoader />}>
+        <AppShell>
+          <Suspense fallback={<RouteContentLoader />}>
+            <MarketsPricePage />
+          </Suspense>
+        </AppShell>
+      </Suspense>
     );
   }
   return (
@@ -101,7 +124,9 @@ const MarketsRoute: React.FC = () => {
         </div>
       </header>
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-8 py-6">
-        <MarketsPricePage />
+        <Suspense fallback={<RouteContentLoader />}>
+          <MarketsPricePage />
+        </Suspense>
       </main>
     </div>
   );
@@ -113,162 +138,164 @@ export default function App() {
       <ThemeProvider>
         <AuthProvider>
           <CatalogProvider>
-          <StockProvider>
-          <PlanProvider>
-            <BrowserRouter>
-              <Routes>
-                <Route path="/" element={<RootRedirect />} />
-                <Route path="/reset-password" element={<ResetPasswordPage />} />
-                <Route
-                  path="/welcome"
-                  element={
-                    <PublicOnlyRoute>
-                      <WelcomePage />
-                    </PublicOnlyRoute>
-                  }
-                />
-                <Route
-                  path="/register"
-                  element={
-                    <PublicOnlyRoute>
-                      <RegisterPage />
-                    </PublicOnlyRoute>
-                  }
-                />
-                <Route
-                  path="/login"
-                  element={
-                    <PublicOnlyRoute>
-                      <LoginPage />
-                    </PublicOnlyRoute>
-                  }
-                />
-                <Route
-                  path="/onboarding"
-                  element={
-                    <OnboardingRoute>
-                      <OnboardingPage />
-                    </OnboardingRoute>
-                  }
-                />
-                <Route
-                  path="/home"
-                  element={
-                    <ProtectedRoute>
-                      <HomePage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/planner"
-                  element={
-                    <ProtectedRoute>
-                      <PlannerPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/plan"
-                  element={
-                    <ProtectedRoute>
-                      <PlannerPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/grocery-list"
-                  element={
-                    <ProtectedRoute>
-                      <GroceryListPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/grocery"
-                  element={
-                    <ProtectedRoute>
-                      <GroceryListPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/kitchen-stock"
-                  element={
-                    <ProtectedRoute>
-                      <KitchenStockPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/meals"
-                  element={
-                    <ProtectedRoute>
-                      <MealsPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/market-mode"
-                  element={
-                    <ProtectedRoute>
-                      <MarketModePage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/chowie"
-                  element={
-                    <ProtectedRoute>
-                      <ChowiePage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route path="/markets" element={<MarketsRoute />} />
-                <Route
-                  path="/profile"
-                  element={
-                    <ProtectedRoute>
-                      <ProfileSettingsPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/settings"
-                  element={
-                    <ProtectedRoute>
-                      <ProfileSettingsPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/admin/prices"
-                  element={
-                    <ProtectedRoute>
-                      <AdminPricesPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/admin/catalog"
-                  element={
-                    <ProtectedRoute>
-                      <AdminCatalogPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/my-foods"
-                  element={
-                    <ProtectedRoute>
-                      <MyFoodsPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </BrowserRouter>
-          </PlanProvider>
-          </StockProvider>
+            <StockProvider>
+              <PlanProvider>
+                <BrowserRouter>
+                  <Suspense fallback={<FullScreenLoader />}>
+                    <Routes>
+                      <Route path="/" element={<RootRedirect />} />
+                      <Route path="/reset-password" element={<ResetPasswordPage />} />
+                      <Route
+                        path="/welcome"
+                        element={
+                          <PublicOnlyRoute>
+                            <WelcomePage />
+                          </PublicOnlyRoute>
+                        }
+                      />
+                      <Route
+                        path="/register"
+                        element={
+                          <PublicOnlyRoute>
+                            <RegisterPage />
+                          </PublicOnlyRoute>
+                        }
+                      />
+                      <Route
+                        path="/login"
+                        element={
+                          <PublicOnlyRoute>
+                            <LoginPage />
+                          </PublicOnlyRoute>
+                        }
+                      />
+                      <Route
+                        path="/onboarding"
+                        element={
+                          <OnboardingRoute>
+                            <OnboardingPage />
+                          </OnboardingRoute>
+                        }
+                      />
+                      <Route
+                        path="/home"
+                        element={
+                          <ProtectedRoute>
+                            <HomePage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/planner"
+                        element={
+                          <ProtectedRoute>
+                            <PlannerPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/plan"
+                        element={
+                          <ProtectedRoute>
+                            <PlannerPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/grocery-list"
+                        element={
+                          <ProtectedRoute>
+                            <GroceryListPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/grocery"
+                        element={
+                          <ProtectedRoute>
+                            <GroceryListPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/kitchen-stock"
+                        element={
+                          <ProtectedRoute>
+                            <KitchenStockPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/meals"
+                        element={
+                          <ProtectedRoute>
+                            <MealsPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/market-mode"
+                        element={
+                          <ProtectedRoute>
+                            <MarketModePage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/chowie"
+                        element={
+                          <ProtectedRoute>
+                            <ChowiePage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route path="/markets" element={<MarketsRoute />} />
+                      <Route
+                        path="/profile"
+                        element={
+                          <ProtectedRoute>
+                            <ProfileSettingsPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/settings"
+                        element={
+                          <ProtectedRoute>
+                            <ProfileSettingsPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/admin/prices"
+                        element={
+                          <ProtectedRoute>
+                            <AdminPricesPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/admin/catalog"
+                        element={
+                          <ProtectedRoute>
+                            <AdminCatalogPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/my-foods"
+                        element={
+                          <ProtectedRoute>
+                            <MyFoodsPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route path="*" element={<Navigate to="/" replace />} />
+                    </Routes>
+                  </Suspense>
+                </BrowserRouter>
+              </PlanProvider>
+            </StockProvider>
           </CatalogProvider>
         </AuthProvider>
       </ThemeProvider>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { isChunkLoadError } from '../lib/lazyRoute';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -15,6 +16,13 @@ export class ErrorBoundary extends React.Component<
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    if (isChunkLoadError(error)) {
+      return {
+        hasError: true,
+        message:
+          'We could not load this screen — your connection may have dropped or ChowKart was just updated. Tap Reload App to continue.',
+      };
+    }
     let readable = error.message || 'An unexpected error occurred.';
     try {
       const parsed = JSON.parse(readable) as { error?: string; operationType?: string };
@@ -25,6 +33,10 @@ export class ErrorBoundary extends React.Component<
       // plain error message
     }
     return { hasError: true, message: readable };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    console.error('ChowKart UI ErrorBoundary caught error:', error, info.componentStack);
   }
 
   render() {
