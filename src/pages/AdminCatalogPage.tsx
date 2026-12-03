@@ -5,6 +5,7 @@ import { useCatalog, type FoodDraft, type RecipeDraft } from '../context/Catalog
 import { FoodForm, RecipeForm, inputCls, type SaveAction } from '../components/CatalogForms';
 import { StatusBadge } from './MyFoodsPage';
 import { coreRecipes, type CatalogFoodRow, type CatalogRecipeRow, type CatalogStatus } from '../lib/catalog';
+import { isVisibleInAdminCatalogTab } from '../lib/catalogFormHelpers';
 import { formatQtyUnit } from '../lib/plannerEngine';
 import { supabase } from '../lib/supabase';
 import type { MealTemplate } from '../types/chowkart';
@@ -17,6 +18,17 @@ const ADMIN_ACTIONS: SaveAction[] = [
   { label: 'Save as draft (only me)', status: 'private' },
 ];
 
+function adminEditActions(row: CatalogFoodRow | CatalogRecipeRow | 'new'): SaveAction[] {
+  if (row === 'new' || !row.id) return ADMIN_ACTIONS;
+  if (row.ownerId) {
+    return [
+      { label: 'Save changes', status: row.status, primary: true },
+      ...ADMIN_ACTIONS.filter((a) => a.status !== row.status).map((a) => ({ ...a, primary: false })),
+    ];
+  }
+  return ADMIN_ACTIONS;
+}
+
 /** A core (built-in) recipe as a draft row, so an admin can edit it; saving publishes a replacement. */
 function coreAsRow(t: MealTemplate): CatalogRecipeRow {
   return {
@@ -28,7 +40,8 @@ function coreAsRow(t: MealTemplate): CatalogRecipeRow {
 }
 
 export const AdminCatalogPage: React.FC = () => {
-  const { isAdmin } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const uid = user?.uid ?? null;
   const { foods, recipes, saveFood, saveRecipe, review, refresh } = useCatalog();
   const [tab, setTab] = useState<Tab>('review');
   const [authors, setAuthors] = useState<Record<string, Author>>({});
@@ -112,6 +125,7 @@ export const AdminCatalogPage: React.FC = () => {
 
   const ReviewButtons: React.FC<{ kind: 'food' | 'recipe'; row: CatalogFoodRow | CatalogRecipeRow }> = ({ kind, row }) => {
     const btn = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]';
+    const canReject = row.status !== 'rejected' && row.status !== 'approved' && Boolean(row.ownerId) && row.ownerId !== uid;
     return (
       <div className="flex flex-wrap gap-2">
         {row.status !== 'approved' && (
@@ -119,7 +133,7 @@ export const AdminCatalogPage: React.FC = () => {
             <Check className="w-3.5 h-3.5" /> Publish
           </button>
         )}
-        {row.status !== 'rejected' && row.status !== 'approved' && (
+        {canReject && (
           <button type="button" className={btn} onClick={() => void decide(kind, row, 'rejected')}><X className="w-3.5 h-3.5" /> Don’t publish</button>
         )}
         {row.status === 'approved' && (
@@ -185,10 +199,11 @@ export const AdminCatalogPage: React.FC = () => {
     </button>
   );
 
-  const publishedRecipes = recipes.filter((r) => r.status === 'approved' && match(r.name));
+  const publishedRecipesCount = recipes.filter((r) => r.status === 'approved').length;
+  const listedRecipes = recipes.filter((r) => isVisibleInAdminCatalogTab(r, uid) && match(r.name));
   const overridden = new Set(recipes.filter((r) => r.status === 'approved').map((r) => r.name.toLowerCase()));
   const coreList = coreRecipes().filter((t) => match(t.name) && !overridden.has(t.name.toLowerCase()));
-  const listedFoods = foods.filter((f) => (f.status === 'approved' || !f.ownerId) && match(f.name));
+  const listedFoods = foods.filter((f) => isVisibleInAdminCatalogTab(f, uid) && match(f.name));
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -197,7 +212,7 @@ export const AdminCatalogPage: React.FC = () => {
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--ck-text-muted)]">Admin</p>
           <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">Food & recipe catalogue</h1>
           <p className="text-sm text-[var(--ck-text-muted)] mt-1">
-            {foods.filter((f) => f.status === 'approved').length} published foods · {publishedRecipes.length + coreList.length} recipes · {submitted.length} waiting for review
+            {foods.filter((f) => f.status === 'approved').length} published foods · {publishedRecipesCount + coreList.length} recipes · {submitted.length} waiting for review
           </p>
         </div>
         <button type="button" onClick={() => void refresh()} className="px-3 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[40px]">Refresh</button>
@@ -239,8 +254,9 @@ export const AdminCatalogPage: React.FC = () => {
               <p className="text-xs text-[var(--ck-text-muted)]">This is a built-in recipe. Publishing saves your version, which replaces it for everyone.</p>
             )}
             <RecipeForm
+              key={editRecipe === 'new' ? 'new-recipe' : editRecipe.id || `core:${editRecipe.name}`}
               initial={editRecipe === 'new' ? null : editRecipe}
-              actions={editRecipe !== 'new' && editRecipe.ownerId ? [{ label: 'Save changes', status: editRecipe.status, primary: true }, ...ADMIN_ACTIONS.filter((a) => a.status !== editRecipe.status)] : ADMIN_ACTIONS}
+              actions={adminEditActions(editRecipe)}
               onCancel={() => setEditRecipe(null)}
               onSave={async (draft: RecipeDraft) => {
                 await saveRecipe(draft, editRecipe === 'new' || !editRecipe.id ? undefined : editRecipe.id);
@@ -255,7 +271,7 @@ export const AdminCatalogPage: React.FC = () => {
               <Plus className="w-4 h-4" /> Add a recipe
             </button>
             <ul className="grid sm:grid-cols-2 gap-3">
-              {publishedRecipes.map((r) => <ItemCard key={r.id} kind="recipe" row={r} />)}
+              {listedRecipes.map((r) => <ItemCard key={r.id} kind="recipe" row={r} />)}
               {coreList.map((t) => (
                 <li key={t.id} className="ck-panel rounded-2xl p-4 space-y-2">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--ck-text-muted)]">Built-in recipe</p>
@@ -276,8 +292,9 @@ export const AdminCatalogPage: React.FC = () => {
           <div className="ck-panel rounded-3xl p-5 space-y-3">
             <h2 className="font-editorial text-xl font-bold">{editFood === 'new' ? 'Add a food' : `Edit ${editFood.name}`}</h2>
             <FoodForm
+              key={editFood === 'new' ? 'new-food' : editFood.id}
               initial={editFood === 'new' ? null : editFood}
-              actions={editFood !== 'new' && editFood.ownerId ? [{ label: 'Save changes', status: editFood.status, primary: true }, ...ADMIN_ACTIONS.filter((a) => a.status !== editFood.status)] : ADMIN_ACTIONS}
+              actions={adminEditActions(editFood)}
               onCancel={() => setEditFood(null)}
               onSave={async (draft: FoodDraft) => {
                 await saveFood(draft, editFood === 'new' ? undefined : editFood.id);
