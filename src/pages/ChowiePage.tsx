@@ -177,7 +177,7 @@ export const ChowiePage: React.FC = () => {
         content,
       };
 
-      const historyForApi = [...messages, userMessage].map((m) => ({
+      const historyForApi = [...messages, userMessage].slice(-14).map((m) => ({
         role: m.role,
         content: m.content,
       }));
@@ -230,7 +230,7 @@ export const ChowiePage: React.FC = () => {
           }),
         });
 
-        const data = (await res.json()) as {
+        const data = (await res.json().catch(() => ({}))) as {
           reply?: string;
           proposedActions?: ProposedChowieAction[];
           memoriesSaved?: string[];
@@ -321,12 +321,12 @@ export const ChowiePage: React.FC = () => {
             unitPriceMax: Number(p.estimatedUnitMax) || 500,
           });
         } else if (act.type === 'propose_remove_grocery_item') {
-          const nameLower = String(p.itemName || '').toLowerCase();
-          const match = groceryItems.find((g) => g.name.toLowerCase().includes(nameLower));
+          const nameLower = String(p.itemName || '').trim().toLowerCase();
+          const match = nameLower ? groceryItems.find((g) => g.name.toLowerCase().includes(nameLower)) : undefined;
           if (match) await removeGroceryItem(match.id);
         } else if (act.type === 'propose_replace_grocery_item') {
-          const oldLower = String(p.oldItemName || '').toLowerCase();
-          const match = groceryItems.find((g) => g.name.toLowerCase().includes(oldLower));
+          const oldLower = String(p.oldItemName || '').trim().toLowerCase();
+          const match = oldLower ? groceryItems.find((g) => g.name.toLowerCase().includes(oldLower)) : undefined;
           if (match) {
             await replaceGroceryItem(match.id, {
               name: String(p.newItemName || 'Replacement'),
@@ -338,8 +338,8 @@ export const ChowiePage: React.FC = () => {
             });
           }
         } else if (act.type === 'propose_adjust_quantity') {
-          const nameLower = String(p.itemName || '').toLowerCase();
-          const match = groceryItems.find((g) => g.name.toLowerCase().includes(nameLower));
+          const nameLower = String(p.itemName || '').trim().toLowerCase();
+          const match = nameLower ? groceryItems.find((g) => g.name.toLowerCase().includes(nameLower)) : undefined;
           if (match) {
             await updateGroceryItem(
               match.id,
@@ -348,21 +348,21 @@ export const ChowiePage: React.FC = () => {
             );
           }
         } else if (act.type === 'propose_swap_meal') {
-          const dayLower = String(p.dayLabel || '').toLowerCase();
-          const period = String(p.period || '');
+          const dayLower = String(p.dayLabel || '').trim().toLowerCase();
+          const period = String(p.period || '').trim();
+          const newMealLower = String(p.newMealName || '').trim().toLowerCase();
           const mealMatch =
             meals.find((m) => m.dayLabel.toLowerCase() === dayLower && m.period === period) ||
             meals.find((m) => m.period === period);
-          const tplMatch =
-            SAMPLE_MEAL_TEMPLATES.find((t) =>
-              t.name.toLowerCase().includes(String(p.newMealName || '').toLowerCase())
-            ) || SAMPLE_MEAL_TEMPLATES[0];
+          const tplMatch = newMealLower
+            ? SAMPLE_MEAL_TEMPLATES.find((t) => t.name.toLowerCase().includes(newMealLower))
+            : undefined;
           if (mealMatch && tplMatch) {
             await replacePlannedMeal(mealMatch.id, tplMatch);
           }
         } else if (act.type === 'propose_adjust_meal_servings') {
-          const dayLower = String(p.dayLabel || '').toLowerCase();
-          const period = String(p.period || '');
+          const dayLower = String(p.dayLabel || '').trim().toLowerCase();
+          const period = String(p.period || '').trim();
           const mealMatch = meals.find(
             (m) => m.dayLabel.toLowerCase() === dayLower && m.period === period
           );
@@ -374,7 +374,9 @@ export const ChowiePage: React.FC = () => {
             durationDays: Number(p.newDurationDays) || activePlan?.durationDays,
             totalBudget: Number(p.targetBudgetNgn) || activePlan?.totalBudget,
             focusMode:
-              p.focusMode === 'stretch_budget' || p.focusMode === 'high_protein'
+              p.focusMode === 'stretch_budget' ||
+              p.focusMode === 'high_protein' ||
+              p.focusMode === 'quick_student'
                 ? p.focusMode
                 : 'balanced',
           });

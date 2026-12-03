@@ -21,6 +21,11 @@ export interface ChowieUserContext {
   data: Record<string, unknown>;
   memories: ChowieMemory[];
   recentConversation: Array<{ thread: string; role: string; text: string; when: string }>;
+  safety: {
+    dietType: DietType;
+    allergies: string[];
+    dislikes: string[];
+  };
 }
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -53,7 +58,7 @@ export async function loadChowieContext(
     db.from('profiles').select('*').eq('id', opts.userId).maybeSingle(),
     db
       .from('plans')
-      .select('id,title,status,total_budget,duration_days,selected_days,market_id,market_name,diet_type,location_area,estimated_min_total,estimated_max_total,actual_spent_total,item_count,purchased_count,created_at,updated_at')
+      .select('id,title,status,total_budget,duration_days,selected_days,household_adults,household_children,market_id,market_name,diet_type,allergies,dislikes,pantry_items,location_area,estimated_min_total,estimated_max_total,actual_spent_total,item_count,purchased_count,created_at,updated_at')
       .eq('user_id', opts.userId)
       .order('updated_at', { ascending: false })
       .limit(12),
@@ -68,6 +73,17 @@ export async function loadChowieContext(
     db.from('chowie_threads').select('id,title').eq('user_id', opts.userId),
   ]);
 
+  for (const [label, res] of [
+    ['profiles', profileRes],
+    ['plans', plansRes],
+    ['kitchen_stock', stockRes],
+    ['chowie_memories', memRes],
+    ['chowie_messages', msgRes],
+    ['chowie_threads', threadsRes],
+  ] as const) {
+    if (res.error) console.error(`Chowie context query failed (${label}):`, res.error.code, res.error.message);
+  }
+
   const profile = (profileRes.data || {}) as Row;
   const plans = (plansRes.data || []) as Row[];
   const activePlan =
@@ -77,9 +93,11 @@ export async function loadChowieContext(
   let meals: Row[] = [];
   if (activePlan) {
     const [itemsRes, mealsRes] = await Promise.all([
-      db.from('grocery_items').select('name,category,quantity,unit,line_total_min,line_total_max,is_purchased,actual_paid').eq('plan_id', activePlan.id),
+      db.from('grocery_items').select('name,category,quantity,unit,unit_price_min,unit_price_max,line_total_min,line_total_max,is_purchased,actual_paid').eq('plan_id', activePlan.id),
       db.from('meals').select('day_index,day_label,period,name,servings,cooked_at,ingredients,needed_ingredients,pantry_ingredients').eq('plan_id', activePlan.id).order('day_index'),
     ]);
+    if (itemsRes.error) console.error('Chowie context query failed (grocery_items):', itemsRes.error.code, itemsRes.error.message);
+    if (mealsRes.error) console.error('Chowie context query failed (meals):', mealsRes.error.code, mealsRes.error.message);
     items = (itemsRes.data || []) as Row[];
     meals = (mealsRes.data || []) as Row[];
   }
@@ -112,27 +130,43 @@ export async function loadChowieContext(
     itemsBought: `${p.purchased_count}/${p.item_count}`,
   });
 
-  // Prices at the user's market: admin-entered real prices override the samples.
+  // Prices at the user's market: admin-entered real prices override sample rows by (marketId, foodItemName).
   const marketId = (activePlan?.market_id as string) || (profile.preferred_market_id as string) || '';
   let prices: MarketPrice[] = SAMPLE_MARKET_PRICES;
   if (marketId) {
-    const { data: real } = await db.from('market_prices').select('*').eq('market_id', marketId);
+    const { data: real, error: priceErr } = await db
+      .from('market_prices')
+      .select('*')
+      .eq('market_id', marketId)
+      .order('recorded_at', { ascending: false });
+    if (priceErr) console.error('Chowie context query failed (market_prices):', priceErr.code, priceErr.message);
     if (real && real.length > 0) {
-      const byId = new Map(SAMPLE_MARKET_PRICES.map((p) => [p.id, p]));
-      for (const r of real as Row[]) {
-        byId.set(r.id, {
-          id: r.id, marketId: r.market_id, marketName: r.market_name, locationArea: r.location_area,
-          foodItemName: r.food_item_name, category: r.category, unit: r.unit, priceMin: Number(r.price_min),
-          priceMax: Number(r.price_max), previousPriceAvg: r.previous_price_avg, priceTrend: r.price_trend,
-          verificationStatus: r.verification_status, sourceLabel: r.source_label, recordedAt: r.recorded_at,
-        });
-      }
-      prices = [...byId.values()];
+      const realMapped: MarketPrice[] = (real as Row[]).map((r) => ({
+        id: r.id, marketId: r.market_id, marketName: r.market_name, locationArea: r.location_area,
+        foodItemName: r.food_item_name, category: r.category, unit: r.unit, priceMin: Number(r.price_min),
+        priceMax: Number(r.price_max), previousPriceAvg: r.previous_price_avg, priceTrend: r.price_trend,
+        verificationStatus: r.verification_status, sourceLabel: r.source_label, recordedAt: r.recorded_at,
+      }));
+      const realKeys = new Set(realMapped.map((p) => `${p.marketId}::${p.foodItemName.toLowerCase()}`));
+      prices = [
+        ...realMapped,
+        ...SAMPLE_MARKET_PRICES.filter((p) => !realKeys.has(`${p.marketId}::${p.foodItemName.toLowerCase()}`)),
+      ];
     }
   }
   const diet = ((activePlan?.diet_type || profile.diet_type || 'none') as DietType);
-  const allergies: string[] = (profile.allergies as string[]) || [];
-  const dislikes: string[] = (profile.dislikes as string[]) || [];
+  const allergies: string[] = Array.from(
+    new Set([
+      ...(((profile.allergies as string[]) || [])),
+      ...(((activePlan?.allergies as string[]) || [])),
+    ].map((s) => String(s).trim()).filter(Boolean))
+  );
+  const dislikes: string[] = Array.from(
+    new Set([
+      ...(((profile.dislikes as string[]) || [])),
+      ...(((activePlan?.dislikes as string[]) || [])),
+    ].map((s) => String(s).trim()).filter(Boolean))
+  );
 
   // Balanced eating: the same check and swap list the app shows.
   const days = planBalance(
@@ -153,13 +187,16 @@ export async function loadChowieContext(
       name: profile.full_name || null,
       location: [profile.location_area, profile.location_city, profile.location_state].filter(Boolean).join(', ') || null,
       preferredMarket: profile.preferred_market_name || null,
-      household: { adults: profile.household_adults ?? null, children: profile.household_children ?? null },
+      household: {
+        adults: activePlan?.household_adults ?? profile.household_adults ?? null,
+        children: activePlan?.household_children ?? profile.household_children ?? null,
+      },
       usualBudget: profile.default_budget_ngn ? naira(profile.default_budget_ngn) : null,
       usualPlanLengthDays: profile.default_duration_days ?? null,
-      dietType: profile.diet_type || 'none',
-      allergies: profile.allergies || [],
-      dislikes: profile.dislikes || [],
-      alwaysInKitchen: profile.pantry_items || [],
+      dietType: diet,
+      allergies,
+      dislikes,
+      alwaysInKitchen: (activePlan?.pantry_items as string[])?.length ? activePlan.pantry_items : (profile.pantry_items || []),
       foodNotes: profile.food_notes || '',
     },
     activePlan: activePlan
@@ -172,6 +209,7 @@ export async function loadChowieContext(
           groceryList: items.slice(0, 60).map((g) => ({
             item: g.name,
             qty: `${g.quantity} ${g.unit}`,
+            unitPrice: `${naira(g.unit_price_min)}–${naira(g.unit_price_max)}`,
             price: `${naira(g.line_total_min)}–${naira(g.line_total_max)}`,
             bought: g.is_purchased ? (g.actual_paid != null ? `yes, paid ${naira(g.actual_paid)}` : 'yes') : 'no',
           })),
@@ -229,5 +267,5 @@ export async function loadChowieContext(
       when: day(m.created_at),
     }));
 
-  return { data, memories, recentConversation };
+  return { data, memories, recentConversation, safety: { dietType: diet, allergies, dislikes } };
 }
