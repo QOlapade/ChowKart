@@ -8,8 +8,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
+import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
+import { useCatalog } from '../context/CatalogContext';
 import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { assertDbMutation, fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
@@ -325,6 +326,39 @@ export const ChowiePage: React.FC = () => {
     ]
   );
 
+  const { version: catalogVersion } = useCatalog();
+
+  const effectiveSafety: SafetyProfile = useMemo(
+    () => ({
+      dietType: activePlan?.dietType || profile?.dietType || 'none',
+      allergies: normalizeSafetyList([
+        ...(profile?.allergies || []),
+        ...(activePlan?.allergies || []),
+      ]),
+      dislikes: normalizeSafetyList([
+        ...(profile?.dislikes || []),
+        ...(activePlan?.dislikes || []),
+      ]),
+    }),
+    [activePlan?.allergies, activePlan?.dietType, activePlan?.dislikes, profile?.allergies, profile?.dietType, profile?.dislikes]
+  );
+
+  const getBlockedProposalReason = useCallback(
+    (actions: ProposedChowieAction[] | undefined): string | null => {
+      if (!actions || actions.length === 0) return null;
+      // Depend on catalogVersion so live DB starter/custom recipes are checked once loaded.
+      void catalogVersion;
+      for (const act of actions) {
+        const res = checkProposedActionSafety(act, effectiveSafety, SAMPLE_MEAL_TEMPLATES, FOOD_CATALOG);
+        if (!res.safe) {
+          return res.reason || 'This suggestion conflicts with your allergies, diet, or dislikes.';
+        }
+      }
+      return null;
+    },
+    [catalogVersion, effectiveSafety]
+  );
+
   const applyProposedActions = async (msg: ChowieMessage) => {
     if (!msg.proposedActions || msg.proposedActions.length === 0) return;
     if (!user || isGuest) {
@@ -332,6 +366,13 @@ export const ChowiePage: React.FC = () => {
       return;
     }
 
+    const blockedReason = getBlockedProposalReason(msg.proposedActions);
+    if (blockedReason) {
+      setLastError(`Blocked for your safety: ${blockedReason}`);
+      return;
+    }
+
+    setLastError(null);
     setApplyingActionMsgId(msg.id);
     try {
       for (const act of msg.proposedActions) {
@@ -375,16 +416,25 @@ export const ChowiePage: React.FC = () => {
         } else if (act.type === 'propose_swap_meal') {
           const dayLower = String(p.dayLabel || '').trim().toLowerCase();
           const period = String(p.period || '').trim();
-          const newMealLower = String(p.newMealName || '').trim().toLowerCase();
           const mealMatch =
             meals.find((m) => m.dayLabel.toLowerCase() === dayLower && m.period === period) ||
             meals.find((m) => m.period === period);
-          const tplMatch = newMealLower
-            ? SAMPLE_MEAL_TEMPLATES.find((t) => t.name.toLowerCase().includes(newMealLower))
-            : undefined;
-          if (mealMatch && tplMatch) {
-            await replacePlannedMeal(mealMatch.id, tplMatch);
+          const resolved = resolveSafeMealTemplate(
+            String(p.newMealName || ''),
+            period,
+            effectiveSafety,
+            SAMPLE_MEAL_TEMPLATES,
+            FOOD_CATALOG
+          );
+          if (!resolved.ok || !resolved.template) {
+            throw new Error(
+              `Blocked for your safety: ${resolved.reason || 'That meal is not a verified safe recipe.'}`
+            );
           }
+          if (!mealMatch) {
+            throw new Error(`Could not find a scheduled ${period || 'meal'} slot to swap in your active plan.`);
+          }
+          await replacePlannedMeal(mealMatch.id, resolved.template);
         } else if (act.type === 'propose_adjust_meal_servings') {
           const dayLower = String(p.dayLabel || '').trim().toLowerCase();
           const period = String(p.period || '').trim();
@@ -395,8 +445,10 @@ export const ChowiePage: React.FC = () => {
             await updateMealServings(mealMatch.id, Number(p.newServings) || mealMatch.servings);
           }
         } else if (act.type === 'propose_regenerate_plan') {
+          const nextDays = Number(p.newDurationDays) || activePlan?.durationDays || 5;
           await regenerateEntirePlan({
-            durationDays: Number(p.newDurationDays) || activePlan?.durationDays,
+            durationDays: nextDays,
+            selectedDays: dayLabelsFor(nextDays, activePlan?.selectedDays),
             totalBudget: Number(p.targetBudgetNgn) || activePlan?.totalBudget,
             focusMode:
               p.focusMode === 'stretch_budget' ||
@@ -574,53 +626,69 @@ export const ChowiePage: React.FC = () => {
                 {msg.content}
               </div>
 
-              {msg.role === 'assistant' && msg.proposedActions && msg.proposedActions.length > 0 && (
-                <div className="max-w-[88%] w-full rounded-2xl border border-[var(--ck-accent)] bg-[var(--ck-surface)] p-4 space-y-3">
-                  <p className="text-xs font-bold text-[var(--ck-accent)]">
-                    Proposed Plan Update · Confirmation Required
-                  </p>
-                  <ul className="space-y-1.5 text-xs text-[var(--ck-text)]">
-                    {msg.proposedActions.map((act) => (
-                      <li key={act.id} className="p-3 rounded-xl bg-[var(--ck-bg)] border border-[var(--ck-border)]">
-                        <span className="font-semibold block capitalize">
-                          {act.type.replace('propose_', '').replace(/_/g, ' ')}
-                        </span>
-                        <span className="text-[var(--ck-text-muted)]">
-                          {String(act.payload.reason || JSON.stringify(act.payload))}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  {msg.actionStatus === 'applied' ? (
-                    <p className="text-xs font-semibold text-[var(--ck-primary)]">
-                      Changes applied to your plan.
+              {msg.role === 'assistant' && msg.proposedActions && msg.proposedActions.length > 0 && (() => {
+                const blockedReason =
+                  msg.actionStatus !== 'applied' && msg.actionStatus !== 'dismissed'
+                    ? getBlockedProposalReason(msg.proposedActions)
+                    : null;
+                return (
+                  <div className="max-w-[88%] w-full rounded-2xl border border-[var(--ck-accent)] bg-[var(--ck-surface)] p-4 space-y-3">
+                    <p className="text-xs font-bold text-[var(--ck-accent)]">
+                      Proposed Plan Update · Confirmation Required
                     </p>
-                  ) : msg.actionStatus === 'dismissed' ? (
-                    <p className="text-xs text-[var(--ck-text-muted)]">Proposal dismissed.</p>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={applyingActionMsgId === msg.id}
-                        onClick={() => void applyProposedActions(msg)}
-                        className="ck-btn-lift inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-semibold min-h-[40px]"
+                    <ul className="space-y-1.5 text-xs text-[var(--ck-text)]">
+                      {msg.proposedActions.map((act) => (
+                        <li key={act.id} className="p-3 rounded-xl bg-[var(--ck-bg)] border border-[var(--ck-border)]">
+                          <span className="font-semibold block capitalize">
+                            {act.type.replace('propose_', '').replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-[var(--ck-text-muted)]">
+                            {String(act.payload.reason || JSON.stringify(act.payload))}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {blockedReason && (
+                      <p
+                        role="alert"
+                        className="rounded-xl border border-[var(--ck-danger)] px-3 py-2 text-xs font-semibold"
+                        style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
                       >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>{applyingActionMsgId === msg.id ? 'Applying…' : 'Confirm & Apply'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void dismissProposedActions(msg)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        <span>Dismiss</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
+                        Blocked for your safety: {blockedReason}
+                      </p>
+                    )}
+
+                    {msg.actionStatus === 'applied' ? (
+                      <p className="text-xs font-semibold text-[var(--ck-primary)]">
+                        Changes applied to your plan.
+                      </p>
+                    ) : msg.actionStatus === 'dismissed' ? (
+                      <p className="text-xs text-[var(--ck-text-muted)]">Proposal dismissed.</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={applyingActionMsgId === msg.id || Boolean(blockedReason)}
+                          onClick={() => void applyProposedActions(msg)}
+                          className="ck-btn-lift inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-semibold min-h-[40px] disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{applyingActionMsgId === msg.id ? 'Applying…' : 'Confirm & Apply'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void dismissProposedActions(msg)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Dismiss</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           ))}
 

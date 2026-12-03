@@ -160,8 +160,9 @@ export function deriveRecipeTags(
     if (food.allergenTags.some((a) => a === 'dairy' || a === 'eggs')) excluded.add('vegan');
   }
   const dietTags: DietType[] = ['none'];
-  for (const d of ['vegetarian', 'vegan', 'pescatarian'] as DietType[]) if (!excluded.has(d)) dietTags.push(d);
-  dietTags.push('halal');
+  for (const d of ['vegetarian', 'vegan', 'pescatarian', 'halal'] as DietType[]) {
+    if (!excluded.has(d)) dietTags.push(d);
+  }
   return { dietTags, allergenTags: [...allergens].sort() };
 }
 

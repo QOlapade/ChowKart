@@ -1,5 +1,6 @@
 import { FOOD_CATALOG, SAMPLE_MARKET_PRICES } from '../data/nigerianCatalog.js';
-import type { DietType, GroceryItem, MarketPrice, MealTemplate, PlannedMeal } from '../types/chowkart';
+import type { DietType, FoodCatalogItem, GroceryItem, MarketPrice, MealTemplate, PlannedMeal } from '../types/chowkart';
+import { checkFoodSafety } from './dietarySafety.js';
 import { lookupItemPrice } from './plannerEngine.js';
 
 /**
@@ -64,15 +65,21 @@ export const FOOD_GROUPS: Record<string, FoodGroup[]> = {
 /** Crayfish is used in small amounts: it adds protein but doesn't make a meal's protein on its own. */
 const LIGHT_PROTEIN = new Set(['Ground Crayfish']);
 
-export function groupsOf(itemName: string): FoodGroup[] {
-  return FOOD_GROUPS[itemName] || [];
+export function groupsOf(
+  itemName: string,
+  foodGroups: Record<string, FoodGroup[]> = FOOD_GROUPS
+): FoodGroup[] {
+  return foodGroups[itemName] || [];
 }
 
 /** Which plate groups a meal covers. */
-export function mealPlate(ingredients: string[]): Set<PlateGroup> {
+export function mealPlate(
+  ingredients: string[],
+  foodGroups: Record<string, FoodGroup[]> = FOOD_GROUPS
+): Set<PlateGroup> {
   const plate = new Set<PlateGroup>();
   for (const name of ingredients) {
-    const g = groupsOf(name);
+    const g = groupsOf(name, foodGroups);
     if (g.includes('energy')) plate.add('energy');
     if (g.includes('protein') && !LIGHT_PROTEIN.has(name)) plate.add('protein');
     if (g.includes('vegetables') || g.includes('fruit')) plate.add('vegFruit');
@@ -91,11 +98,14 @@ export interface DayBalance {
 const ALL_GROUPS: PlateGroup[] = ['energy', 'protein', 'vegFruit'];
 
 /** Check each planned day for energy, protein and vegetables/fruit. */
-export function planBalance(meals: Pick<PlannedMeal, 'dayIndex' | 'dayLabel' | 'ingredients'>[]): DayBalance[] {
+export function planBalance(
+  meals: Pick<PlannedMeal, 'dayIndex' | 'dayLabel' | 'ingredients'>[],
+  foodGroups: Record<string, FoodGroup[]> = FOOD_GROUPS
+): DayBalance[] {
   const days = new Map<number, { label: string; plate: Set<PlateGroup> }>();
   for (const m of meals) {
     const d = days.get(m.dayIndex) || { label: m.dayLabel, plate: new Set<PlateGroup>() };
-    for (const g of mealPlate(m.ingredients)) d.plate.add(g);
+    for (const g of mealPlate(m.ingredients, foodGroups)) d.plate.add(g);
     days.set(m.dayIndex, d);
   }
   return [...days.entries()]
@@ -137,17 +147,14 @@ export interface PortionCost {
 }
 
 /** Can this person eat this food? (diet, allergies, dislikes) */
-export function foodAllowed(itemName: string, dietType: DietType, allergies: string[], dislikes: string[]): boolean {
-  const food = FOOD_CATALOG.find((f) => f.name === itemName);
-  if (!food) return true;
-  if (dietType !== 'none' && food.dietaryExclusion.includes(dietType)) return false;
-  const words = [food.name, ...food.localAliases].map((w) => w.toLowerCase());
-  const hit = (list: string[]) =>
-    list.some((raw) => {
-      const a = raw.toLowerCase().trim();
-      return a.length > 0 && (food.allergenTags.some((t) => t.includes(a) || a.includes(t)) || words.some((w) => w.includes(a)));
-    });
-  return !hit(allergies) && !hit(dislikes);
+export function foodAllowed(
+  itemName: string,
+  dietType: DietType,
+  allergies: string[],
+  dislikes: string[],
+  extraFoods?: readonly FoodCatalogItem[]
+): boolean {
+  return checkFoodSafety(itemName, { dietType, allergies, dislikes }, extraFoods).safe;
 }
 
 /** Proteins and vegetables/fruit the person can eat, cheapest portion first, at their market. */

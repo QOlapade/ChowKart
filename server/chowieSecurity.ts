@@ -1,9 +1,12 @@
 import crypto from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.js';
-import { foodAllowed } from '../src/lib/nutrition.js';
-import { isMealCompatible } from '../src/lib/plannerEngine.js';
-import type { DietType } from '../src/types/chowkart';
+import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.js';
+import {
+  checkFoodSafety,
+  resolveSafeMealTemplate,
+  type SafetyProfile,
+} from '../src/lib/dietarySafety.js';
+import type { FoodCatalogItem, MealTemplate } from '../src/types/chowkart';
 
 export const MAX_CHOWIE_BODY_BYTES = 64 * 1024; // 64 KB
 export const MAX_MESSAGES_IN_REQUEST = 50;
@@ -454,16 +457,23 @@ export function isValidUuid(value: string): boolean {
   return UUID_RE.test(value);
 }
 
-export interface SafetyProfile {
-  dietType: DietType;
-  allergies: string[];
-  dislikes: string[];
-}
+export type { SafetyProfile };
 
 export interface SanitizedProposedAction {
   id: string;
   type: string;
   payload: Record<string, unknown>;
+}
+
+export interface BlockedProposedAction {
+  callId: string;
+  name: string;
+  reason: string;
+}
+
+export interface ProposalCatalogPool {
+  foods?: readonly FoodCatalogItem[];
+  recipes?: readonly MealTemplate[];
 }
 
 function cleanStr(v: unknown, maxLen: number): string {
@@ -476,25 +486,28 @@ function finiteInRange(v: unknown, min: number, max: number): number | null {
   return n;
 }
 
-function isFoodSafe(itemName: string, safety: SafetyProfile): boolean {
-  if (!foodAllowed(itemName, safety.dietType, safety.allergies, safety.dislikes)) return false;
-  const lower = itemName.toLowerCase();
-  const blocked = [...safety.allergies, ...safety.dislikes]
-    .map((s) => s.toLowerCase().trim())
-    .filter(Boolean);
-  return !blocked.some((term) => lower.includes(term));
-}
-
 /**
  * Validate AI-generated tool proposals for structure, numeric bounds, and
- * dietary/allergen safety (SRS FR-44) before sending them to the client.
+ * dietary/allergen safety (SRS FR-44) against both built-in and live DB
+ * foods/recipes before sending them to the client.
  */
 export function sanitizeProposedActions(
   calls: Array<{ callId: string; name: string; args: Record<string, unknown> }>,
-  safety: SafetyProfile
-): { safeActions: SanitizedProposedAction[]; blockedCount: number } {
+  safety: SafetyProfile,
+  catalog?: ProposalCatalogPool
+): {
+  safeActions: SanitizedProposedAction[];
+  blockedActions: BlockedProposedAction[];
+  blockedCount: number;
+} {
   const safeActions: SanitizedProposedAction[] = [];
-  let blockedCount = 0;
+  const blockedActions: BlockedProposedAction[] = [];
+  const foodPool = catalog?.foods?.length ? catalog.foods : FOOD_CATALOG;
+  const recipePool = catalog?.recipes?.length ? catalog.recipes : SAMPLE_MEAL_TEMPLATES;
+
+  const block = (call: { callId: string; name: string }, reason: string) => {
+    blockedActions.push({ callId: call.callId, name: call.name, reason });
+  };
 
   for (const call of calls) {
     const a = call.args || {};
@@ -516,11 +529,12 @@ export function sanitizeProposedActions(
         estimatedUnitMax === null ||
         estimatedUnitMax < estimatedUnitMin
       ) {
-        blockedCount += 1;
+        block(call, 'Invalid grocery item fields or numeric bounds.');
         continue;
       }
-      if (!isFoodSafe(name, safety)) {
-        blockedCount += 1;
+      const foodCheck = checkFoodSafety(name, safety, foodPool);
+      if (!foodCheck.safe) {
+        block(call, foodCheck.reason || 'Food violates dietary or allergy settings.');
         continue;
       }
       safeActions.push({
@@ -532,7 +546,7 @@ export function sanitizeProposedActions(
       const itemName = cleanStr(a.itemName, 100);
       const reason = cleanStr(a.reason, 240);
       if (!itemName) {
-        blockedCount += 1;
+        block(call, 'Missing itemName to remove.');
         continue;
       }
       safeActions.push({ id: call.callId, type: call.name, payload: { itemName, reason } });
@@ -555,11 +569,12 @@ export function sanitizeProposedActions(
         estimatedUnitMax === null ||
         estimatedUnitMax < estimatedUnitMin
       ) {
-        blockedCount += 1;
+        block(call, 'Invalid replacement item fields or numeric bounds.');
         continue;
       }
-      if (!isFoodSafe(newItemName, safety)) {
-        blockedCount += 1;
+      const foodCheck = checkFoodSafety(newItemName, safety, foodPool);
+      if (!foodCheck.safe) {
+        block(call, foodCheck.reason || 'Replacement food violates dietary or allergy settings.');
         continue;
       }
       safeActions.push({
@@ -572,7 +587,7 @@ export function sanitizeProposedActions(
       const newQuantity = finiteInRange(a.newQuantity, 0.25, 100);
       const reason = cleanStr(a.reason, 240);
       if (!itemName || newQuantity === null) {
-        blockedCount += 1;
+        block(call, 'Invalid quantity adjustment fields.');
         continue;
       }
       safeActions.push({ id: call.callId, type: call.name, payload: { itemName, newQuantity, reason } });
@@ -582,22 +597,20 @@ export function sanitizeProposedActions(
       const newMealName = cleanStr(a.newMealName, 120);
       const reason = cleanStr(a.reason, 240);
       if (!dayLabel || !ALLOWED_PERIODS.has(period) || !newMealName) {
-        blockedCount += 1;
+        block(call, 'Invalid meal swap day, period, or meal name.');
         continue;
       }
-      const matched = SAMPLE_MEAL_TEMPLATES.find((t) => t.name.toLowerCase().includes(newMealName.toLowerCase()));
-      if (matched && !isMealCompatible(matched, safety.dietType, safety.allergies, safety.dislikes)) {
-        blockedCount += 1;
-        continue;
-      }
-      if (!isFoodSafe(newMealName, safety)) {
-        blockedCount += 1;
+      // Strictly require a verified recipe in the user's catalogue that is safe
+      // for their allergies/diet/dislikes AND valid for the target meal period.
+      const resolved = resolveSafeMealTemplate(newMealName, period, safety, recipePool, foodPool);
+      if (!resolved.ok || !resolved.template) {
+        block(call, resolved.reason || 'Proposed meal is unavailable or unsafe for this user.');
         continue;
       }
       safeActions.push({
         id: call.callId,
         type: call.name,
-        payload: { dayLabel, period, newMealName: matched ? matched.name : newMealName, reason },
+        payload: { dayLabel, period, newMealName: resolved.template.name, reason },
       });
     } else if (call.name === 'propose_adjust_meal_servings') {
       const dayLabel = cleanStr(a.dayLabel, 30);
@@ -605,7 +618,7 @@ export function sanitizeProposedActions(
       const newServings = finiteInRange(a.newServings, 1, 50);
       const reason = cleanStr(a.reason, 240);
       if (!dayLabel || !ALLOWED_PERIODS.has(period) || newServings === null || !Number.isInteger(newServings)) {
-        blockedCount += 1;
+        block(call, 'Invalid meal serving adjustment fields.');
         continue;
       }
       safeActions.push({ id: call.callId, type: call.name, payload: { dayLabel, period, newServings, reason } });
@@ -620,7 +633,7 @@ export function sanitizeProposedActions(
         targetBudgetNgn === null ||
         !ALLOWED_FOCUS_MODES.has(focusMode)
       ) {
-        blockedCount += 1;
+        block(call, 'Invalid plan regeneration bounds.');
         continue;
       }
       safeActions.push({
@@ -629,9 +642,9 @@ export function sanitizeProposedActions(
         payload: { newDurationDays, targetBudgetNgn, focusMode, reason },
       });
     } else {
-      blockedCount += 1;
+      block(call, `Unknown tool proposal "${call.name}".`);
     }
   }
 
-  return { safeActions, blockedCount };
+  return { safeActions, blockedActions, blockedCount: blockedActions.length };
 }

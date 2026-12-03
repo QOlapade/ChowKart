@@ -717,7 +717,7 @@ export const FOOD_CATALOG: FoodCatalogItem[] = [
     supportedUnits: ['sachet', 'cups'],
     unitMultipliers: { sachet: 1, cups: 1.5 },
     allergenTags: ['nuts', 'dairy'],
-    dietaryExclusion: [],
+    dietaryExclusion: ['vegan'],
     shelfLifeDays: 90,
   },
   {

@@ -18,6 +18,8 @@ import type {
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
 import { planListFirst } from './listFirst.js';
 import { clampPlanDays, formatDayCount } from './planningDays.js';
+import { checkMealSafety } from './dietarySafety.js';
+import { findBestMarketPrice, normalizeFoodKey } from './marketPrices.js';
 
 export interface PlannerInput {
   userId: string;
@@ -187,54 +189,7 @@ export function isMealCompatible(
   allergies: string[],
   dislikes: string[]
 ): boolean {
-  if (dietType !== 'none' && !meal.dietTags.includes(dietType)) {
-    return false;
-  }
-
-  const lowerAllergies = allergies.map((a) => a.toLowerCase());
-  const lowerDislikes = dislikes.map((d) => d.toLowerCase());
-
-  for (const tag of meal.allergenTags) {
-    if (lowerAllergies.some((a) => tag.toLowerCase().includes(a) || a.includes(tag.toLowerCase()))) {
-      return false;
-    }
-  }
-
-  for (const ing of meal.ingredients) {
-    const food = FOOD_CATALOG.find((f) => f.name === ing.itemName);
-    if (food) {
-      if (dietType !== 'none' && food.dietaryExclusion.includes(dietType)) return false;
-      for (const aTag of food.allergenTags) {
-        if (lowerAllergies.some((a) => a.includes(aTag) || aTag.includes(a))) return false;
-      }
-      if (
-        lowerAllergies.some(
-          (a) =>
-            food.name.toLowerCase().includes(a) ||
-            food.localAliases.some((alias) => alias.toLowerCase().includes(a))
-        )
-      ) {
-        return false;
-      }
-      if (
-        lowerDislikes.some(
-          (d) =>
-            food.name.toLowerCase().includes(d) ||
-            food.localAliases.some((alias) => alias.toLowerCase().includes(d))
-        )
-      ) {
-        return false;
-      }
-    }
-  }
-
-  for (const dTag of meal.dislikeTags) {
-    if (lowerDislikes.some((d) => dTag.toLowerCase().includes(d) || d.includes(dTag.toLowerCase()))) {
-      return false;
-    }
-  }
-
-  return true;
+  return checkMealSafety(meal, { dietType, allergies, dislikes }).safe;
 }
 
 export function lookupItemPrice(
@@ -248,10 +203,9 @@ export function lookupItemPrice(
   priceSource: MarketPrice['verificationStatus'];
   priceUpdatedAt: string;
 } {
-  const catalogItem = FOOD_CATALOG.find((f) => f.name === itemName);
-  const priceRecord =
-    allPrices.find((p) => p.marketId === marketId && p.foodItemName === itemName) ||
-    allPrices.find((p) => p.foodItemName === itemName);
+  const targetName = normalizeFoodKey(itemName);
+  const catalogItem = FOOD_CATALOG.find((f) => normalizeFoodKey(f.name) === targetName);
+  const priceRecord = findBestMarketPrice(itemName, marketId, unit, allPrices);
 
   if (!priceRecord) {
     return {
