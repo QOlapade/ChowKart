@@ -64,16 +64,25 @@ export const ChowiePage: React.FC = () => {
   // A thread created in this tab already has its messages in state; don't refetch over them.
   const locallyCreatedThreadRef = useRef<string | null>(null);
 
-  // Load the user's chat threads
+  // Load the user's chat threads (reset immediately when switching accounts or logging out)
   useEffect(() => {
+    locallyCreatedThreadRef.current = null;
+    setThreads([]);
+    setActiveThreadId(null);
+    setMessages([]);
+    setMemoryNote(null);
+    setLastError(null);
+    setLastFailedPrompt(null);
+
     if (!user || isGuest) {
-      setThreads([]);
       return;
     }
     let cancelled = false;
+    const uid = user.uid;
     void supabase
       .from('chowie_threads')
       .select('*')
+      .eq('user_id', uid)
       .order('updated_at', { ascending: false })
       .then(({ data, error }) => {
         if (cancelled) return;
@@ -83,12 +92,12 @@ export const ChowiePage: React.FC = () => {
         }
         const list = (data || []).map((r) => fromRow<ChowieThread>(r));
         setThreads(list);
-        setActiveThreadId((cur) => cur ?? list[0]?.id ?? null);
+        setActiveThreadId(list[0]?.id ?? null);
       });
     return () => {
       cancelled = true;
     };
-  }, [user, isGuest]);
+  }, [user?.uid, isGuest]);
 
   // Load the messages of the open thread
   useEffect(() => {
@@ -96,9 +105,11 @@ export const ChowiePage: React.FC = () => {
     if (locallyCreatedThreadRef.current === activeThreadId) return;
     locallyCreatedThreadRef.current = null; // switching threads: load from the database again
     let cancelled = false;
+    const uid = user.uid;
     void supabase
       .from('chowie_messages')
       .select('*')
+      .eq('user_id', uid)
       .eq('thread_id', activeThreadId)
       .order('created_at', { ascending: true })
       .then(({ data, error }) => {
@@ -112,7 +123,7 @@ export const ChowiePage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [user, isGuest, activeThreadId]);
+  }, [user?.uid, isGuest, activeThreadId]);
 
   const touchThread = useCallback((threadId: string, messageCount: number) => {
     setThreads((prev) => {

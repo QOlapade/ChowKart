@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_MARKET_ID,
   FOOD_CATALOG,
@@ -8,6 +8,12 @@ import {
 } from '../data/nigerianCatalog';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
+import {
+  createAccountGuard,
+  isOwnedByScope,
+  resolveAccountScope,
+  type AccountScope,
+} from '../lib/accountScope';
 import { planCooking, restoreCooking } from '../lib/kitchenStock';
 import { useStock } from './StockContext';
 import {
@@ -65,16 +71,33 @@ async function dbDeleteChildren(table: 'grocery_items' | 'meals', planId: string
   throwDbError(error, 'delete', table);
 }
 
-async function fetchPlans(): Promise<Plan[]> {
-  const { data, error } = await supabase.from('plans').select('*').order('updated_at', { ascending: false });
+async function fetchPlans(userId: string): Promise<Plan[]> {
+  const { data, error } = await supabase
+    .from('plans')
+    .select('*')
+    .eq('user_id', userId)
+    .order('updated_at', { ascending: false });
   throwDbError(error, 'read', 'plans');
   return (data || []).map((r) => fromRow<Plan>(r));
 }
 
-async function fetchPlanChildren(planId: string): Promise<{ items: GroceryItem[]; meals: PlannedMeal[] }> {
+async function fetchPlanChildren(
+  userId: string,
+  planId: string
+): Promise<{ items: GroceryItem[]; meals: PlannedMeal[] }> {
   const [itemsRes, mealsRes] = await Promise.all([
-    supabase.from('grocery_items').select('*').eq('plan_id', planId).order('created_at'),
-    supabase.from('meals').select('*').eq('plan_id', planId).order('day_index'),
+    supabase
+      .from('grocery_items')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('plan_id', planId)
+      .order('created_at'),
+    supabase
+      .from('meals')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('plan_id', planId)
+      .order('day_index'),
   ]);
   throwDbError(itemsRes.error, 'read', 'grocery_items');
   throwDbError(mealsRes.error, 'read', 'meals');
@@ -160,16 +183,23 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
 
-  const scopeUserId = user?.uid || (isGuest ? 'guest' : null);
+  const scopeUserId = resolveAccountScope(user, isGuest);
+  const planGuardRef = useRef(createAccountGuard(scopeUserId));
+  const childrenGuardRef = useRef(createAccountGuard(null));
+  const dataScopeRef = useRef<AccountScope>(null);
+  const lastScopeRef = useRef<AccountScope>(scopeUserId);
+  const childrenLoadedForRef = useRef<string | null>(null);
 
   const activePlan = useMemo(() => {
-    if (plans.length === 0) return null;
+    if (!scopeUserId || plans.length === 0) return null;
+    const scoped = plans.filter((p) => isOwnedByScope(p.userId, scopeUserId));
+    if (scoped.length === 0) return null;
     if (activePlanId) {
-      const found = plans.find((p) => p.id === activePlanId);
+      const found = scoped.find((p) => p.id === activePlanId);
       if (found) return found;
     }
-    return plans.find((p) => p.status === 'active') || plans[0];
-  }, [plans, activePlanId]);
+    return scoped.find((p) => p.status === 'active') || scoped[0];
+  }, [plans, activePlanId, scopeUserId]);
 
   // Re-read prices whenever the food catalogue changes (new foods bring their own typical prices).
   const { version: catalogVersion } = useCatalog();
@@ -230,108 +260,194 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void refreshMarketsAndPrices();
   }, [refreshMarketsAndPrices]);
 
-  // Hydrate offline plan immediately when offline or booting
+  // Hydrate offline plan / fetch remote plans; immediately clear previous account
+  // state on any account switch and drop stale in-flight responses.
   useEffect(() => {
-    if (!scopeUserId) {
+    let cancelled = false;
+    const switchedAccount =
+      lastScopeRef.current !== scopeUserId ||
+      (dataScopeRef.current !== null && dataScopeRef.current !== scopeUserId);
+
+    lastScopeRef.current = scopeUserId;
+    if (planGuardRef.current.currentScope() !== scopeUserId) {
+      planGuardRef.current.setScope(scopeUserId);
+      childrenGuardRef.current.setScope(null);
+    }
+
+    if (switchedAccount || !scopeUserId) {
+      dataScopeRef.current = null;
+      childrenLoadedForRef.current = null;
       setPlans([]);
+      setActivePlanId(null);
       setGroceryItems([]);
       setMeals([]);
+      setUndoStack([]);
+      setPendingSyncCount(0);
+    }
+
+    if (!scopeUserId) {
       setLoadingPlan(false);
       return;
     }
 
-    if (isGuest || !user) {
+    if (scopeUserId === 'guest') {
       setLoadingPlan(true);
+      const ticket = planGuardRef.current.beginLoad('guest');
       void getOfflinePlan('guest_active').then((snap) => {
-        if (snap) {
+        if (cancelled || !planGuardRef.current.isLatestLoad(ticket)) return;
+        dataScopeRef.current = 'guest';
+        if (snap && isOwnedByScope(snap.plan.userId, 'guest')) {
+          childrenLoadedForRef.current = `guest:${snap.plan.id}`;
           setPlans([snap.plan]);
           setActivePlanId(snap.plan.id);
           setGroceryItems(snap.groceryItems);
           setMeals(snap.meals);
         } else {
+          childrenLoadedForRef.current = null;
           setPlans([]);
+          setActivePlanId(null);
           setGroceryItems([]);
           setMeals([]);
         }
         setLoadingPlan(false);
       });
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
-    // Authenticated user: hydrate offline cache first while Firestore listener attaches
-    void getOfflinePlan(`user_${user.uid}_active`).then((snap) => {
-      if (snap && !isOnline) {
-        setPlans([snap.plan]);
-        setActivePlanId(snap.plan.id);
-        setGroceryItems(snap.groceryItems);
-        setMeals(snap.meals);
+    const uid = scopeUserId;
+    const ticket = planGuardRef.current.beginLoad(uid);
+    setLoadingPlan(true);
+
+    // Authenticated user: hydrate offline cache only when offline and still on the same account.
+    void getOfflinePlan(`user_${uid}_active`).then((snap) => {
+      if (cancelled || !planGuardRef.current.isLatestLoad(ticket)) return;
+      if (!isOnline) {
+        dataScopeRef.current = uid;
+        if (snap && isOwnedByScope(snap.plan.userId, uid)) {
+          childrenLoadedForRef.current = `${uid}:${snap.plan.id}`;
+          setPlans([snap.plan]);
+          setActivePlanId(snap.plan.id);
+          setGroceryItems(snap.groceryItems);
+          setMeals(snap.meals);
+        }
         setSyncState('offline-cached');
         setLoadingPlan(false);
       }
     });
 
-    let cancelled = false;
     if (isOnline) {
-      fetchPlans()
+      fetchPlans(uid)
         .then((nextPlans) => {
-          if (cancelled) return;
-          setPlans(nextPlans);
+          if (cancelled || !planGuardRef.current.isLatestLoad(ticket)) return;
+          const safePlans = nextPlans.filter((p) => isOwnedByScope(p.userId, uid));
+          dataScopeRef.current = uid;
+          setPlans(safePlans);
+          if (safePlans.length === 0) {
+            childrenLoadedForRef.current = null;
+            setActivePlanId(null);
+            setGroceryItems([]);
+            setMeals([]);
+          }
           setSyncState('synced');
         })
         .catch(() => {
-          if (!cancelled) setSyncState('offline-cached');
+          if (!cancelled && planGuardRef.current.isLatestLoad(ticket)) {
+            setSyncState('offline-cached');
+          }
         })
         .finally(() => {
-          if (!cancelled) setLoadingPlan(false);
+          if (!cancelled && planGuardRef.current.isLatestLoad(ticket)) {
+            setLoadingPlan(false);
+          }
         });
     }
 
     return () => {
       cancelled = true;
     };
-  }, [scopeUserId, isGuest, user, isOnline]);
+  }, [scopeUserId, isOnline]);
 
-  // Load the active plan's grocery items and meals
+  // Load the active plan's grocery items and meals (guarded by both account and plan id)
   const activePlanKey = activePlan?.id ?? null;
+  const activePlanOwner = activePlan?.userId ?? null;
   useEffect(() => {
-    if (!user || isGuest || !activePlanKey || !isOnline) return;
+    if (!user || isGuest || !activePlanKey || !isOwnedByScope(activePlanOwner, user.uid) || !isOnline) {
+      return;
+    }
     let cancelled = false;
-    fetchPlanChildren(activePlanKey)
+    const uid = user.uid;
+    const childKey = `${uid}:${activePlanKey}`;
+    if (childrenLoadedForRef.current !== childKey) {
+      setGroceryItems([]);
+      setMeals([]);
+    }
+    childrenGuardRef.current.setScope(childKey);
+    const childTicket = childrenGuardRef.current.beginLoad(childKey);
+    const acctTicket = planGuardRef.current.captureAccount();
+
+    fetchPlanChildren(uid, activePlanKey)
       .then(({ items, meals: loadedMeals }) => {
-        if (cancelled) return;
-        setGroceryItems(items);
-        setMeals(loadedMeals);
+        if (
+          cancelled ||
+          !childrenGuardRef.current.isLatestLoad(childTicket) ||
+          !planGuardRef.current.isSameAccount(acctTicket)
+        ) {
+          return;
+        }
+        childrenLoadedForRef.current = childKey;
+        setGroceryItems(items.filter((i) => i.planId === activePlanKey && isOwnedByScope(i.userId, uid)));
+        setMeals(loadedMeals.filter((m) => m.planId === activePlanKey && isOwnedByScope(m.userId, uid)));
       })
-      .catch((err) => console.error(err));
+      .catch((err) => {
+        if (!cancelled && childrenGuardRef.current.isLatestLoad(childTicket)) {
+          console.error(err);
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, [user, isGuest, activePlanKey, isOnline]);
+  }, [user, isGuest, activePlanKey, activePlanOwner, isOnline]);
 
-  // Keep the offline copy of the active plan up to date
+  // Keep the offline copy of the active plan up to date ONLY when plan and its
+  // loaded children belong to the currently signed-in account.
   useEffect(() => {
     if (!user || isGuest || !activePlan) return;
-    void cachePlanOffline(`user_${user.uid}_active`, activePlan, groceryItems, meals);
+    const uid = user.uid;
+    const expectedKey = `${uid}:${activePlan.id}`;
+    if (
+      !isOwnedByScope(activePlan.userId, uid) ||
+      dataScopeRef.current !== uid ||
+      childrenLoadedForRef.current !== expectedKey ||
+      !groceryItems.every((i) => i.planId === activePlan.id) ||
+      !meals.every((m) => m.planId === activePlan.id)
+    ) {
+      return;
+    }
+    void cachePlanOffline(`user_${uid}_active`, activePlan, groceryItems, meals);
   }, [user, isGuest, activePlan, groceryItems, meals]);
 
-  // Replay pending offline market mode actions when online
+  // Replay pending offline market mode actions when online (strictly scoped to active account)
   useEffect(() => {
     if (!isOnline || !user || isGuest) return;
     let active = true;
+    const uid = user.uid;
+    const acctTicket = planGuardRef.current.captureAccount();
 
     async function flushPending() {
-      if (!user) return;
-      const pending = await getPendingMarketActions(user.uid);
-      if (!active) return;
+      const pending = await getPendingMarketActions(uid);
+      if (!active || !planGuardRef.current.isSameAccount(acctTicket)) return;
       setPendingSyncCount(pending.length);
       if (pending.length === 0) return;
 
       setSyncState('syncing');
       for (const act of pending) {
+        if (!active || !planGuardRef.current.isSameAccount(acctTicket)) return;
         try {
           await dbUpdate(
             'grocery_items',
-            { plan_id: act.planId, id: act.itemId },
+            { plan_id: act.planId, id: act.itemId, user_id: uid },
             { isPurchased: act.isPurchased, actualPaid: act.actualPaid }
           );
           await clearPendingMarketAction(act.id);
@@ -339,8 +455,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // leave in queue for next retry
         }
       }
-      const remaining = await getPendingMarketActions(user.uid);
-      if (active) {
+      const remaining = await getPendingMarketActions(uid);
+      if (active && planGuardRef.current.isSameAccount(acctTicket)) {
         setPendingSyncCount(remaining.length);
         setSyncState('synced');
       }
@@ -354,6 +470,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const persistPlanTotals = useCallback(
     async (plan: Plan, items: GroceryItem[]) => {
+      const acctTicket = planGuardRef.current.captureAccount();
       const totals = recalculateGroceryTotals(items, plan.totalBudget);
       const updatedPlan: Plan = {
         ...plan,
@@ -365,10 +482,13 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       if (isGuest || !user) {
+        if (!planGuardRef.current.isSameAccount(acctTicket)) return;
         setPlans((prev) => prev.map((p) => (p.id === updatedPlan.id ? updatedPlan : p)));
         await cachePlanOffline('guest_active', updatedPlan, items, meals);
         return;
       }
+
+      if (!isOwnedByScope(plan.userId, user.uid) || !planGuardRef.current.isSameAccount(acctTicket)) return;
 
       if (!isOnline) {
         setPlans((prev) => prev.map((p) => (p.id === updatedPlan.id ? updatedPlan : p)));
@@ -377,7 +497,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       setPlans((prev) => prev.map((p) => (p.id === updatedPlan.id ? updatedPlan : p)));
-      await dbUpdate('plans', { id: plan.id }, {
+      await dbUpdate('plans', { id: plan.id, user_id: user.uid }, {
         estimatedMinTotal: totals.estimatedMinTotal,
         estimatedMaxTotal: totals.estimatedMaxTotal,
         actualSpentTotal: totals.actualSpentTotal,
@@ -390,6 +510,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const createAndActivatePlan = useCallback(
     async (input: Omit<PlannerInput, 'userId'>) => {
+      const acctTicket = planGuardRef.current.captureAccount();
       const uid = user?.uid || 'guest';
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
       const generated = generatePlan({ ...plannerStock(), ...input, userId: uid }, marketPrices);
@@ -400,6 +521,15 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (isGuest || !user) {
+        if (!planGuardRef.current.isSameAccount(acctTicket)) {
+          return {
+            plan: generated.plan,
+            isOverBudget: generated.isOverBudget,
+            overBudgetByMax: generated.overBudgetByMax,
+          };
+        }
+        dataScopeRef.current = 'guest';
+        childrenLoadedForRef.current = `guest:${generated.plan.id}`;
         setPlans([generated.plan]);
         setActivePlanId(generated.plan.id);
         setGroceryItems(generated.groceryItems);
@@ -421,14 +551,20 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           dbUpsert('grocery_items', generated.groceryItems, 'plan_id,id'),
           dbUpsert('meals', generated.meals, 'plan_id,id'),
         ]);
-        setPlans((prev) => [generated.plan, ...prev.filter((p) => p.id !== generated.plan.id)]);
-        setActivePlanId(generated.plan.id);
-        setGroceryItems(generated.groceryItems);
-        setMeals(generated.meals);
-        setUndoStack([]);
-        setSyncState('synced');
+        if (planGuardRef.current.isSameAccount(acctTicket)) {
+          dataScopeRef.current = uid;
+          childrenLoadedForRef.current = `${uid}:${generated.plan.id}`;
+          setPlans((prev) => [generated.plan, ...prev.filter((p) => p.id !== generated.plan.id)]);
+          setActivePlanId(generated.plan.id);
+          setGroceryItems(generated.groceryItems);
+          setMeals(generated.meals);
+          setUndoStack([]);
+          setSyncState('synced');
+        }
       } catch (err) {
-        setSyncState('synced');
+        if (planGuardRef.current.isSameAccount(acctTicket)) {
+          setSyncState('synced');
+        }
         throw err;
       }
 
@@ -639,19 +775,21 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toggleMarketPurchase = useCallback(
     async (itemId: string, isPurchased: boolean, actualPaid?: number | null) => {
       if (!activePlan) return;
+      const acctTicket = planGuardRef.current.captureAccount();
+      const target = groceryItems.find((i) => i.id === itemId);
+      const nextPaid = actualPaid !== undefined ? actualPaid : isPurchased ? (target?.actualPaid ?? null) : null;
       const nextItems = groceryItems.map((i) =>
         i.id === itemId
           ? {
               ...i,
               isPurchased,
-              actualPaid: actualPaid !== undefined ? actualPaid : isPurchased ? i.actualPaid : null,
+              actualPaid: nextPaid,
             }
           : i
       );
       setGroceryItems(nextItems);
 
       // Bought food goes into kitchen stock; un-ticking takes it back out.
-      const target = groceryItems.find((i) => i.id === itemId);
       if (target && target.isPurchased !== isPurchased) {
         try {
           if (isPurchased) await addFromPurchase(activePlan.id, { ...target, isPurchased });
@@ -661,12 +799,12 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
+      if (!planGuardRef.current.isSameAccount(acctTicket)) return;
+
       if (isGuest || !user) {
         await persistPlanTotals(activePlan, nextItems);
         return;
       }
-
-      const nextPaid = actualPaid !== undefined ? actualPaid : isPurchased ? null : null;
 
       if (!isOnline) {
         await queuePendingMarketAction({
@@ -679,13 +817,19 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           queuedAt: new Date().toISOString(),
         });
         const pending = await getPendingMarketActions(user.uid);
+        if (!planGuardRef.current.isSameAccount(acctTicket)) return;
         setPendingSyncCount(pending.length);
         setSyncState('offline-cached');
         await cachePlanOffline(`user_${user.uid}_active`, activePlan, nextItems, meals);
         return;
       }
 
-      await dbUpdate('grocery_items', { plan_id: activePlan.id, id: itemId }, { isPurchased, actualPaid: nextPaid });
+      await dbUpdate(
+        'grocery_items',
+        { plan_id: activePlan.id, id: itemId, user_id: user.uid },
+        { isPurchased, actualPaid: nextPaid }
+      );
+      if (!planGuardRef.current.isSameAccount(acctTicket)) return;
       await persistPlanTotals(activePlan, nextItems);
     },
     [activePlan, addFromPurchase, groceryItems, isGuest, isOnline, meals, persistPlanTotals, removeFromPurchase, user]
@@ -696,15 +840,17 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (mealId: string): Promise<{ missing: string[] }> => {
       const meal = meals.find((m) => m.id === mealId);
       if (!activePlan || !meal || meal.cookedAt) return { missing: [] };
+      const acctTicket = planGuardRef.current.captureAccount();
       const template = findRecipe(meal.name);
       if (!template) return { missing: [] };
       const pantryLower = new Set((activePlan.pantryItems || []).map((p) => p.toLowerCase()));
       const cooking = planCooking(stock, template, meal.servings);
       await setQuantities(cooking.updates);
+      if (!planGuardRef.current.isSameAccount(acctTicket)) return { missing: [] };
       const patch = { cookedAt: new Date().toISOString(), stockDeductions: cooking.taken };
       setMeals((prev) => prev.map((m) => (m.id === mealId ? { ...m, ...patch } : m)));
       if (!isGuest && user && isOnline) {
-        await dbUpdate('meals', { plan_id: activePlan.id, id: mealId }, patch);
+        await dbUpdate('meals', { plan_id: activePlan.id, id: mealId, user_id: user.uid }, patch);
       }
       // Staples the user always keeps (seasoning, salt…) aren't tracked, so don't report them missing.
       return { missing: cooking.missing.filter((n) => !pantryLower.has(n.toLowerCase())) };
@@ -717,11 +863,13 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (mealId: string) => {
       const meal = meals.find((m) => m.id === mealId);
       if (!activePlan || !meal || !meal.cookedAt) return;
+      const acctTicket = planGuardRef.current.captureAccount();
       await setQuantities(restoreCooking(stock, meal.stockDeductions || []));
+      if (!planGuardRef.current.isSameAccount(acctTicket)) return;
       const patch = { cookedAt: null, stockDeductions: [] };
       setMeals((prev) => prev.map((m) => (m.id === mealId ? { ...m, ...patch } : m)));
       if (!isGuest && user && isOnline) {
-        await dbUpdate('meals', { plan_id: activePlan.id, id: mealId }, patch);
+        await dbUpdate('meals', { plan_id: activePlan.id, id: mealId, user_id: user.uid }, patch);
       }
     },
     [activePlan, isGuest, isOnline, meals, setQuantities, stock, user]

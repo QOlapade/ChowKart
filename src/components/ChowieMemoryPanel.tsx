@@ -28,24 +28,37 @@ export const ChowieMemoryPanel: React.FC = () => {
   const [confirmAll, setConfirmAll] = useState(false);
 
   useEffect(() => {
+    setMemories([]);
+    setError(null);
+    setConfirmAll(false);
     if (!user || isGuest) {
       setLoading(false);
       return;
     }
-    supabase
+    let cancelled = false;
+    const uid = user.uid;
+    setLoading(true);
+    void supabase
       .from('chowie_memories')
       .select('id,fact,category,created_at')
+      .eq('user_id', uid)
       .order('created_at', { ascending: false })
       .then(({ data, error: err }) => {
+        if (cancelled) return;
         if (err) setError('Could not load what Chowie remembers.');
         else setMemories((data || []).map((r) => fromRow<Memory>(r)));
         setLoading(false);
       });
-  }, [user, isGuest]);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, isGuest]);
 
   const forget = async (ids: string[]) => {
+    if (!user || isGuest) return;
+    const uid = user.uid;
     setError(null);
-    const { error: err } = await supabase.from('chowie_memories').delete().in('id', ids);
+    const { error: err } = await supabase.from('chowie_memories').delete().eq('user_id', uid).in('id', ids);
     if (err) setError('Could not delete. Please try again.');
     else setMemories((prev) => prev.filter((m) => !ids.includes(m.id)));
     setConfirmAll(false);

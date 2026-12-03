@@ -2,6 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useAuth } from './AuthContext';
 import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import {
+  createAccountGuard,
+  isOwnedByScope,
+  resolveAccountScope,
+  type AccountScope,
+} from '../lib/accountScope';
+import {
   canonicalItemName,
   categoryFor,
   defaultExpiry,
@@ -61,60 +67,97 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   stockRef.current = stock;
 
   const signedIn = Boolean(user) && !isGuest;
+  const scopeKey = resolveAccountScope(user, isGuest);
+  const stockGuardRef = useRef(createAccountGuard(scopeKey));
+  const stockOwnerRef = useRef<AccountScope>(null);
 
   // Load stock: from Supabase when signed in, from this device for guests.
+  // Immediately clears previous account data and drops stale in-flight responses.
   useEffect(() => {
     let cancelled = false;
+    stockGuardRef.current.setScope(scopeKey);
+    stockOwnerRef.current = null;
+    setStock([]);
     setLoading(true);
-    if (!signedIn) {
+
+    if (!scopeKey) {
+      setLoading(false);
+      return;
+    }
+
+    if (scopeKey === 'guest') {
       try {
-        const raw = isGuest ? localStorage.getItem(GUEST_STOCK_KEY) : null;
-        setStock(raw ? (JSON.parse(raw) as StockItem[]) : []);
+        const raw = localStorage.getItem(GUEST_STOCK_KEY);
+        const parsed = raw ? (JSON.parse(raw) as StockItem[]) : [];
+        const safe = Array.isArray(parsed)
+          ? parsed.filter((item) => !item.userId || item.userId === 'guest')
+          : [];
+        stockOwnerRef.current = 'guest';
+        setStock(safe);
       } catch {
+        stockOwnerRef.current = 'guest';
         setStock([]);
       }
       setLoading(false);
       return;
     }
-    supabase
+
+    const uid = scopeKey;
+    const ticket = stockGuardRef.current.beginLoad(uid);
+    void supabase
       .from('kitchen_stock')
       .select('*')
+      .eq('user_id', uid)
       .order('item_name')
       .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error) console.error('Could not load kitchen stock', error.message);
-        else setStock((data || []).map((r) => fromRow<StockItem>(r)));
+        if (cancelled || !stockGuardRef.current.isLatestLoad(ticket)) return;
+        if (error) {
+          console.error('Could not load kitchen stock', error.message);
+          setStock([]);
+        } else {
+          const rows = (data || [])
+            .map((r) => fromRow<StockItem>(r))
+            .filter((item) => isOwnedByScope(item.userId, uid));
+          stockOwnerRef.current = uid;
+          setStock(rows);
+        }
         setLoading(false);
       });
+
     return () => {
       cancelled = true;
     };
-  }, [signedIn, isGuest, user?.uid]);
+  }, [scopeKey]);
 
-  // Guests: keep stock on this device.
+  // Guests: keep stock on this device (only when state actually belongs to guest).
   useEffect(() => {
-    if (!isGuest || loading) return;
+    if (scopeKey !== 'guest' || loading || stockOwnerRef.current !== 'guest') return;
     try {
       localStorage.setItem(GUEST_STOCK_KEY, JSON.stringify(stock));
     } catch {
       // storage full or blocked: stock still works for this visit
     }
-  }, [isGuest, loading, stock]);
+  }, [scopeKey, loading, stock]);
 
-  /** Apply a change on screen first, then save it; undo the screen change if saving fails. */
+  /** Apply a change on screen first, then save it; roll back only if still on the same account. */
   const commit = useCallback(
     async (next: StockItem[], save: () => Promise<void>) => {
+      const ticket = stockGuardRef.current.captureAccount();
+      if (!ticket.scope || ticket.scope !== scopeKey) return;
       const previous = stockRef.current;
+      stockOwnerRef.current = scopeKey;
       setStock(next);
       if (!signedIn) return;
       try {
         await save();
       } catch (err) {
-        setStock(previous);
+        if (stockGuardRef.current.isSameAccount(ticket)) {
+          setStock(previous);
+        }
         throw err;
       }
     },
-    [signedIn]
+    [scopeKey, signedIn]
   );
 
   const addStock = useCallback(
@@ -149,41 +192,49 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateStock = useCallback(
     async (id: string, patch: Partial<Omit<StockItem, 'id' | 'userId'>>) => {
+      const uid = user?.uid;
       const next = stockRef.current.map((s) => (s.id === id ? { ...s, ...patch } : s));
       await commit(next, async () => {
-        const { error } = await supabase.from('kitchen_stock').update(toRow(patch, STAMPS)).eq('id', id);
+        const q = supabase.from('kitchen_stock').update(toRow(patch, STAMPS)).eq('id', id);
+        const { error } = await (uid ? q.eq('user_id', uid) : q);
         throwDbError(error, 'update', 'kitchen_stock');
       });
     },
-    [commit]
+    [commit, user?.uid]
   );
 
   const removeStock = useCallback(
     async (id: string) => {
+      const uid = user?.uid;
       await commit(
         stockRef.current.filter((s) => s.id !== id),
         async () => {
-          const { error } = await supabase.from('kitchen_stock').delete().eq('id', id);
+          const q = supabase.from('kitchen_stock').delete().eq('id', id);
+          const { error } = await (uid ? q.eq('user_id', uid) : q);
           throwDbError(error, 'delete', 'kitchen_stock');
         }
       );
     },
-    [commit]
+    [commit, user?.uid]
   );
 
   const setQuantities = useCallback(
     async (updates: Array<{ id: string; quantity: number }>) => {
       if (updates.length === 0) return;
+      const uid = user?.uid;
       const byId = new Map(updates.map((u) => [u.id, u.quantity]));
       const next = stockRef.current.map((s) => (byId.has(s.id) ? { ...s, quantity: byId.get(s.id)! } : s));
       await commit(next, async () => {
         const results = await Promise.all(
-          updates.map((u) => supabase.from('kitchen_stock').update({ quantity: u.quantity }).eq('id', u.id))
+          updates.map((u) => {
+            const q = supabase.from('kitchen_stock').update({ quantity: u.quantity }).eq('id', u.id);
+            return uid ? q.eq('user_id', uid) : q;
+          })
         );
         for (const r of results) throwDbError(r.error, 'update', 'kitchen_stock');
       });
     },
-    [commit]
+    [commit, user?.uid]
   );
 
   const addFromPurchase = useCallback(
@@ -220,17 +271,19 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const removeFromPurchase = useCallback(
     async (planId: string, itemId: string) => {
+      const uid = user?.uid;
       const ref = purchaseRef(planId, itemId);
       if (!stockRef.current.some((s) => s.sourceRef === ref)) return;
       await commit(
         stockRef.current.filter((s) => s.sourceRef !== ref),
         async () => {
-          const { error } = await supabase.from('kitchen_stock').delete().eq('source_ref', ref);
+          const q = supabase.from('kitchen_stock').delete().eq('source_ref', ref);
+          const { error } = await (uid ? q.eq('user_id', uid) : q);
           throwDbError(error, 'delete', 'kitchen_stock');
         }
       );
     },
-    [commit]
+    [commit, user?.uid]
   );
 
   const plannerStock = useCallback(
