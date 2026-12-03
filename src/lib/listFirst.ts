@@ -1,4 +1,4 @@
-import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog.js';
+import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog.js';
 import type {
   GroceryItem,
   MarketPrice,
@@ -6,16 +6,18 @@ import type {
   MealTemplate,
   PlannedMeal,
 } from '../types/chowkart';
+import { convertQty, defaultUnitFor } from './kitchenStock.js';
 import { describeMissingGroups, mealPlate, planBalance, type PlateGroup } from './nutrition.js';
 import {
   buildGroceryFromMeals,
   formatNaira,
   fitsSlot,
   householdServings,
-  isMealCompatible,
   isSwallowMeal,
+  lookupItemPrice,
   mealFieldsFromTemplate,
   priceMealTemplate,
+  qtyStep,
   recalculateGroceryTotals,
   type GeneratedPlanResult,
   type PlannerInput,
@@ -95,32 +97,9 @@ function dayPlate(templates: MealTemplate[]): Set<PlateGroup> {
   return plate;
 }
 
-function isBalancedTemplates(templates: MealTemplate[]): boolean {
-  const plate = dayPlate(templates);
-  return plate.has('energy') && plate.has('protein') && plate.has('vegFruit');
-}
-
 function missingGroupsOf(templates: MealTemplate[]): PlateGroup[] {
   const plate = dayPlate(templates);
   return (['energy', 'protein', 'vegFruit'] as PlateGroup[]).filter((g) => !plate.has(g));
-}
-
-function patternKey(templates: MealTemplate[]): string {
-  return templates.map((t) => t.name).join('|');
-}
-
-function enumeratePatterns(pool: MealTemplate[], periods: MealPeriod[], requireBalanced: boolean): MealTemplate[][] {
-  let combos: MealTemplate[][] = [[]];
-  for (const period of periods) {
-    const choices = templatesForPeriod(pool, period);
-    const next: MealTemplate[][] = [];
-    for (const prefix of combos) {
-      // Never the same dish twice in one day.
-      for (const t of choices) if (!prefix.includes(t)) next.push([...prefix, t]);
-    }
-    combos = next;
-  }
-  return requireBalanced ? combos.filter(isBalancedTemplates) : combos;
 }
 
 function makeMealsForPatterns(
@@ -226,18 +205,6 @@ function costBasket(
   };
 }
 
-function favouredHits(pattern: MealTemplate[]): number {
-  return pattern.filter((t) => FAVOURED_MEALS.includes(t.name) || t.ownRecipe).length;
-}
-
-function quickScore(pattern: MealTemplate[]): number {
-  return pattern.filter((t) => (t.prepMinutes ?? 35) <= 25).length;
-}
-
-function batchScore(pattern: MealTemplate[]): number {
-  return pattern.filter((t) => Boolean(t.batchFriendly)).length;
-}
-
 /**
  * With the full Nigerian catalogue there are thousands of breakfast × lunch ×
  * dinner combinations, too many to price one by one. Keep a shortlist per meal
@@ -294,20 +261,6 @@ export function shortlistMeals(
   return pool.filter((t) => keep.has(t));
 }
 
-function stockHits(pattern: MealTemplate[], stockOnHand: Record<string, number>, useFirst: string[]): number {
-  const wanted = new Set([...useFirst, ...Object.keys(stockOnHand).filter((k) => (stockOnHand[k] || 0) > 0)]);
-  if (wanted.size === 0) return 0;
-  let n = 0;
-  for (const t of pattern) {
-    if (t.ingredients.some((i) => wanted.has(i.itemName))) n += 1;
-  }
-  return n;
-}
-
-function uniqueNames(patterns: MealTemplate[][]): number {
-  return new Set(patterns.flatMap((p) => p.map((t) => t.name))).size;
-}
-
 function proteinScore(pattern: MealTemplate[]): number {
   let n = 0;
   for (const t of pattern) {
@@ -324,165 +277,638 @@ interface ScopeSearch {
   includeLogistics: boolean;
 }
 
-function bestConstantBasket(
+interface CompiledPattern {
+  templates: MealTemplate[];
+  uniqueNameIds: number[];
+  key: string;
+  keyLen: number;
+  slotIds: Int32Array;
+  qtys: Float64Array;
+  favHits: number;
+  stockHits: number;
+  useFirstHits: number;
+  protScore: number;
+  quickHits: number;
+  batchHits: number;
+  prefBonusWithStock: number;
+  prefBonusNoStock: number;
+}
+
+interface PreparedTemplate {
+  template: MealTemplate;
+  nameId: number;
+  slotIds: Int32Array;
+  qtys: Float64Array;
+  plateMask: number;
+  isFavoured: number;
+  isQuick: number;
+  isBatch: number;
+  protScore: number;
+  hasStockOrUseFirst: number;
+  hasUseFirst: number;
+}
+
+interface FastSearchContext {
+  numSlots: number;
+  numNames: number;
+  unitKindBySlot: Uint8Array;
+  priceMaxBySlot: Int32Array;
+  stockBySlot: Float64Array;
+  wantHighProtein: boolean;
+  wantQuick: boolean;
+  wantBatch: boolean;
+  wantStretch: boolean;
+  getPatterns: (periods: MealPeriod[], requireBalanced: boolean) => CompiledPattern[];
+  patternByKey: Map<string, CompiledPattern>;
+}
+
+function roundQtyFast(raw: number, kind: number): number {
+  if (kind === 0) return Math.max(1, Math.ceil(raw - 1e-9));
+  if (kind === 1) return Math.max(0.5, Math.ceil(raw * 2 - 1e-9) / 2);
+  return Math.max(0.25, Math.ceil(raw * 4 - 1e-9) / 4);
+}
+
+function slotLineMaxFast(raw: number, have: number, kind: number, priceMax: number): number {
+  if (raw <= 0) return 0;
+  let rem = raw;
+  if (have > 0) {
+    rem -= have;
+    if (rem <= 0.05) return 0;
+  }
+  return Math.round(roundQtyFast(rem, kind) * priceMax);
+}
+
+function buildFastSearchContext(
+  pool: MealTemplate[],
   input: PlannerInput,
   allPrices: MarketPrice[],
-  planId: string,
-  dayLabels: string[],
-  pool: MealTemplate[],
-  servings: number,
-  templateByName: Map<string, MealTemplate>,
-  scope: ScopeSearch,
-  cap: number
-): Basket | null {
-  const periodOptions = periodSets(scope.mealsPerDay);
-  let best: Basket | null = null;
-  let bestRank = Number.POSITIVE_INFINITY;
+  servings: number
+): FastSearchContext {
+  const catalogByName = new Map(FOOD_CATALOG.map((f) => [f.name, f]));
+  const pantryLower = new Set(input.pantryItems.map((p) => p.toLowerCase()));
   const stock = input.stockOnHand || {};
   const useFirst = input.useFirst || [];
+  const wantedStock = new Set([
+    ...useFirst,
+    ...Object.keys(stock).filter((k) => (stock[k] || 0) > 0),
+  ]);
+  const wantedUseFirst = new Set(useFirst);
+
+  const slotKeyToId = new Map<string, number>();
+  const unitKindArr: number[] = [];
+  const priceMaxArr: number[] = [];
+  const stockArr: number[] = [];
+  const stockAssignedName = new Set<string>();
+
+  const getSlot = (itemName: string, unit: string): number => {
+    const key = `${itemName}::${unit.trim().toLowerCase()}`;
+    const existing = slotKeyToId.get(key);
+    if (existing !== undefined) return existing;
+    const id = unitKindArr.length;
+    slotKeyToId.set(key, id);
+
+    const step = qtyStep(unit);
+    const kind = step === 1 ? 0 : step === 0.5 ? 1 : 2;
+    const pricing = lookupItemPrice(itemName, input.marketId, unit, allPrices);
+
+    let stockInUnit = 0;
+    const have = stock[itemName];
+    if (have && have > 0 && !stockAssignedName.has(itemName)) {
+      const stockUnit = defaultUnitFor(itemName);
+      const conv = convertQty(itemName, have, stockUnit, unit);
+      if (conv !== null && conv > 0) {
+        stockInUnit = conv;
+        stockAssignedName.add(itemName);
+      }
+    }
+
+    unitKindArr.push(kind);
+    priceMaxArr.push(pricing.unitPriceMax);
+    stockArr.push(stockInUnit);
+    return id;
+  };
+
+  const nameToId = new Map<string, number>();
+  const getNameId = (name: string): number => {
+    const existing = nameToId.get(name);
+    if (existing !== undefined) return existing;
+    const id = nameToId.size;
+    nameToId.set(name, id);
+    return id;
+  };
+
+  const preparedByTemplate = new Map<MealTemplate, PreparedTemplate>();
+  for (const t of pool) {
+    const scale = servings / Math.max(1, t.baseServings);
+    const agg = new Map<number, number>();
+    for (const ing of t.ingredients) {
+      if (pantryLower.has(ing.itemName.toLowerCase())) continue;
+      const catalog = catalogByName.get(ing.itemName);
+      const preferredUnit = catalog?.defaultUnit || ing.unit;
+      const rawAmount = ing.baseQty * scale;
+      let targetUnit = ing.unit;
+      let convertedQty = rawAmount;
+      const toPreferred = convertQty(ing.itemName, rawAmount, ing.unit, preferredUnit);
+      if (toPreferred !== null) {
+        targetUnit = preferredUnit;
+        convertedQty = toPreferred;
+      }
+      const slotId = getSlot(ing.itemName, targetUnit);
+      agg.set(slotId, (agg.get(slotId) || 0) + convertedQty);
+    }
+
+    const slotIds = new Int32Array(agg.size);
+    const qtys = new Float64Array(agg.size);
+    let idx = 0;
+    for (const [s, q] of agg) {
+      slotIds[idx] = s;
+      qtys[idx] = q;
+      idx += 1;
+    }
+
+    const plate = mealPlate(t.ingredients.map((i) => i.itemName));
+    const plateMask =
+      (plate.has('energy') ? 1 : 0) |
+      (plate.has('protein') ? 2 : 0) |
+      (plate.has('vegFruit') ? 4 : 0);
+
+    preparedByTemplate.set(t, {
+      template: t,
+      nameId: getNameId(t.name),
+      slotIds,
+      qtys,
+      plateMask,
+      isFavoured: FAVOURED_MEALS.includes(t.name) || t.ownRecipe ? 1 : 0,
+      isQuick: (t.prepMinutes ?? 35) <= 25 ? 1 : 0,
+      isBatch: t.batchFriendly ? 1 : 0,
+      protScore: proteinScore([t]),
+      hasStockOrUseFirst:
+        wantedStock.size > 0 && t.ingredients.some((i) => wantedStock.has(i.itemName)) ? 1 : 0,
+      hasUseFirst:
+        wantedUseFirst.size > 0 && t.ingredients.some((i) => wantedUseFirst.has(i.itemName)) ? 1 : 0,
+    });
+  }
+
+  const numSlots = unitKindArr.length;
+  const numNames = nameToId.size;
+  const unitKindBySlot = new Uint8Array(unitKindArr);
+  const priceMaxBySlot = new Int32Array(priceMaxArr);
+  const stockBySlot = new Float64Array(stockArr);
+  const wantHighProtein = input.focusMode === 'high_protein';
   const wantQuick = input.cookingStyle === 'quick' || input.focusMode === 'quick_student';
   const wantBatch = input.cookingStyle === 'batch';
+  const wantStretch = input.focusMode === 'stretch_budget';
+
+  const patternByKey = new Map<string, CompiledPattern>();
+  const compiledCache = new Map<string, CompiledPattern[]>();
+  const scratchQty = new Float64Array(numSlots);
+  const touchedSlots = new Int32Array(numSlots);
+
+  const compileTuple = (tuple: PreparedTemplate[]): CompiledPattern => {
+    const key = tuple.map((p) => p.template.name).join('|');
+    const cached = patternByKey.get(key);
+    if (cached) return cached;
+
+    let touchedCount = 0;
+    let favHits = 0;
+    let stockHitsCount = 0;
+    let useFirstHitsCount = 0;
+    let protScore = 0;
+    let quickHits = 0;
+    let batchHits = 0;
+    const uniqueNameIds: number[] = [];
+
+    for (let m = 0; m < tuple.length; m++) {
+      const pt = tuple[m];
+      favHits += pt.isFavoured;
+      stockHitsCount += pt.hasStockOrUseFirst;
+      useFirstHitsCount += pt.hasUseFirst;
+      protScore += pt.protScore;
+      quickHits += pt.isQuick;
+      batchHits += pt.isBatch;
+      if (!uniqueNameIds.includes(pt.nameId)) uniqueNameIds.push(pt.nameId);
+
+      const sIds = pt.slotIds;
+      const qs = pt.qtys;
+      for (let i = 0; i < sIds.length; i++) {
+        const s = sIds[i];
+        if (scratchQty[s] === 0) touchedSlots[touchedCount++] = s;
+        scratchQty[s] += qs[i];
+      }
+    }
+
+    const slotIds = new Int32Array(touchedCount);
+    const qtys = new Float64Array(touchedCount);
+    for (let i = 0; i < touchedCount; i++) {
+      const s = touchedSlots[i];
+      slotIds[i] = s;
+      qtys[i] = scratchQty[s];
+      scratchQty[s] = 0;
+    }
+
+    const basePref =
+      favHits * 50 +
+      (wantHighProtein ? protScore * 30 : 0) +
+      (wantQuick ? quickHits * 60 : 0) +
+      (wantBatch ? batchHits * 60 : 0);
+
+    const compiled: CompiledPattern = {
+      templates: tuple.map((p) => p.template),
+      uniqueNameIds,
+      key,
+      keyLen: key.length,
+      slotIds,
+      qtys,
+      favHits,
+      stockHits: stockHitsCount,
+      useFirstHits: useFirstHitsCount,
+      protScore,
+      quickHits,
+      batchHits,
+      prefBonusWithStock: basePref + stockHitsCount * 40,
+      prefBonusNoStock: basePref + useFirstHitsCount * 40,
+    };
+    patternByKey.set(key, compiled);
+    return compiled;
+  };
+
+  const getPatterns = (periods: MealPeriod[], requireBalanced: boolean): CompiledPattern[] => {
+    const cacheKey = `${periods.join(',')}:${requireBalanced ? '1' : '0'}`;
+    const existing = compiledCache.get(cacheKey);
+    if (existing) return existing;
+
+    // Enumerate tuples in exact same order as enumeratePatterns.
+    let combos: PreparedTemplate[][] = [[]];
+    for (const period of periods) {
+      const choices = templatesForPeriod(pool, period).map((t) => preparedByTemplate.get(t)!);
+      const next: PreparedTemplate[][] = [];
+      for (const prefix of combos) {
+        for (const pt of choices) {
+          if (!prefix.includes(pt)) next.push([...prefix, pt]);
+        }
+      }
+      combos = next;
+    }
+
+    const out: CompiledPattern[] = [];
+    for (let i = 0; i < combos.length; i++) {
+      const tuple = combos[i];
+      if (requireBalanced) {
+        let mask = 0;
+        for (let j = 0; j < tuple.length; j++) mask |= tuple[j].plateMask;
+        if (mask !== 7) continue;
+      }
+      out.push(compileTuple(tuple));
+    }
+    compiledCache.set(cacheKey, out);
+    return out;
+  };
+
+  return {
+    numSlots,
+    numNames,
+    unitKindBySlot,
+    priceMaxBySlot,
+    stockBySlot,
+    wantHighProtein,
+    wantQuick,
+    wantBatch,
+    wantStretch,
+    getPatterns,
+    patternByKey,
+  };
+}
+
+function fastConstantMaxTotal(
+  ctx: FastSearchContext,
+  pattern: CompiledPattern,
+  days: number,
+  useStock: boolean,
+  includeLogistics: boolean,
+  cap: number
+): number {
+  const slots = pattern.slotIds;
+  const qtys = pattern.qtys;
+  const unitKind = ctx.unitKindBySlot;
+  const priceMax = ctx.priceMaxBySlot;
+  const stockBySlot = ctx.stockBySlot;
+  let foodMax = 0;
+  let hasItems = false;
+
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    const line = slotLineMaxFast(qtys[i] * days, useStock ? stockBySlot[s] : 0, unitKind[s], priceMax[s]);
+    if (line > 0) {
+      hasItems = true;
+      foodMax += line;
+      if (foodMax > cap) return cap + 1;
+    }
+  }
+
+  if (includeLogistics && hasItems) {
+    foodMax += Math.max(500, Math.round((foodMax * 0.09) / 50) * 50);
+  }
+  return foodMax;
+}
+
+function fastMultiDayMaxTotal(
+  ctx: FastSearchContext,
+  patternsByDay: CompiledPattern[],
+  useStock: boolean,
+  includeLogistics: boolean
+): number {
+  const numSlots = ctx.numSlots;
+  const totals = new Float64Array(numSlots);
+  for (let d = 0; d < patternsByDay.length; d++) {
+    const p = patternsByDay[d];
+    const sIds = p.slotIds;
+    const qs = p.qtys;
+    for (let i = 0; i < sIds.length; i++) totals[sIds[i]] += qs[i];
+  }
+  let foodMax = 0;
+  let hasItems = false;
+  for (let s = 0; s < numSlots; s++) {
+    const raw = totals[s];
+    if (raw <= 0) continue;
+    const line = slotLineMaxFast(
+      raw,
+      useStock ? ctx.stockBySlot[s] : 0,
+      ctx.unitKindBySlot[s],
+      ctx.priceMaxBySlot[s]
+    );
+    if (line > 0) {
+      hasItems = true;
+      foodMax += line;
+    }
+  }
+  if (includeLogistics && hasItems) {
+    foodMax += Math.max(500, Math.round((foodMax * 0.09) / 50) * 50);
+  }
+  return foodMax;
+}
+
+interface FastConstantMatch {
+  periods: MealPeriod[];
+  pattern: CompiledPattern;
+  maxTotal: number;
+  days: number;
+  includeLogistics: boolean;
+}
+
+function bestConstantMatch(
+  ctx: FastSearchContext,
+  scope: ScopeSearch,
+  useStock: boolean,
+  cap: number
+): FastConstantMatch | null {
+  const periodOptions = periodSets(scope.mealsPerDay);
+  let best: FastConstantMatch | null = null;
+  let bestRank = Number.POSITIVE_INFINITY;
 
   for (const periods of periodOptions) {
-    const patterns = enumeratePatterns(pool, periods, scope.requireBalanced);
-    for (const pattern of patterns) {
-      const patternsByDay = dayLabels.map(() => pattern);
-      const basket = costBasket(
-        input,
-        allPrices,
-        planId,
-        dayLabels,
-        periods,
-        patternsByDay,
-        servings,
-        templateByName,
-        scope.includeLogistics
+    const patterns = ctx.getPatterns(periods, scope.requireBalanced);
+    for (let i = 0; i < patterns.length; i++) {
+      const pattern = patterns[i];
+      const maxTotal = fastConstantMaxTotal(
+        ctx,
+        pattern,
+        scope.days,
+        useStock,
+        scope.includeLogistics,
+        cap
       );
-      if (basket.maxTotal > cap) continue;
+      if (maxTotal > cap) continue;
       // Cheapest max total wins. Ties: more favoured meals, stock/use-first use,
       // cookingStyle/focusMode match, then name order.
-      const prefBonus =
-        favouredHits(pattern) * 50 +
-        stockHits(pattern, stock, useFirst) * 40 +
-        (input.focusMode === 'high_protein' ? proteinScore(pattern) * 30 : 0) +
-        (wantQuick ? quickScore(pattern) * 60 : 0) +
-        (wantBatch ? batchScore(pattern) * 60 : 0);
-      const rank =
-        basket.maxTotal * 1e9 +
-        (1000 - prefBonus) * 1e3 +
-        patternKey(pattern).length;
+      const prefBonus = useStock ? pattern.prefBonusWithStock : pattern.prefBonusNoStock;
+      const rank = maxTotal * 1e9 + (1000 - prefBonus) * 1e3 + pattern.keyLen;
       if (rank < bestRank) {
-        best = basket;
         bestRank = rank;
+        best = {
+          periods,
+          pattern,
+          maxTotal,
+          days: scope.days,
+          includeLogistics: scope.includeLogistics,
+        };
       }
     }
   }
   return best;
 }
 
-function weekScore(
-  patterns: MealTemplate[][],
-  maxTotal: number,
-  useFirst: string[],
-  input: Pick<PlannerInput, 'focusMode' | 'cookingStyle'>
+function fastWeekScore(
+  ctx: FastSearchContext,
+  uniqueCount: number,
+  favSum: number,
+  useFirstSum: number,
+  protSum: number,
+  quickSum: number,
+  batchSum: number,
+  maxTotal: number
 ): number {
-  const highProtein = input.focusMode === 'high_protein';
-  const stretchBudget = input.focusMode === 'stretch_budget';
-  const wantQuick = input.cookingStyle === 'quick' || input.focusMode === 'quick_student';
-  const wantBatch = input.cookingStyle === 'batch';
-
-  const varietyWeight = stretchBudget ? 2000 : wantBatch ? 3500 : 10000;
-  const costPenalty = stretchBudget ? maxTotal * 5 : maxTotal / 1000;
-
+  const varietyWeight = ctx.wantStretch ? 2000 : ctx.wantBatch ? 3500 : 10000;
+  const costPenalty = ctx.wantStretch ? maxTotal * 5 : maxTotal / 1000;
   return (
-    uniqueNames(patterns) * varietyWeight +
-    patterns.reduce((s, p) => s + favouredHits(p), 0) * (stretchBudget ? 100 : 300) +
-    patterns.reduce((s, p) => s + stockHits(p, {}, useFirst), 0) * 500 +
-    (highProtein ? patterns.reduce((s, p) => s + proteinScore(p), 0) * 200 : 0) +
-    (wantQuick ? patterns.reduce((s, p) => s + quickScore(p), 0) * 2500 : 0) +
-    (wantBatch ? patterns.reduce((s, p) => s + batchScore(p), 0) * 2500 : 0) -
+    uniqueCount * varietyWeight +
+    favSum * (ctx.wantStretch ? 100 : 300) +
+    useFirstSum * 500 +
+    (ctx.wantHighProtein ? protSum * 200 : 0) +
+    (ctx.wantQuick ? quickSum * 2500 : 0) +
+    (ctx.wantBatch ? batchSum * 2500 : 0) -
     costPenalty
   );
 }
 
 function varyBasket(
+  ctx: FastSearchContext,
   input: PlannerInput,
   allPrices: MarketPrice[],
   planId: string,
   dayLabels: string[],
-  pool: MealTemplate[],
   servings: number,
   templateByName: Map<string, MealTemplate>,
-  base: Basket,
-  cap: number,
-  includeLogistics: boolean
+  baseMatch: FastConstantMatch,
+  requireBalanced: boolean,
+  useStock: boolean,
+  cap: number
 ): Basket {
-  const periods = base.periods;
-  const requireBalanced = base.missingFoodGroups.length === 0;
-  const candidates = enumeratePatterns(pool, periods, requireBalanced);
-  if (candidates.length === 0) return base;
-  const useFirst = input.useFirst || [];
-  const fallback = base.patternsByDay[0] || candidates[0];
-  const chosen: MealTemplate[][] = dayLabels.map((_, i) => base.patternsByDay[i] || fallback);
-  const current = costBasket(
-    input,
-    allPrices,
-    planId,
-    dayLabels,
-    periods,
-    chosen,
-    servings,
-    templateByName,
-    includeLogistics
-  );
-  if (current.maxTotal > cap) return base;
+  const periods = baseMatch.periods;
+  const includeLogistics = baseMatch.includeLogistics;
+  const candidates = ctx.getPatterns(periods, requireBalanced);
+  const fallback = baseMatch.pattern;
+  const costFull = (patterns: CompiledPattern[]) =>
+    costBasket(
+      input,
+      allPrices,
+      planId,
+      dayLabels,
+      periods,
+      patterns.map((p) => p.templates),
+      servings,
+      templateByName,
+      includeLogistics
+    );
+
+  if (candidates.length === 0 || baseMatch.maxTotal > cap) {
+    return costFull(dayLabels.map(() => fallback));
+  }
 
   // Upgrade a repeating week (up to 7 days). Longer plans tile that week so a
-  // 30-day preview stays fast without changing the budget cap or meal rules.
+  // 30-day preview stays instant without changing the budget cap or meal rules.
   const weekLen = Math.min(7, dayLabels.length);
-  const prefixLabels = dayLabels.slice(0, weekLen);
   const prefixCap =
     dayLabels.length === weekLen ? cap : Math.max(0, Math.floor((cap * weekLen) / dayLabels.length));
-  let weekChosen: MealTemplate[][] = prefixLabels.map((_, i) => chosen[i] || fallback);
+  const weekChosen: CompiledPattern[] = Array.from({ length: weekLen }, () => fallback);
 
-  const costWeek = (patterns: MealTemplate[][]) =>
-    costBasket(input, allPrices, planId, prefixLabels, periods, patterns, servings, templateByName, includeLogistics);
-  const costFull = (patterns: MealTemplate[][]) =>
-    costBasket(input, allPrices, planId, dayLabels, periods, patterns, servings, templateByName, includeLogistics);
+  let weekCurrentMax = fastConstantMaxTotal(ctx, fallback, weekLen, useStock, includeLogistics, prefixCap);
 
-  let weekCurrent = costWeek(weekChosen);
-  if (weekCurrent.maxTotal <= prefixCap) {
+  if (weekCurrentMax <= prefixCap) {
+    const numSlots = ctx.numSlots;
+    const baseQty = new Float64Array(numSlots);
+    const baseLineMax = new Int32Array(numSlots);
+    const baseNameCounts = new Int32Array(ctx.numNames);
+    const unitKind = ctx.unitKindBySlot;
+    const priceMax = ctx.priceMaxBySlot;
+    const stockBySlot = ctx.stockBySlot;
+
     for (let d = 0; d < weekLen; d++) {
-      let bestPattern = weekChosen[d];
-      let bestScore = weekScore(weekChosen, weekCurrent.maxTotal, useFirst, input);
-      for (const pattern of candidates) {
-        if (patternKey(pattern) === patternKey(weekChosen[d])) continue;
-        const trialDays = weekChosen.map((p, i) => (i === d ? pattern : p));
-        const basket = costWeek(trialDays);
-        if (basket.maxTotal > prefixCap) continue;
-        const score = weekScore(trialDays, basket.maxTotal, useFirst, input);
-        if (score > bestScore) {
-          bestScore = score;
-          bestPattern = pattern;
+      baseQty.fill(0);
+      baseNameCounts.fill(0);
+      let baseFav = 0;
+      let baseUseFirst = 0;
+      let baseProt = 0;
+      let baseQuick = 0;
+      let baseBatch = 0;
+
+      for (let i = 0; i < weekLen; i++) {
+        if (i === d) continue;
+        const p = weekChosen[i];
+        baseFav += p.favHits;
+        baseUseFirst += p.useFirstHits;
+        baseProt += p.protScore;
+        baseQuick += p.quickHits;
+        baseBatch += p.batchHits;
+        const nIds = p.uniqueNameIds;
+        for (let k = 0; k < nIds.length; k++) baseNameCounts[nIds[k]] += 1;
+        const sIds = p.slotIds;
+        const qs = p.qtys;
+        for (let k = 0; k < sIds.length; k++) baseQty[sIds[k]] += qs[k];
+      }
+
+      let baseUnique = 0;
+      for (let n = 0; n < ctx.numNames; n++) {
+        if (baseNameCounts[n] > 0) baseUnique += 1;
+      }
+
+      let baseFoodMax = 0;
+      let baseItemCount = 0;
+      for (let s = 0; s < numSlots; s++) {
+        const line = slotLineMaxFast(
+          baseQty[s],
+          useStock ? stockBySlot[s] : 0,
+          unitKind[s],
+          priceMax[s]
+        );
+        baseLineMax[s] = line;
+        if (line > 0) {
+          baseFoodMax += line;
+          baseItemCount += 1;
         }
       }
-      if (patternKey(bestPattern) !== patternKey(weekChosen[d])) {
-        weekChosen = weekChosen.map((p, i) => (i === d ? bestPattern : p));
-        weekCurrent = costWeek(weekChosen);
-        if (weekCurrent.maxTotal > prefixCap) break;
+
+      const cur = weekChosen[d];
+      let curExtraUnique = 0;
+      for (let k = 0; k < cur.uniqueNameIds.length; k++) {
+        if (baseNameCounts[cur.uniqueNameIds[k]] === 0) curExtraUnique += 1;
+      }
+      let bestPattern = cur;
+      let bestScore = fastWeekScore(
+        ctx,
+        baseUnique + curExtraUnique,
+        baseFav + cur.favHits,
+        baseUseFirst + cur.useFirstHits,
+        baseProt + cur.protScore,
+        baseQuick + cur.quickHits,
+        baseBatch + cur.batchHits,
+        weekCurrentMax
+      );
+      let bestMax = weekCurrentMax;
+
+      for (let c = 0; c < candidates.length; c++) {
+        const cand = candidates[c];
+        if (cand.key === cur.key) continue;
+
+        let foodMax = baseFoodMax;
+        let itemCount = baseItemCount;
+        const sIds = cand.slotIds;
+        const qs = cand.qtys;
+        for (let i = 0; i < sIds.length; i++) {
+          const s = sIds[i];
+          const oldLine = baseLineMax[s];
+          const newLine = slotLineMaxFast(
+            baseQty[s] + qs[i],
+            useStock ? stockBySlot[s] : 0,
+            unitKind[s],
+            priceMax[s]
+          );
+          if (oldLine !== newLine) {
+            foodMax += newLine - oldLine;
+            if (oldLine === 0 && newLine > 0) itemCount += 1;
+            else if (oldLine > 0 && newLine === 0) itemCount -= 1;
+          }
+        }
+
+        const trialMax =
+          includeLogistics && itemCount > 0
+            ? foodMax + Math.max(500, Math.round((foodMax * 0.09) / 50) * 50)
+            : foodMax;
+        if (trialMax > prefixCap) continue;
+
+        let extraUnique = 0;
+        const nIds = cand.uniqueNameIds;
+        for (let k = 0; k < nIds.length; k++) {
+          if (baseNameCounts[nIds[k]] === 0) extraUnique += 1;
+        }
+
+        const score = fastWeekScore(
+          ctx,
+          baseUnique + extraUnique,
+          baseFav + cand.favHits,
+          baseUseFirst + cand.useFirstHits,
+          baseProt + cand.protScore,
+          baseQuick + cand.quickHits,
+          baseBatch + cand.batchHits,
+          trialMax
+        );
+        if (score > bestScore) {
+          bestScore = score;
+          bestPattern = cand;
+          bestMax = trialMax;
+        }
+      }
+
+      if (bestPattern.key !== cur.key) {
+        weekChosen[d] = bestPattern;
+        weekCurrentMax = bestMax;
+        if (weekCurrentMax > prefixCap) break;
       }
     }
   }
 
   const tiled = dayLabels.map((_, i) => weekChosen[i % weekLen]);
-  const tiledBasket = costFull(tiled);
-  if (tiledBasket.maxTotal <= cap) return tiledBasket;
+  if (fastMultiDayMaxTotal(ctx, tiled, useStock, includeLogistics) <= cap) {
+    const tiledBasket = costFull(tiled);
+    if (tiledBasket.maxTotal <= cap) return tiledBasket;
+  }
 
   const mixed = dayLabels.map((_, i) => (i < weekLen ? weekChosen[i] : fallback));
-  const mixedBasket = costFull(mixed);
-  if (mixedBasket.maxTotal <= cap) return mixedBasket;
+  if (fastMultiDayMaxTotal(ctx, mixed, useStock, includeLogistics) <= cap) {
+    const mixedBasket = costFull(mixed);
+    if (mixedBasket.maxTotal <= cap) return mixedBasket;
+  }
 
-  return current.maxTotal <= cap ? current : base;
+  return costFull(dayLabels.map(() => fallback));
 }
 
 function applyUseFirst(
@@ -646,34 +1072,15 @@ function cheapestAllowedPartialList(
     missingFoodGroups: ['energy', 'protein', 'vegFruit'],
   };
   if (pool.length === 0) return empty;
-  const ranked = [...pool].sort((a, b) => {
-    const ca = costBasket(
-      input,
-      allPrices,
-      planId,
-      ['Day 1'],
-      [a.periods[0] || 'Lunch'],
-      [[a]],
-      servings,
-      templateByName,
-      false
-    );
-    const cb = costBasket(
-      input,
-      allPrices,
-      planId,
-      ['Day 1'],
-      [b.periods[0] || 'Lunch'],
-      [[b]],
-      servings,
-      templateByName,
-      false
-    );
-    return ca.maxTotal - cb.maxTotal || a.name.localeCompare(b.name);
-  });
-  for (const t of ranked) {
+  const baskets = pool.map((t) => {
     const period = t.periods[0] || 'Lunch';
-    const basket = costBasket(input, allPrices, planId, ['Day 1'], [period], [[t]], servings, templateByName, false);
+    return {
+      t,
+      basket: costBasket(input, allPrices, planId, ['Day 1'], [period], [[t]], servings, templateByName, false),
+    };
+  });
+  baskets.sort((a, b) => a.basket.maxTotal - b.basket.maxTotal || a.t.name.localeCompare(b.t.name));
+  for (const { basket } of baskets) {
     if (basket.maxTotal <= input.totalBudget && (basket.groceryItems.length > 0 || basket.meals.length > 0)) {
       return basket;
     }
@@ -705,34 +1112,19 @@ function cheapestAllowedPartialList(
 }
 
 /**
- * Longest in-budget constant basket for one meals/balance/logistics band.
+ * Longest in-budget constant basket match for one meals/balance/logistics band.
  * Tries the full requested length first (the common case), then binary-searches
  * shorter lengths. Equivalent to scanning requestedDays…1 and taking the first hit.
  */
-function firstFittingBasket(
-  input: PlannerInput,
-  allPrices: MarketPrice[],
-  planId: string,
-  requestedDayLabels: string[],
-  pool: MealTemplate[],
-  servings: number,
-  templateByName: Map<string, MealTemplate>,
+function firstFittingMatch(
+  ctx: FastSearchContext,
   band: Omit<ScopeSearch, 'days'>,
   requestedDays: number,
+  useStock: boolean,
   cap: number
-): Basket | null {
-  const tryDays = (days: number): Basket | null =>
-    bestConstantBasket(
-      input,
-      allPrices,
-      planId,
-      requestedDayLabels.slice(0, days),
-      pool,
-      servings,
-      templateByName,
-      { ...band, days },
-      cap
-    );
+): FastConstantMatch | null {
+  const tryDays = (days: number): FastConstantMatch | null =>
+    bestConstantMatch(ctx, { ...band, days }, useStock, cap);
 
   const full = tryDays(requestedDays);
   if (full) return full;
@@ -740,7 +1132,7 @@ function firstFittingBasket(
 
   let lo = 1;
   let hi = requestedDays - 1;
-  let best: Basket | null = null;
+  let best: FastConstantMatch | null = null;
   while (lo <= hi) {
     const mid = Math.floor((lo + hi) / 2);
     const hit = tryDays(mid);
@@ -770,53 +1162,35 @@ export function planListFirst(
   const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
   compatibleMeals = shortlistMeals(compatibleMeals, input, allPrices);
   const wantLogistics = Boolean(input.includeLogisticsBuffer);
+  const hasStock = Object.values(input.stockOnHand || {}).some((q) => (q || 0) > 0);
+  const ctx = buildFastSearchContext(compatibleMeals, input, allPrices, servings);
 
-  const fullDays = requestedDayLabels.slice(0, requestedDays);
-  const minWithLogistics = bestConstantBasket(
-    input,
-    allPrices,
-    planId,
-    fullDays,
-    compatibleMeals,
-    servings,
-    templateByName,
+  const minWithLogistics = bestConstantMatch(
+    ctx,
     { days: requestedDays, mealsPerDay: 3, requireBalanced: true, includeLogistics: wantLogistics },
+    hasStock,
     Number.POSITIVE_INFINITY
   );
-  const minBalanced = minWithLogistics ||
-    bestConstantBasket(
-      input,
-      allPrices,
-      planId,
-      fullDays,
-      compatibleMeals,
-      servings,
-      templateByName,
+  const minBalanced =
+    minWithLogistics ||
+    bestConstantMatch(
+      ctx,
       { days: requestedDays, mealsPerDay: 3, requireBalanced: true, includeLogistics: false },
+      hasStock,
       Number.POSITIVE_INFINITY
     );
   const minAny =
     minBalanced ||
-    bestConstantBasket(
-      input,
-      allPrices,
-      planId,
-      fullDays,
-      compatibleMeals,
-      servings,
-      templateByName,
+    bestConstantMatch(
+      ctx,
       { days: requestedDays, mealsPerDay: 3, requireBalanced: false, includeLogistics: wantLogistics },
+      hasStock,
       Number.POSITIVE_INFINITY
     ) ||
-    bestConstantBasket(
-      input,
-      allPrices,
-      planId,
-      fullDays,
-      compatibleMeals,
-      servings,
-      templateByName,
+    bestConstantMatch(
+      ctx,
       { days: requestedDays, mealsPerDay: 3, requireBalanced: false, includeLogistics: false },
+      hasStock,
       Number.POSITIVE_INFINITY
     );
 
@@ -834,70 +1208,53 @@ export function planListFirst(
   if (wantLogistics) pushBands(true);
   pushBands(false);
 
-  const hasStock = Object.values(input.stockOnHand || {}).some((q) => (q || 0) > 0);
   const noStockInput: PlannerInput = hasStock ? { ...input, stockOnHand: {} } : input;
-  let chosen: Basket | null = null;
+  let chosenMatch: FastConstantMatch | null = null;
+  let chosenUseStock = hasStock;
   let varyInput: PlannerInput = input;
   const cap = input.totalBudget;
 
   for (const band of bands) {
-    const hitWithStock = firstFittingBasket(
-      input,
-      allPrices,
-      planId,
-      requestedDayLabels,
-      compatibleMeals,
-      servings,
-      templateByName,
-      band,
-      requestedDays,
-      cap
-    );
+    const hitWithStock = firstFittingMatch(ctx, band, requestedDays, hasStock, cap);
     if (!hitWithStock) continue;
 
     if (hasStock) {
       // If the same scope and day count already fit without stock, keep the
       // timetable stable so kitchen stock directly lowers the grocery bill
       // rather than spending the savings on pricier dishes.
-      const hitWithoutStock = firstFittingBasket(
-        noStockInput,
-        allPrices,
-        planId,
-        requestedDayLabels,
-        compatibleMeals,
-        servings,
-        templateByName,
-        band,
-        requestedDays,
-        cap
-      );
+      const hitWithoutStock = firstFittingMatch(ctx, band, requestedDays, false, cap);
       if (hitWithoutStock && hitWithoutStock.days >= hitWithStock.days) {
-        chosen = hitWithoutStock;
+        chosenMatch = hitWithoutStock;
+        chosenUseStock = false;
         varyInput = noStockInput;
         break;
       }
     }
 
-    chosen = hitWithStock;
+    chosenMatch = hitWithStock;
+    chosenUseStock = hasStock;
     varyInput = input;
     break;
   }
 
-  if (!chosen) {
+  let chosen: Basket;
+  if (!chosenMatch) {
     chosen = cheapestAllowedPartialList(input, allPrices, planId, compatibleMeals, templateByName, servings);
   } else {
+    const requireBalanced = missingGroupsOf(chosenMatch.pattern.templates).length === 0;
     // When the chosen scope fits, spend leftover on a more varied Nigerian week if it still stays in budget.
     chosen = varyBasket(
+      ctx,
       varyInput,
       allPrices,
       planId,
-      requestedDayLabels.slice(0, chosen.days),
-      compatibleMeals,
+      requestedDayLabels.slice(0, chosenMatch.days),
       servings,
       templateByName,
-      chosen,
-      cap,
-      chosen.includedLogistics
+      chosenMatch,
+      requireBalanced,
+      chosenUseStock,
+      cap
     );
     chosen = applyUseFirst(
       input,

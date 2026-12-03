@@ -166,7 +166,7 @@ test('P0.3: 100%-stock-covered plan (₦0 needed) marks requestedPlanFits true w
 
 test('P0.3: listFirst.ts searches with real stockOnHand and PlanContext passes stockOnHand into syncMealsAndGroceries and regenerateDayMeals', () => {
   const listFirstSrc = fs.readFileSync(path.join(ROOT, 'src/lib/listFirst.ts'), 'utf8');
-  assert.match(listFirstSrc, /const hitWithStock = firstFittingBasket\(\s*input,/);
+  assert.match(listFirstSrc, /const hitWithStock = firstFittingMatch\(\s*ctx,\s*band,\s*requestedDays,\s*hasStock,/);
   assert.doesNotMatch(listFirstSrc, /const selectionInput/);
 
   const planCtxSrc = fs.readFileSync(path.join(ROOT, 'src/context/PlanContext.tsx'), 'utf8');

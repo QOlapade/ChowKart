@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, LocateFixed, Plus, Sparkles, Tag } from 'lucide-react';
 import {
@@ -120,54 +120,63 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
-    setSelectedDays((prev) => dayLabelsFor(durationDays, prev));
+    setSelectedDays((prev) => {
+      const next = dayLabelsFor(durationDays, prev);
+      if (next.length === prev.length && next.every((d, i) => d === prev[i])) return prev;
+      return next;
+    });
   }, [durationDays]);
+
+  const previewArgs = useMemo(
+    () => ({
+      userId: user?.uid || 'guest',
+      totalBudget: budget.lastValid ?? 18000,
+      durationDays,
+      selectedDays: selectedDays.length > 0 ? selectedDays : dayLabelsFor(durationDays),
+      householdAdults: adultsField.lastValid ?? 1,
+      householdChildren: childrenField.lastValid ?? 0,
+      marketId: resolvedMarketId,
+      dietType,
+      allergies,
+      dislikes,
+      pantryItems,
+      focusMode,
+      cookingStyle,
+      includeLogisticsBuffer,
+    }),
+    [
+      user?.uid,
+      budget.lastValid,
+      durationDays,
+      selectedDays,
+      adultsField.lastValid,
+      childrenField.lastValid,
+      resolvedMarketId,
+      dietType,
+      allergies,
+      dislikes,
+      pantryItems,
+      focusMode,
+      cookingStyle,
+      includeLogisticsBuffer,
+    ]
+  );
+  const deferredPreviewArgs = useDeferredValue(previewArgs);
 
   const preview = useMemo(() => {
     return generatePlan(
       {
         ...plannerStock(),
-        userId: user?.uid || 'guest',
-        title: title.trim() || undefined,
-        totalBudget: budget.lastValid ?? 18000,
-        durationDays,
-        selectedDays: selectedDays.length > 0 ? selectedDays : dayLabelsFor(durationDays),
-        householdAdults: adultsField.lastValid ?? 1,
-        householdChildren: childrenField.lastValid ?? 0,
-        locationArea: `${locationArea}, ${selectedState}`,
-        marketId: resolvedMarketId,
-        marketName: resolvedMarketName,
-        dietType,
-        allergies,
-        dislikes,
-        pantryItems,
-        focusMode,
-        cookingStyle,
-        includeLogisticsBuffer,
+        ...deferredPreviewArgs,
+        locationArea: '',
+        marketName: '',
       },
       marketPrices,
       undefined,
       markets
     );
   }, [
-    user?.uid,
-    title,
-    budget.lastValid,
-    durationDays,
-    selectedDays,
-    adultsField.lastValid,
-    childrenField.lastValid,
-    locationArea,
-    selectedState,
-    resolvedMarketId,
-    resolvedMarketName,
-    dietType,
-    allergies,
-    dislikes,
-    pantryItems,
-    focusMode,
-    cookingStyle,
-    includeLogisticsBuffer,
+    deferredPreviewArgs,
     marketPrices,
     markets,
     plannerStock,
@@ -178,28 +187,17 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
     () =>
       suggestMealsFromStock({
         stock,
-        householdAdults: adultsField.lastValid ?? 1,
-        householdChildren: childrenField.lastValid ?? 0,
-        totalBudget: budget.lastValid ?? 18000,
-        marketId: resolvedMarketId,
-        dietType,
-        allergies,
-        dislikes,
-        pantryItems,
+        householdAdults: deferredPreviewArgs.householdAdults,
+        householdChildren: deferredPreviewArgs.householdChildren,
+        totalBudget: deferredPreviewArgs.totalBudget,
+        marketId: deferredPreviewArgs.marketId,
+        dietType: deferredPreviewArgs.dietType,
+        allergies: deferredPreviewArgs.allergies,
+        dislikes: deferredPreviewArgs.dislikes,
+        pantryItems: deferredPreviewArgs.pantryItems,
         allPrices: marketPrices,
       }),
-    [
-      stock,
-      adultsField.lastValid,
-      childrenField.lastValid,
-      budget.lastValid,
-      resolvedMarketId,
-      dietType,
-      allergies,
-      dislikes,
-      pantryItems,
-      marketPrices,
-    ]
+    [stock, deferredPreviewArgs, marketPrices]
   );
 
 

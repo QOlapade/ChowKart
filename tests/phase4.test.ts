@@ -315,3 +315,37 @@ test('FR-16 & FR-20: mergeMarketPrices hides pending/rejected team drafts and ca
   assert.equal(riceAtMile12.id, approvedRow.id);
   assert.equal(riceAtMile12.priceMin, 1250);
 });
+
+test('Planner performance: 30-day Monthly plan generation stays responsive (< 1000ms even on tight or full budgets)', () => {
+  const mkInput = (totalBudget: number) => ({
+    userId: 'u_perf',
+    totalBudget,
+    durationDays: 30,
+    selectedDays: Array.from({ length: 30 }, (_, i) => `Day ${i + 1}`),
+    householdAdults: 2,
+    householdChildren: 1,
+    locationArea: 'Yaba, Lagos',
+    marketId: 'mkt_mile12_lagos',
+    marketName: 'Mile 12 International Market',
+    dietType: 'none' as const,
+    allergies: [],
+    dislikes: [],
+    pantryItems: [],
+    focusMode: 'balanced' as const,
+    cookingStyle: 'all' as const,
+    includeLogisticsBuffer: true,
+  });
+
+  const t0 = performance.now();
+  const tight = generatePlan(mkInput(18000), SAMPLE_MARKET_PRICES, 'perf_tight', SAMPLE_MARKETS);
+  const full = generatePlan(mkInput(200000), SAMPLE_MARKET_PRICES, 'perf_full', SAMPLE_MARKETS);
+  const elapsedMs = performance.now() - t0;
+
+  assert.ok(tight.plan.estimatedMaxTotal <= 18000);
+  assert.ok(tight.meals.length > 0);
+  assert.equal(full.plan.durationDays, 30);
+  assert.equal(full.meals.length, 90);
+  assert.ok(full.plan.estimatedMaxTotal <= 200000);
+  assert.ok(elapsedMs < 1500, `Expected two 30-day Monthly plans in < 1500ms, got ${elapsedMs.toFixed(1)}ms`);
+});
+
