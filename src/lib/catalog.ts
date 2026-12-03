@@ -174,16 +174,10 @@ const CORE_PRICES = [...SAMPLE_MARKET_PRICES];
 const CORE_GROUPS = { ...FOOD_GROUPS };
 
 let version = 0;
-const listeners = new Set<() => void>();
 
 /** Bumps every time the catalogue changes; use it to re-render. */
 export function catalogVersion(): number {
   return version;
-}
-
-export function onCatalogChange(fn: () => void): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
 }
 
 function replaceContents<T>(target: T[], next: T[]) {
@@ -270,7 +264,6 @@ export function applyCatalog(foodRows: CatalogFoodRow[], recipeRows: CatalogReci
   Object.assign(FOOD_GROUPS, groups);
 
   version += 1;
-  listeners.forEach((fn) => fn());
 }
 
 /** The recipe with this name, from the live catalogue. */

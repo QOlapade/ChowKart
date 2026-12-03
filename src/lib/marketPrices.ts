@@ -77,11 +77,20 @@ export function compareMarketPricePrecedence(a: MarketPrice, b: MarketPrice): nu
   return 0;
 }
 
+/** SRS FR-20: maximum number of verified vendors allowed per market. */
+export const MAX_VERIFIED_VENDORS_PER_MARKET = 5;
+
+/** True when a market price is approved for shoppers (FR-16). Pending/rejected team drafts are excluded. */
+export function isApprovedMarketPrice(price: Pick<MarketPrice, 'approvalStatus'>): boolean {
+  return !price.approvalStatus || price.approvalStatus === 'approved';
+}
+
 /**
  * Merge static sample prices with live DB (or offline-cached) prices.
  *
- * Real DB rows are deduplicated by `(marketId, normalizedFoodName)` keeping
- * the highest-precedence record, placed FIRST, and any matching sample row is
+ * Unapproved (`pending` / `rejected`) team drafts are excluded (FR-16). Real DB
+ * rows are deduplicated by `(marketId, normalizedFoodName)` keeping the
+ * highest-precedence record, placed FIRST, and any matching sample row is
  * suppressed so callers never see shadowed sample prices or duplicate entries.
  */
 export function mergeMarketPrices(
@@ -100,6 +109,7 @@ export function mergeMarketPrices(
   }
 
   for (const rp of remotePrices) {
+    if (!isApprovedMarketPrice(rp)) continue;
     const key = marketPriceKey(rp.marketId, rp.foodItemName);
     if (isSamplePrice(rp)) {
       // Cached sample rows belong in the sample bucket so real DB rows always win.

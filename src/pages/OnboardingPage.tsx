@@ -1,16 +1,17 @@
 import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, Palette, Plus, Sparkles, Users } from 'lucide-react';
+import { ArrowRight, Check, LocateFixed, Palette, Plus, Sparkles, Tag, Users } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
 import {
   CHOWKART_THEMES,
-  COMMON_DISLIKES,
   LUXURY_JEWEL_PRESETS,
   CUSTOM_MARKET_ID,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
+import { DislikePicker } from '../components/DislikePicker';
+import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
@@ -18,7 +19,13 @@ import { useTheme, normalizeHexColor } from '../context/ThemeContext';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FigureInput } from '../components/FigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
-import { formatDayCount, RHYTHM_OPTIONS, rhythmLabelFor } from '../lib/planningDays.js';
+import {
+  dayLabelsFor,
+  DAYS_OF_WEEK,
+  formatDayCount,
+  RHYTHM_OPTIONS,
+  rhythmLabelFor,
+} from '../lib/planningDays.js';
 import { formatNaira } from '../lib/plannerEngine';
 import {
   resolveProfileSeedState,
@@ -98,6 +105,11 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
     isCustomMarket,
     stateAreas,
     stateMarkets,
+    cheapestNearby,
+    locating,
+    locationStatus,
+    detectLocation,
+    pickCheapestNearby,
     resolvedMarketId,
     resolvedMarketName,
     resolvedArea,
@@ -117,6 +129,11 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
     noun: 'Budget',
   });
   const [durationDays, setDurationDays] = useState(seed.defaultDurationDays);
+  const [selectedDays, setSelectedDays] = useState<string[]>(() =>
+    seed.defaultSelectedDays.length > 0
+      ? seed.defaultSelectedDays
+      : dayLabelsFor(seed.defaultDurationDays)
+  );
 
   const [dietType, setDietType] = useState<DietType>(seed.dietType);
   const [allergies, setAllergies] = useState<string[]>(seed.allergies);
@@ -130,6 +147,24 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
 
   const toggleItem = (list: string[], setter: (v: string[]) => void, val: string) => {
     setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
+  };
+
+  const toggleWeekday = (day: string) => {
+    let next: string[];
+    if (selectedDays.includes(day)) {
+      if (selectedDays.length <= 1) return;
+      next = selectedDays.filter((d) => d !== day);
+    } else {
+      next = [...selectedDays, day];
+    }
+    const ordered = DAYS_OF_WEEK.filter((d) => next.includes(d));
+    setSelectedDays(ordered);
+    setDurationDays(ordered.length);
+  };
+
+  const handleRhythmChange = (nextDays: number) => {
+    setDurationDays(nextDays);
+    setSelectedDays(dayLabelsFor(nextDays, nextDays <= 7 ? selectedDays : undefined));
   };
 
   const handleAddCustomPantry = () => {
@@ -161,6 +196,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         householdChildren: children,
         defaultBudgetNgn: budget.value ?? budget.lastValid ?? 18000,
         defaultDurationDays: durationDays,
+        defaultSelectedDays: durationDays <= 7 ? selectedDays : [],
         dietType,
         allergies,
         dislikes,
@@ -224,6 +260,33 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                     />
                   </div>
 
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={locating}
+                      onClick={() => void detectLocation()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-xs font-semibold min-h-[40px] disabled:opacity-60"
+                    >
+                      <LocateFixed className="w-3.5 h-3.5 text-[var(--ck-primary)]" />
+                      <span>{locating ? 'Locating…' : 'Use my location'}</span>
+                    </button>
+                    {cheapestNearby && (
+                      <button
+                        type="button"
+                        onClick={() => pickCheapestNearby()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--ck-primary)]/40 bg-[var(--ck-success-bg)] text-[var(--ck-success-text)] text-xs font-semibold min-h-[40px]"
+                      >
+                        <Tag className="w-3.5 h-3.5" />
+                        <span>Pick cheapest nearby ({cheapestNearby.market.name.split('(')[0].trim()})</span>
+                      </button>
+                    )}
+                  </div>
+                  {locationStatus && (
+                    <p role="status" className="text-xs text-[var(--ck-primary)] font-medium">
+                      {locationStatus}
+                    </p>
+                  )}
+
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-semibold mb-1.5">State / FCT</label>
@@ -269,7 +332,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                     >
                       {stateMarkets.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.name} ({m.type} · {m.state} · {updatedLabel(m.id)})
+                          {m.name} ({m.type} · {m.area} · {updatedLabel(m.id)})
                         </option>
                       ))}
                       <option value={CUSTOM_MARKET_ID}>Other — Enter my local market or supermarket</option>
@@ -293,7 +356,8 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                   )}
                 </div>
 
-                <div className="flex justify-end pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <PrivacyNoticeTrigger label="NDPA Privacy Notice" />
                   <button
                     type="button"
                     onClick={() => setStep(2)}
@@ -390,7 +454,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                     <label className="block text-xs font-semibold mb-1.5">Default Rhythm</label>
                     <select
                       value={durationDays}
-                      onChange={(e) => setDurationDays(Number(e.target.value))}
+                      onChange={(e) => handleRhythmChange(Number(e.target.value))}
                       className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[46px]"
                     >
                       {RHYTHM_OPTIONS.map((opt) => (
@@ -404,6 +468,34 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                     </select>
                   </div>
                 </div>
+
+                {durationDays <= 7 && (
+                  <div>
+                    <p className="text-xs font-semibold mb-2">
+                      Which days do you usually cook? ({formatDayCount(selectedDays.length)})
+                    </p>
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {DAYS_OF_WEEK.map((d) => {
+                        const active = selectedDays.includes(d);
+                        return (
+                          <button
+                            key={d}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleWeekday(d)}
+                            className={`py-2.5 rounded-xl text-xs font-semibold border min-h-[42px] transition-colors ${
+                              active
+                                ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]'
+                                : 'border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text-muted)]'
+                            }`}
+                          >
+                            {d}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex justify-between pt-2">
                   <button
@@ -466,25 +558,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
 
                 <div>
                   <p className="text-xs font-semibold mb-2">Dislikes</p>
-                  <div className="flex flex-wrap gap-2">
-                    {COMMON_DISLIKES.map((d) => {
-                      const active = dislikes.includes(d.id);
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => toggleItem(dislikes, setDislikes, d.id)}
-                          className={`px-3.5 py-2 rounded-xl border text-xs font-semibold min-h-[40px] transition-colors ${
-                            active
-                              ? 'bg-[var(--ck-accent)] text-white border-[var(--ck-accent)]'
-                              : 'border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)]'
-                          }`}
-                        >
-                          {d.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <DislikePicker value={dislikes} onChange={setDislikes} />
                 </div>
 
                 <div className="flex justify-between pt-2">

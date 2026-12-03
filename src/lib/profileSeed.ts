@@ -1,4 +1,4 @@
-import { clampPlanDays } from './planningDays.js';
+import { clampPlanDays, dayLabelsFor } from './planningDays.js';
 import type { DietType, UserProfile } from '../types/chowkart';
 
 /**
@@ -22,6 +22,7 @@ export interface ProfileFormSeed {
   householdChildren: number;
   defaultBudgetNgn: number;
   defaultDurationDays: number;
+  defaultSelectedDays: string[];
   dietType: DietType;
   allergies: string[];
   dislikes: string[];
@@ -53,6 +54,7 @@ export function profileSeedFromProfile(
   profile: UserProfile | null | undefined,
   opts?: { expectedUid?: string | null; defaultArea?: string; defaultPantry?: string[] }
 ): ProfileFormSeed {
+  const durationDays = clampPlanDays(profile?.defaultDurationDays || 7);
   return {
     uid: profile?.uid || opts?.expectedUid || 'guest',
     fullName: profile?.fullName || '',
@@ -62,7 +64,8 @@ export function profileSeedFromProfile(
     householdAdults: profile?.householdAdults || 1,
     householdChildren: profile?.householdChildren || 0,
     defaultBudgetNgn: profile?.defaultBudgetNgn || 18000,
-    defaultDurationDays: clampPlanDays(profile?.defaultDurationDays || 7),
+    defaultDurationDays: durationDays,
+    defaultSelectedDays: dayLabelsFor(durationDays, profile?.defaultSelectedDays),
     dietType: profile?.dietType || 'none',
     allergies: profile?.allergies ? [...profile.allergies] : [],
     dislikes: profile?.dislikes ? [...profile.dislikes] : [],

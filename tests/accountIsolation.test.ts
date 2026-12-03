@@ -31,7 +31,7 @@ test('isOwnedByScope rejects rows from another account or when logged out', () =
 
 test('stale background fetch from Account A is ignored after switching to Account B', async () => {
   const guard = createAccountGuard('user-a');
-  let displayedProfile: string | null = null;
+  let displayedProfile: string | null;
 
   const ticketA = guard.beginLoad('user-a');
   const slowFetchA = new Promise<void>((resolve) => {

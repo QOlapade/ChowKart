@@ -151,3 +151,17 @@ export async function getOfflineMarketPrices(): Promise<MarketPrice[]> {
     return [];
   }
 }
+
+/** Erase all locally cached plans, pending sync actions, and price caches (used on account deletion). */
+export async function clearAllOfflineData(): Promise<void> {
+  try {
+    const db = await getOfflineDb();
+    await Promise.all([
+      db.clear('savedPlans'),
+      db.clear('pendingSync'),
+      db.clear('marketPricesCache'),
+    ]);
+  } catch {
+    // ignore if IndexedDB is unavailable
+  }
+}

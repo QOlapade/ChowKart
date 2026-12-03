@@ -10,6 +10,7 @@ import type {
   CookingStyle,
   DietType,
   GroceryItem,
+  Market,
   MarketPrice,
   MealPeriod,
   MealTemplate,
@@ -542,7 +543,8 @@ export function buildGroceryFromMeals(
 export function generatePlan(
   input: PlannerInput,
   allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES,
-  planIdOverride?: string
+  planIdOverride?: string,
+  markets: Market[] = SAMPLE_MARKETS
 ): GeneratedPlanResult {
   const planId = planIdOverride || `plan_${Date.now()}`;
   const requestedDays = clampPlanDays(input.durationDays);
@@ -599,12 +601,24 @@ export function generatePlan(
   const priced = allPrices ?? SAMPLE_MARKET_PRICES;
   const result = planListFirst(input, priced, planId, dayLabels, requestedDays, compatibleMeals);
   const totals = recalculateGroceryTotals(result.groceryItems, input.totalBudget);
+  const rescueOptions = !result.requestedPlanFits
+    ? computeBudgetRescueOptions(
+        { ...input, durationDays: requestedDays },
+        result.groceryItems,
+        result.meals,
+        priced,
+        markets,
+        result.meals.length > 0 ? result.durationDays : undefined
+      )
+    : [];
+
   // Hard cap on the figure shown to the user (FR-21): top of the list range.
   if (totals.estimatedMaxTotal > input.totalBudget) {
     return emptyPlan(requestedDays, dayLabels, {
       requestedPlanFits: false,
       minimumBudgetNeeded: result.minimumBudgetNeeded,
       budgetMessage: result.budgetMessage,
+      rescueOptions,
     });
   }
 
@@ -640,7 +654,7 @@ export function generatePlan(
     meals: result.meals,
     isOverBudget: false,
     overBudgetByMax: 0,
-    rescueOptions: [],
+    rescueOptions,
     noCompatibleMeals: false,
     requestedPlanFits: result.requestedPlanFits,
     minimumBudgetNeeded: result.minimumBudgetNeeded,
@@ -651,35 +665,62 @@ export function generatePlan(
 export function computeBudgetRescueOptions(
   input: PlannerInput,
   groceryItems: GroceryItem[],
-  _meals: PlannedMeal[],
-  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
+  meals: PlannedMeal[],
+  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES,
+  markets: Market[] = SAMPLE_MARKETS,
+  fittedDays?: number
 ): BudgetRescueOption[] {
   const options: BudgetRescueOption[] = [];
 
-  // 1. Swap chicken or Titus fish for eggs / Panla
+  // 1. Swap chicken / Titus fish for budget proteins or switch strategy to Stretch ₦
   const expensiveProtein = groceryItems.find(
-    (g) => g.name.includes('Chicken') || g.name.includes('Titus')
+    (g) => g.name.includes('Chicken') || g.name.includes('Titus') || g.name.includes('Beef')
   );
   if (expensiveProtein && !input.allergies.includes('eggs') && !input.dislikes.includes('eggs')) {
     const panlaPrice = lookupItemPrice('Panla / Hake Fish (Budget)', input.marketId, 'pieces', allPrices);
     const estSaveMin = Math.max(500, expensiveProtein.lineTotalMin - panlaPrice.unitPriceMin * 2);
     const estSaveMax = Math.max(800, expensiveProtein.lineTotalMax - panlaPrice.unitPriceMax * 2);
+    const dislikeTag = expensiveProtein.name.includes('Chicken')
+      ? 'chicken'
+      : expensiveProtein.name.includes('Beef')
+      ? 'beef'
+      : 'titus';
     options.push({
       id: 'rescue_swap_protein',
-      title: `Swap ${expensiveProtein.name.split('(')[0].trim()} for Panla fish or Eggs`,
-      description: 'Keeps protein in your meals while cutting protein spend immediately.',
+      title: `Swap ${expensiveProtein.name.split('(')[0].trim()} for budget Panla fish or Eggs`,
+      description: 'Switches to budget-stretch meals and skips pricier proteins immediately.',
       estimatedSavingsMin: estSaveMin,
       estimatedSavingsMax: estSaveMax,
       actionType: 'swap_proteins',
-      payload: { targetItem: expensiveProtein.name, replacement: 'Panla / Hake Fish (Budget)' },
+      payload: {
+        targetItem: expensiveProtein.name,
+        replacement: 'Panla / Hake Fish (Budget)',
+        excludeDislike: dislikeTag,
+        focusMode: 'stretch_budget',
+      },
+    });
+  } else if (input.focusMode !== 'stretch_budget') {
+    const baseBudget = Math.max(1000, input.totalBudget);
+    options.push({
+      id: 'rescue_stretch_budget',
+      title: 'Switch to Stretch ₦ budget strategy',
+      description: 'Prioritizes eggs, beans, garri, and panla meals that stretch every Naira further.',
+      estimatedSavingsMin: Math.round(baseBudget * 0.1),
+      estimatedSavingsMax: Math.round(baseBudget * 0.2),
+      actionType: 'swap_proteins',
+      payload: { focusMode: 'stretch_budget' },
     });
   }
 
-  // 2. Reduce planning duration if > 2 days
-  if (input.durationDays > 2) {
-    const shorterDays = Math.max(2, Math.floor(input.durationDays * 0.65));
-    const currentMin = groceryItems.reduce((s, i) => s + i.lineTotalMin, 0);
-    const currentMax = groceryItems.reduce((s, i) => s + i.lineTotalMax, 0);
+  // 2. Reduce planning duration if > 1 day
+  if (input.durationDays > 1) {
+    const mealDaysCount = fittedDays ?? new Set(meals.map((m) => m.dayIndex)).size;
+    const shorterDays =
+      mealDaysCount >= 1 && mealDaysCount < input.durationDays
+        ? mealDaysCount
+        : Math.max(1, Math.min(input.durationDays - 1, Math.floor(input.durationDays * 0.65)));
+    const currentMin = groceryItems.reduce((s, i) => s + i.lineTotalMin, 0) || input.totalBudget;
+    const currentMax = groceryItems.reduce((s, i) => s + i.lineTotalMax, 0) || input.totalBudget;
     const ratio = (input.durationDays - shorterDays) / input.durationDays;
     options.push({
       id: 'rescue_reduce_days',
@@ -693,22 +734,26 @@ export function computeBudgetRescueOptions(
   }
 
   // 3. Switch from Supermarket/Mini-Mart to Open Market
-  const selectedMarket = SAMPLE_MARKETS.find((m) => m.id === input.marketId);
+  const selectedMarket = markets.find((m) => m.id === input.marketId);
   if (selectedMarket && selectedMarket.type !== 'Open Market') {
     const openMkt =
-      SAMPLE_MARKETS.find((m) => m.area === selectedMarket.area && m.type === 'Open Market') ||
-      SAMPLE_MARKETS[0];
-    const currentMin = groceryItems.reduce((s, i) => s + i.lineTotalMin, 0);
-    const currentMax = groceryItems.reduce((s, i) => s + i.lineTotalMax, 0);
-    options.push({
-      id: 'rescue_switch_market',
-      title: `Switch shopping venue to ${openMkt.name}`,
-      description: 'Open market stalls typically price staples 10%–18% lower than supermarkets.',
-      estimatedSavingsMin: Math.round(currentMin * 0.1),
-      estimatedSavingsMax: Math.round(currentMax * 0.16),
-      actionType: 'switch_market',
-      payload: { marketId: openMkt.id, marketName: openMkt.name },
-    });
+      markets.find((m) => m.state === selectedMarket.state && m.area === selectedMarket.area && m.type === 'Open Market') ||
+      markets.find((m) => m.state === selectedMarket.state && m.type === 'Open Market') ||
+      markets.find((m) => m.type === 'Open Market') ||
+      markets[0];
+    if (openMkt && openMkt.id !== selectedMarket.id) {
+      const currentMin = groceryItems.reduce((s, i) => s + i.lineTotalMin, 0) || input.totalBudget;
+      const currentMax = groceryItems.reduce((s, i) => s + i.lineTotalMax, 0) || input.totalBudget;
+      options.push({
+        id: 'rescue_switch_market',
+        title: `Switch shopping venue to ${openMkt.name}`,
+        description: 'Open market stalls typically price staples 10%–18% lower than supermarkets.',
+        estimatedSavingsMin: Math.round(currentMin * 0.1),
+        estimatedSavingsMax: Math.round(currentMax * 0.16),
+        actionType: 'switch_market',
+        payload: { marketId: openMkt.id, marketName: openMkt.name },
+      });
+    }
   }
 
   return options;

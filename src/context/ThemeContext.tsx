@@ -100,9 +100,9 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   const c = (1 - Math.abs(2 * ln - 1)) * sn;
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
   const m = ln - c / 2;
-  let r1 = 0;
-  let g1 = 0;
-  let b1 = 0;
+  let r1: number;
+  let g1: number;
+  let b1: number;
   if (h < 60) [r1, g1, b1] = [c, x, 0];
   else if (h < 120) [r1, g1, b1] = [x, c, 0];
   else if (h < 180) [r1, g1, b1] = [0, c, x];
@@ -238,8 +238,18 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       for (const [k, v] of Object.entries(vars)) {
         root.style.setProperty(k, v);
       }
+      try {
+        localStorage.setItem('chowkart_custom_vars', JSON.stringify(vars));
+      } catch {
+        // ignore storage failure
+      }
     } else {
       clearCustomVariables();
+      try {
+        localStorage.removeItem('chowkart_custom_vars');
+      } catch {
+        // ignore storage failure
+      }
     }
 
     try {

@@ -236,7 +236,11 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const [mktRes, priceRes] = await Promise.all([
         supabase.from('markets').select('*'),
-        supabase.from('market_prices').select('*').order('recorded_at', { ascending: false }),
+        supabase
+          .from('market_prices')
+          .select('*')
+          .eq('approval_status', 'approved')
+          .order('recorded_at', { ascending: false }),
       ]);
       throwDbError(mktRes.error, 'read', 'markets');
       throwDbError(priceRes.error, 'read', 'market_prices');
@@ -250,6 +254,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           else mergedMarkets.push(rm);
         }
         setMarkets(mergedMarkets);
+      } else {
+        setMarkets([...SAMPLE_MARKETS]);
       }
 
       if (priceRes.data && priceRes.data.length > 0) {

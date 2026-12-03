@@ -31,11 +31,21 @@
     <script>
       (function () {
         try {
+          var root = document.documentElement;
           var saved = localStorage.getItem('chowkart_theme');
-          if (saved) {
-            document.documentElement.setAttribute('data-theme', saved);
-          } else {
-            document.documentElement.setAttribute('data-theme', 'chowkart-original');
+          root.setAttribute('data-theme', saved || 'chowkart-original');
+          if (saved === 'custom') {
+            var rawVars = localStorage.getItem('chowkart_custom_vars');
+            if (rawVars) {
+              var vars = JSON.parse(rawVars);
+              if (vars && typeof vars === 'object') {
+                for (var k in vars) {
+                  if (Object.prototype.hasOwnProperty.call(vars, k) && k.indexOf('--ck-') === 0 && typeof vars[k] === 'string') {
+                    root.style.setProperty(k, vars[k]);
+                  }
+                }
+              }
+            }
           }
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'chowkart-original');

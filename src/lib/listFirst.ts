@@ -423,8 +423,8 @@ function varyBasket(
   if (candidates.length === 0) return base;
   const useFirst = input.useFirst || [];
   const fallback = base.patternsByDay[0] || candidates[0];
-  let chosen: MealTemplate[][] = dayLabels.map((_, i) => base.patternsByDay[i] || fallback);
-  let current = costBasket(
+  const chosen: MealTemplate[][] = dayLabels.map((_, i) => base.patternsByDay[i] || fallback);
+  const current = costBasket(
     input,
     allPrices,
     planId,

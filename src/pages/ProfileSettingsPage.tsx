@@ -1,14 +1,15 @@
 import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, LogOut, Palette, Plus, Sparkles } from 'lucide-react';
+import { Check, LocateFixed, LogOut, Palette, Plus, Sparkles, Tag, Trash2 } from 'lucide-react';
 import {
   CHOWKART_THEMES,
-  COMMON_DISLIKES,
   LUXURY_JEWEL_PRESETS,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
+import { DislikePicker } from '../components/DislikePicker';
+import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { ChowieMemoryPanel } from '../components/ChowieMemoryPanel';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
@@ -17,7 +18,13 @@ import { useMarketPicker } from '../hooks/useMarketPicker';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FigureInput } from '../components/FigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
-import { formatDayCount, RHYTHM_OPTIONS, rhythmLabelFor } from '../lib/planningDays.js';
+import {
+  dayLabelsFor,
+  DAYS_OF_WEEK,
+  formatDayCount,
+  RHYTHM_OPTIONS,
+  rhythmLabelFor,
+} from '../lib/planningDays.js';
 import { normalizeHexColor, useTheme } from '../context/ThemeContext';
 import { formatNaira } from '../lib/plannerEngine';
 import {
@@ -75,7 +82,7 @@ export const ProfileSettingsPage: React.FC = () => {
 };
 
 const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
-  const { user, profile, isGuest, saveUserProfile, logout } = useAuth();
+  const { user, isGuest, saveUserProfile, logout, deleteAccount } = useAuth();
   const { theme, customColor, setTheme, setCustomTheme } = useTheme();
   const { plans, activePlan, setActivePlanId } = usePlan();
   const navigate = useNavigate();
@@ -89,6 +96,11 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
     marketId,
     setMarketId,
     stateMarkets: marketChoices,
+    cheapestNearby,
+    locating,
+    locationStatus,
+    detectLocation,
+    pickCheapestNearby,
     resolvedMarketId,
     resolvedMarketName,
     resolvedArea,
@@ -116,6 +128,11 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
     noun: 'Budget',
   });
   const [durationDays, setDurationDays] = useState(seed.defaultDurationDays);
+  const [selectedDays, setSelectedDays] = useState<string[]>(() =>
+    seed.defaultSelectedDays.length > 0
+      ? seed.defaultSelectedDays
+      : dayLabelsFor(seed.defaultDurationDays)
+  );
   const [dietType, setDietType] = useState<DietType>(seed.dietType);
   const [allergies, setAllergies] = useState<string[]>(seed.allergies);
   const [dislikes, setDislikes] = useState<string[]>(seed.dislikes);
@@ -124,6 +141,10 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const [hexDraft, setHexDraft] = useState(customColor);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteTyped, setDeleteTyped] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const handleThemeChange = async (nextTheme: Exclude<ThemeId, 'custom'>) => {
     setTheme(nextTheme);
@@ -142,6 +163,24 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
 
   const toggleArr = (setter: React.Dispatch<React.SetStateAction<string[]>>, val: string) => {
     setter((prev) => (prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]));
+  };
+
+  const toggleWeekday = (day: string) => {
+    let next: string[];
+    if (selectedDays.includes(day)) {
+      if (selectedDays.length <= 1) return;
+      next = selectedDays.filter((d) => d !== day);
+    } else {
+      next = [...selectedDays, day];
+    }
+    const ordered = DAYS_OF_WEEK.filter((d) => next.includes(d));
+    setSelectedDays(ordered);
+    setDurationDays(ordered.length);
+  };
+
+  const handleRhythmChange = (nextDays: number) => {
+    setDurationDays(nextDays);
+    setSelectedDays(dayLabelsFor(nextDays, nextDays <= 7 ? selectedDays : undefined));
   };
 
   const handleAddPantry = () => {
@@ -173,6 +212,7 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         householdChildren: childrenField.value!,
         defaultBudgetNgn: budget.value!,
         defaultDurationDays: durationDays,
+        defaultSelectedDays: durationDays <= 7 ? selectedDays : [],
         dietType,
         allergies,
         dislikes,
@@ -188,11 +228,20 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
     }
   };
 
-  const handleRequestDeletion = async () => {
-    await saveUserProfile({ deletionRequested: true });
-    setSavedMsg(
-      'Account deletion request recorded. Contact support or sign out while your data removal request is processed.'
-    );
+  const handleConfirmDeleteAccount = async () => {
+    if (deleteTyped.trim().toUpperCase() !== 'DELETE') return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteAccount();
+      navigate('/welcome', { replace: true });
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : 'Could not delete your account right now. Please try again.'
+      );
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -366,44 +415,72 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
           </div>
         </div>
 
-        <div className="grid sm:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1.5">State / FCT</label>
-            <select
-              value={selectedState}
-              onChange={(e) => changeState(e.target.value)}
-              className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={locating}
+              onClick={() => void detectLocation()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-xs font-semibold min-h-[38px] disabled:opacity-60"
             >
-              {NIGERIAN_STATES.map((s) => (
-                <option key={s.state} value={s.state}>
-                  {s.state}
-                </option>
-              ))}
-            </select>
+              <LocateFixed className="w-3.5 h-3.5 text-[var(--ck-primary)]" />
+              <span>{locating ? 'Locating…' : 'Use my location'}</span>
+            </button>
+            {cheapestNearby && (
+              <button
+                type="button"
+                onClick={() => pickCheapestNearby()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--ck-primary)]/40 bg-[var(--ck-success-bg)] text-[var(--ck-success-text)] text-xs font-semibold min-h-[38px]"
+              >
+                <Tag className="w-3.5 h-3.5" />
+                <span>Cheapest nearby ({cheapestNearby.market.name.split('(')[0].trim()})</span>
+              </button>
+            )}
           </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1.5">City / Neighbourhood</label>
-            <input
-              type="text"
-              value={locationArea}
-              onChange={(e) => setLocationArea(e.target.value)}
-              className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1.5">Preferred Market</label>
-            <select
-              value={marketId}
-              onChange={(e) => setMarketId(e.target.value)}
-              className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
-            >
-              {marketChoices.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.state} · {updatedLabel(m.id)})
-                </option>
-              ))}
-            </select>
-            <MarketFreshness marketId={marketId} className="mt-1.5" />
+          {locationStatus && (
+            <p role="status" className="text-xs text-[var(--ck-primary)] font-medium">
+              {locationStatus}
+            </p>
+          )}
+          <div className="grid sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">State / FCT</label>
+              <select
+                value={selectedState}
+                onChange={(e) => changeState(e.target.value)}
+                className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+              >
+                {NIGERIAN_STATES.map((s) => (
+                  <option key={s.state} value={s.state}>
+                    {s.state}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">City / Neighbourhood</label>
+              <input
+                type="text"
+                value={locationArea}
+                onChange={(e) => setLocationArea(e.target.value)}
+                className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">Preferred Market</label>
+              <select
+                value={marketId}
+                onChange={(e) => setMarketId(e.target.value)}
+                className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+              >
+                {marketChoices.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} ({m.area} · {updatedLabel(m.id)})
+                  </option>
+                ))}
+              </select>
+              <MarketFreshness marketId={marketId} className="mt-1.5" />
+            </div>
           </div>
         </div>
 
@@ -458,7 +535,7 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
             <label className="block text-xs font-semibold mb-1.5">Default Rhythm</label>
             <select
               value={durationDays}
-              onChange={(e) => setDurationDays(Number(e.target.value))}
+              onChange={(e) => handleRhythmChange(Number(e.target.value))}
               className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
             >
               {RHYTHM_OPTIONS.map((opt) => (
@@ -472,6 +549,34 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
             </select>
           </div>
         </div>
+
+        {durationDays <= 7 && (
+          <div>
+            <p className="text-xs font-semibold mb-2">
+              Default cooking days ({formatDayCount(selectedDays.length)})
+            </p>
+            <div className="grid grid-cols-7 gap-1.5 max-w-lg">
+              {DAYS_OF_WEEK.map((d) => {
+                const active = selectedDays.includes(d);
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleWeekday(d)}
+                    className={`py-2 rounded-xl text-xs font-semibold border min-h-[40px] transition-colors ${
+                      active
+                        ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]'
+                        : 'border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text-muted)]'
+                    }`}
+                  >
+                    {d}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="space-y-2.5 pt-2 border-t border-[var(--ck-border)]">
           <p className="text-xs font-semibold">Saved Kitchen Pantry</p>
@@ -520,22 +625,7 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
 
         <div>
           <p className="text-xs font-semibold mb-2">Dislikes</p>
-          <div className="flex flex-wrap gap-2">
-            {COMMON_DISLIKES.map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => toggleArr(setDislikes, d.id)}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-medium min-h-[38px] transition-colors ${
-                  dislikes.includes(d.id)
-                    ? 'bg-[var(--ck-accent)] text-white border-[var(--ck-accent)]'
-                    : 'border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)]'
-                }`}
-              >
-                {d.label}
-              </button>
-            ))}
-          </div>
+          <DislikePicker value={dislikes} onChange={setDislikes} />
         </div>
 
         <div className="flex justify-end pt-2">
@@ -594,20 +684,71 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
 
       {/* Privacy & Account Controls */}
       <section className="ck-panel rounded-3xl p-6 space-y-4">
-        <h2 className="font-editorial text-xl font-bold">Privacy, Data &amp; Account</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-editorial text-xl font-bold">Privacy, Data &amp; Account</h2>
+          <PrivacyNoticeTrigger label="Read NDPA 2023 Privacy Notice" />
+        </div>
         <p className="text-xs text-[var(--ck-text-muted)] leading-relaxed">
-          Your household plans, kitchen pantry, custom theme, and Chowie threads are isolated to your email account ID and never shared with other shoppers.
+          Your household plans, kitchen pantry, custom theme, and Chowie threads are isolated to your account under Nigeria&apos;s NDPA 2023 and never shared with other shoppers.
         </p>
+
+        {!isGuest && user && showDeleteConfirm && (
+          <div
+            className="rounded-2xl border border-[var(--ck-danger)] p-4 space-y-3"
+            style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
+          >
+            <p className="text-xs font-bold">Permanently delete your ChowKart account?</p>
+            <p className="text-xs leading-relaxed">
+              This immediately erases your profile, saved plans, grocery lists, kitchen stock, Chowie history, and cached offline data. This cannot be undone.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={deleteTyped}
+                onChange={(e) => setDeleteTyped(e.target.value)}
+                placeholder="Type DELETE to confirm"
+                aria-label="Type DELETE to confirm account deletion"
+                className="rounded-xl border border-[var(--ck-danger)] bg-[var(--ck-surface)] text-[var(--ck-text)] px-3 py-2 text-xs min-h-[40px]"
+              />
+              <button
+                type="button"
+                disabled={deleting || deleteTyped.trim().toUpperCase() !== 'DELETE'}
+                onClick={() => void handleConfirmDeleteAccount()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ck-danger)] text-white text-xs font-semibold min-h-[40px] disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deleting ? 'Deleting…' : 'Delete Permanently'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDeleteConfirm(false);
+                  setDeleteTyped('');
+                  setDeleteError(null);
+                }}
+                className="px-3 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text)] text-xs font-semibold min-h-[40px]"
+              >
+                Cancel
+              </button>
+            </div>
+            {deleteError && (
+              <p role="alert" className="text-xs font-semibold">
+                {deleteError}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--ck-border)]">
           {!isGuest && user ? (
             <>
               <button
                 type="button"
-                onClick={() => void handleRequestDeletion()}
-                className="text-xs font-semibold text-[var(--ck-danger)] hover:underline"
+                onClick={() => setShowDeleteConfirm((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ck-danger)] hover:underline"
               >
-                {profile?.deletionRequested ? 'Deletion request recorded' : 'Request account deletion'}
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete my account permanently</span>
               </button>
               <button
                 type="button"

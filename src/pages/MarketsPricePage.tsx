@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgeCheck, Plus, Search, Store, TrendingDown, TrendingUp } from 'lucide-react';
 import { DEFAULT_MARKET_ID, FOOD_CATALOG, NIGERIAN_STATES, NIGERIAN_UNIT_GUIDE } from '../data/nigerianCatalog';
@@ -6,13 +6,13 @@ import { FigureInput } from '../components/FigureInput.js';
 import { MarketFreshness } from '../components/MarketFreshness';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { isOlderThan14Days } from '../lib/marketFreshness';
-import { isSamplePrice } from '../lib/marketPrices';
+import { isSamplePrice, MAX_VERIFIED_VENDORS_PER_MARKET } from '../lib/marketPrices';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
-import { supabase, throwDbError, toRow } from '../lib/supabase';
+import { fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatNaira } from '../lib/plannerEngine';
-import type { GroceryCategory } from '../types/chowkart';
+import type { GroceryCategory, MarketVendor } from '../types/chowkart';
 
 export const MarketsPricePage: React.FC = () => {
   const { user, profile, isGuest } = useAuth();
@@ -25,6 +25,7 @@ export const MarketsPricePage: React.FC = () => {
   );
   const [search, setSearch] = useState('');
   const [showContribute, setShowContribute] = useState(false);
+  const [verifiedVendors, setVerifiedVendors] = useState<MarketVendor[]>([]);
 
   const [contribMarket, setContribMarket] = useState(profile?.preferredMarketName || '');
   const [contribArea, setContribArea] = useState(
@@ -39,6 +40,22 @@ export const MarketsPricePage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    void supabase
+      .from('vendors')
+      .select('*')
+      .eq('is_verified', true)
+      .order('name')
+      .then(({ data, error }) => {
+        if (!active || error || !data) return;
+        setVerifiedVendors(data.map((r) => fromRow<MarketVendor>(r)));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const visibleMarkets = useMemo(() => {
     return markets.filter((m) => {
       if (stateFilter !== 'All' && m.state !== stateFilter) return false;
@@ -48,7 +65,14 @@ export const MarketsPricePage: React.FC = () => {
   }, [markets, stateFilter, venueFilter]);
 
   const selectedMarket =
-    visibleMarkets.find((m) => m.id === selectedMarketId) || visibleMarkets[0] || markets[0];
+    visibleMarkets.find((m) => m.id === selectedMarketId) || visibleMarkets[0] || null;
+
+  const selectedMarketVendors = useMemo(() => {
+    if (!selectedMarket) return [];
+    return verifiedVendors
+      .filter((v) => v.marketId === selectedMarket.id)
+      .slice(0, MAX_VERIFIED_VENDORS_PER_MARKET);
+  }, [verifiedVendors, selectedMarket]);
 
   const filteredPrices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -369,6 +393,9 @@ export const MarketsPricePage: React.FC = () => {
                 <p className="text-[11px] text-[var(--ck-text-muted)]">
                   {mkt.area}
                   {mkt.partnerStatus === 'Partnered' ? ' · Official Partner' : ''}
+                  {mkt.verifiedVendorsCount > 0
+                    ? ` · ${mkt.verifiedVendorsCount} verified vendor${mkt.verifiedVendorsCount === 1 ? '' : 's'}`
+                    : ''}
                 </p>
                 <MarketFreshness marketId={mkt.id} />
               </button>
@@ -400,6 +427,35 @@ export const MarketsPricePage: React.FC = () => {
               />
             </div>
           </div>
+
+          {selectedMarketVendors.length > 0 && (
+            <div className="px-5 py-3.5 border-b border-[var(--ck-border)] bg-[var(--ck-success-bg)]/45 space-y-2">
+              <p className="text-xs font-bold text-[var(--ck-success-text)] flex items-center gap-1.5">
+                <BadgeCheck className="w-4 h-4 text-[var(--ck-primary)]" />
+                <span>
+                  Verified Vendors at {selectedMarket.name} ({selectedMarketVendors.length}/{MAX_VERIFIED_VENDORS_PER_MARKET})
+                </span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {selectedMarketVendors.map((v) => (
+                  <div
+                    key={v.id}
+                    className="rounded-xl border border-[var(--ck-primary)]/30 bg-[var(--ck-surface)] px-3 py-2 text-xs"
+                  >
+                    <p className="font-semibold flex items-center gap-1">
+                      <BadgeCheck className="w-3.5 h-3.5 text-[var(--ck-primary)] shrink-0" />
+                      <span>{v.name}</span>
+                    </p>
+                    {(v.stallLocation || v.specialty) && (
+                      <p className="text-[11px] text-[var(--ck-text-muted)]">
+                        {[v.specialty, v.stallLocation].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="divide-y divide-[var(--ck-border)]">
             {filteredPrices.map((p) => {

@@ -534,7 +534,9 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
       return fail(502, 'OPENAI_UPSTREAM_ERROR', 'Chowie had trouble reaching the AI service right now. Please try again in a moment.');
     }
 
-    let { text: replyText, calls } = readOutput(first.data);
+    const parsedFirst = readOutput(first.data);
+    let replyText = parsedFirst.text;
+    const { calls } = parsedFirst;
     const memoriesSaved: string[] = [];
     const memoriesForgotten: string[] = [];
     const toolOutputs: Array<{ type: 'function_call_output'; call_id: string; output: string }> = [];

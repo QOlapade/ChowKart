@@ -86,6 +86,7 @@ test('changing the default rhythm after typing does not stop the budget field fr
 
   // The reported reproduction: change 7-Day Full Week -> 3-Day Mini Run, then edit again.
   let durationDays = 7;
+  assert.equal(durationDays, 7);
   durationDays = 3;
   assert.equal(durationDays, 3);
 

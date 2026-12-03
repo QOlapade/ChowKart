@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { usePlan } from '../context/PlanContext';
 import {
   CUSTOM_MARKET_ID,
@@ -6,6 +6,11 @@ import {
   NIGERIAN_LOCATIONS,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
+import {
+  detectBrowserLocation,
+  findCheapestNearbyMarket,
+  prioritizeMarketsByArea,
+} from '../lib/geoLocation.js';
 
 interface MarketPickerOptions {
   initialState?: string;
@@ -26,11 +31,13 @@ export function useMarketPicker({
   initialMarketId,
   allowCustom = true,
 }: MarketPickerOptions = {}) {
-  const { markets } = usePlan();
+  const { markets, marketPrices } = usePlan();
   const [selectedState, setSelectedState] = useState(initialState);
   const [area, setArea] = useState(initialArea);
   const [marketId, setMarketId] = useState(initialMarketId || markets[0]?.id || DEFAULT_MARKET_ID);
   const [customMarketName, setCustomMarketName] = useState('');
+  const [locating, setLocating] = useState(false);
+  const [locationStatus, setLocationStatus] = useState<string | null>(null);
 
   const stateMeta = useMemo(() => NIGERIAN_STATES.find((s) => s.state === selectedState), [selectedState]);
 
@@ -39,23 +46,65 @@ export function useMarketPicker({
     [selectedState]
   );
 
-  const marketsInState = useMemo(
-    () => markets.filter((m) => m.state === selectedState),
-    [markets, selectedState]
+  /** Markets in this state (or all if none listed), prioritized by neighbourhood match. */
+  const { markets: stateMarkets, areaMatchedCount } = useMemo(
+    () => prioritizeMarketsByArea(markets, selectedState, area),
+    [markets, selectedState, area]
   );
 
-  /** Markets to offer in the picker: this state's, or every market if it has none. */
-  const stateMarkets = marketsInState.length > 0 ? marketsInState : markets;
+  const cheapestNearby = useMemo(
+    () => findCheapestNearbyMarket(markets, marketPrices, selectedState, area),
+    [markets, marketPrices, selectedState, area]
+  );
 
-  const changeState = (nextState: string) => {
-    setSelectedState(nextState);
-    const firstArea = NIGERIAN_LOCATIONS.find((l) => l.state === nextState);
-    const meta = NIGERIAN_STATES.find((s) => s.state === nextState);
-    setArea(firstArea?.area || meta?.capitalOrHub || nextState);
-    const firstMarket = markets.find((m) => m.state === nextState);
-    if (firstMarket) setMarketId(firstMarket.id);
-    else if (allowCustom) setMarketId(CUSTOM_MARKET_ID);
-  };
+  const changeState = useCallback(
+    (nextState: string, nextAreaOverride?: string) => {
+      setSelectedState(nextState);
+      const firstArea = NIGERIAN_LOCATIONS.find((l) => l.state === nextState);
+      const meta = NIGERIAN_STATES.find((s) => s.state === nextState);
+      const resolvedNextArea = nextAreaOverride ?? (firstArea?.area || meta?.capitalOrHub || nextState);
+      setArea(resolvedNextArea);
+      const { markets: prioritized } = prioritizeMarketsByArea(markets, nextState, resolvedNextArea);
+      const firstInState = prioritized.find((m) => m.state === nextState);
+      if (firstInState) setMarketId(firstInState.id);
+      else if (allowCustom) setMarketId(CUSTOM_MARKET_ID);
+      else if (prioritized[0]) setMarketId(prioritized[0].id);
+    },
+    [markets, allowCustom]
+  );
+
+  const detectLocation = useCallback(async () => {
+    setLocating(true);
+    setLocationStatus(null);
+    try {
+      const loc = await detectBrowserLocation();
+      if (!loc.withinNigeria) {
+        setLocationStatus(
+          `Detected location outside Nigeria (~${Math.round(loc.distanceKm)} km from ${loc.state}). Pick your Nigerian state manually below.`
+        );
+        return null;
+      }
+      changeState(loc.state, loc.area);
+      setLocationStatus(`Located near ${loc.area}, ${loc.state}.`);
+      return loc;
+    } catch (err) {
+      setLocationStatus(
+        err instanceof Error ? err.message : 'Could not detect your location. Pick your state manually.'
+      );
+      return null;
+    } finally {
+      setLocating(false);
+    }
+  }, [changeState]);
+
+  const pickCheapestNearby = useCallback(() => {
+    if (!cheapestNearby) return null;
+    setMarketId(cheapestNearby.market.id);
+    setLocationStatus(
+      `Selected cheapest nearby option: ${cheapestNearby.market.name} (${cheapestNearby.market.type}).`
+    );
+    return cheapestNearby;
+  }, [cheapestNearby]);
 
   const isCustomMarket = marketId === CUSTOM_MARKET_ID;
   const chosenMarket = isCustomMarket ? undefined : markets.find((m) => m.id === marketId);
@@ -83,6 +132,12 @@ export function useMarketPicker({
     stateMeta,
     stateAreas,
     stateMarkets,
+    areaMatchedCount,
+    cheapestNearby,
+    locating,
+    locationStatus,
+    detectLocation,
+    pickCheapestNearby,
     resolvedMarketId,
     resolvedMarketName,
     resolvedArea,

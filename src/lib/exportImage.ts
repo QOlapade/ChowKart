@@ -34,14 +34,25 @@ export function formatGroceryListForShare(plan: Plan, items: GroceryItem[]): str
   return lines.join('\n');
 }
 
+export function buildWhatsAppShareUrl(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+export const EXPORT_IMAGE_WIDTH = 900;
+const HEADER_HEIGHT = 230;
+const ROW_HEIGHT = 58;
+const FOOTER_HEIGHT = 130;
+
+export function computeExportImageHeight(itemCount: number): number {
+  return HEADER_HEIGHT + Math.max(0, itemCount) * ROW_HEIGHT + FOOTER_HEIGHT;
+}
+
 export function downloadGroceryListImage(plan: Plan, items: GroceryItem[]): void {
   const totals = recalculateGroceryTotals(items, plan.totalBudget);
-  const width = 900;
-  const headerHeight = 230;
-  const rowHeight = 58;
-  const footerHeight = 130;
-  const visibleItems = items.slice(0, 35);
-  const height = headerHeight + visibleItems.length * rowHeight + footerHeight;
+  const width = EXPORT_IMAGE_WIDTH;
+  const headerHeight = HEADER_HEIGHT;
+  const rowHeight = ROW_HEIGHT;
+  const height = computeExportImageHeight(items.length);
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -83,9 +94,9 @@ export function downloadGroceryListImage(plan: Plan, items: GroceryItem[]): void
     196
   );
 
-  // Rows
+  // Rows — render every item without truncation
   let y = headerHeight;
-  visibleItems.forEach((item, index) => {
+  items.forEach((item, index) => {
     ctx.fillStyle = index % 2 === 0 ? '#FFFDF9' : '#F4EADF';
     ctx.fillRect(36, y, width - 72, rowHeight - 6);
     ctx.strokeStyle = '#E2D3BE';

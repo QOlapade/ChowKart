@@ -55,7 +55,7 @@ export async function loadWithChunkRetry<T>(
   } catch (err) {
     if (isChunkLoadError(err) && isOnline()) {
       const storage = getStorage();
-      let alreadyAttempted = false;
+      let alreadyAttempted: boolean;
       try {
         alreadyAttempted = storage?.getItem(CHUNK_RELOAD_KEY) === '1';
       } catch {

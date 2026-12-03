@@ -1,14 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, X } from 'lucide-react';
+import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCatalog, type FoodDraft, type RecipeDraft } from '../context/CatalogContext';
 import { FoodForm, RecipeForm, inputCls, type SaveAction } from '../components/CatalogForms';
 import { StatusBadge } from './MyFoodsPage';
-import { coreRecipes, type CatalogFoodRow, type CatalogRecipeRow, type CatalogStatus } from '../lib/catalog';
+import {
+  coreFoods,
+  coreRecipes,
+  type CatalogFoodRow,
+  type CatalogRecipeRow,
+  type CatalogStatus,
+} from '../lib/catalog';
 import { isVisibleInAdminCatalogTab } from '../lib/catalogFormHelpers';
+import { FOOD_GROUPS } from '../lib/nutrition';
 import { formatQtyUnit } from '../lib/plannerEngine';
+import { DEFAULT_MARKET_ID, SAMPLE_MARKET_PRICES } from '../data/nigerianCatalog';
 import { supabase } from '../lib/supabase';
-import type { MealTemplate } from '../types/chowkart';
+import type { FoodCatalogItem, MealTemplate } from '../types/chowkart';
 
 type Tab = 'review' | 'users' | 'recipes' | 'foods';
 type Author = { fullName: string; email: string };
@@ -39,10 +47,39 @@ function coreAsRow(t: MealTemplate): CatalogRecipeRow {
   };
 }
 
+/** A core (built-in) food as a draft row, so an admin can edit it; saving publishes a replacement. */
+function coreFoodAsRow(f: FoodCatalogItem): CatalogFoodRow {
+  const samplePrice = SAMPLE_MARKET_PRICES.find(
+    (p) => p.marketId === DEFAULT_MARKET_ID && p.foodItemName.toLowerCase() === f.name.toLowerCase()
+  );
+  return {
+    id: '',
+    ownerId: null,
+    status: 'approved',
+    name: f.name,
+    localAliases: f.localAliases,
+    category: f.category,
+    defaultUnit: f.defaultUnit,
+    supportedUnits: f.supportedUnits,
+    unitMultipliers: f.unitMultipliers,
+    allergenTags: f.allergenTags,
+    dietaryExclusion: f.dietaryExclusion,
+    foodGroups: FOOD_GROUPS[f.name] || [],
+    shelfLifeDays: f.shelfLifeDays,
+    priceMin: samplePrice?.priceMin ?? null,
+    priceMax: samplePrice?.priceMax ?? null,
+    notes: null,
+    reviewNote: null,
+    reviewedAt: null,
+    createdAt: '',
+    updatedAt: '',
+  };
+}
+
 export const AdminCatalogPage: React.FC = () => {
   const { user, isAdmin } = useAuth();
   const uid = user?.uid ?? null;
-  const { foods, recipes, saveFood, saveRecipe, review, refresh } = useCatalog();
+  const { foods, recipes, saveFood, saveRecipe, deleteFood, deleteRecipe, review, refresh } = useCatalog();
   const [tab, setTab] = useState<Tab>('review');
   const [authors, setAuthors] = useState<Record<string, Author>>({});
   const [query, setQuery] = useState('');
@@ -123,6 +160,18 @@ export const AdminCatalogPage: React.FC = () => {
     }
   };
 
+  const removeItem = async (kind: 'food' | 'recipe', row: CatalogFoodRow | CatalogRecipeRow) => {
+    const ok = window.confirm(`Delete ${kind} “${row.name}” from the database catalogue?`);
+    if (!ok) return;
+    try {
+      if (kind === 'food') await deleteFood(row.id);
+      else await deleteRecipe(row.id);
+      flash(`Deleted “${row.name}”.`);
+    } catch (e) {
+      flash(e instanceof Error ? e.message : 'Could not delete it.');
+    }
+  };
+
   const ReviewButtons: React.FC<{ kind: 'food' | 'recipe'; row: CatalogFoodRow | CatalogRecipeRow }> = ({ kind, row }) => {
     const btn = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]';
     const canReject = row.status !== 'rejected' && row.status !== 'approved' && Boolean(row.ownerId) && row.ownerId !== uid;
@@ -148,6 +197,13 @@ export const AdminCatalogPage: React.FC = () => {
           }}
         >
           <Pencil className="w-3.5 h-3.5" /> Edit
+        </button>
+        <button
+          type="button"
+          className={`${btn} border-[var(--ck-danger)] text-[var(--ck-danger)] hover:bg-[var(--ck-danger-bg)]`}
+          onClick={() => void removeItem(kind, row)}
+        >
+          <Trash2 className="w-3.5 h-3.5" /> Delete
         </button>
       </div>
     );
@@ -204,6 +260,8 @@ export const AdminCatalogPage: React.FC = () => {
   const overridden = new Set(recipes.filter((r) => r.status === 'approved').map((r) => r.name.toLowerCase()));
   const coreList = coreRecipes().filter((t) => match(t.name) && !overridden.has(t.name.toLowerCase()));
   const listedFoods = foods.filter((f) => isVisibleInAdminCatalogTab(f, uid) && match(f.name));
+  const overriddenFoods = new Set(foods.filter((f) => f.status === 'approved').map((f) => f.name.toLowerCase()));
+  const coreFoodList = coreFoods().filter((f) => match(f.name) && !overriddenFoods.has(f.name.toLowerCase()));
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -212,7 +270,7 @@ export const AdminCatalogPage: React.FC = () => {
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--ck-text-muted)]">Admin</p>
           <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">Food & recipe catalogue</h1>
           <p className="text-sm text-[var(--ck-text-muted)] mt-1">
-            {foods.filter((f) => f.status === 'approved').length} published foods · {publishedRecipesCount + coreList.length} recipes · {submitted.length} waiting for review
+            {foods.filter((f) => f.status === 'approved').length + coreFoodList.length} foods · {publishedRecipesCount + coreList.length} recipes · {submitted.length} waiting for review
           </p>
         </div>
         <button type="button" onClick={() => void refresh()} className="px-3 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[40px]">Refresh</button>
@@ -291,13 +349,16 @@ export const AdminCatalogPage: React.FC = () => {
         editFood ? (
           <div className="ck-panel rounded-3xl p-5 space-y-3">
             <h2 className="font-editorial text-xl font-bold">{editFood === 'new' ? 'Add a food' : `Edit ${editFood.name}`}</h2>
+            {editFood !== 'new' && !editFood.id && (
+              <p className="text-xs text-[var(--ck-text-muted)]">This is a built-in core food. Publishing saves your version, which replaces it for everyone.</p>
+            )}
             <FoodForm
-              key={editFood === 'new' ? 'new-food' : editFood.id}
+              key={editFood === 'new' ? 'new-food' : editFood.id || `core:${editFood.name}`}
               initial={editFood === 'new' ? null : editFood}
               actions={adminEditActions(editFood)}
               onCancel={() => setEditFood(null)}
               onSave={async (draft: FoodDraft) => {
-                await saveFood(draft, editFood === 'new' ? undefined : editFood.id);
+                await saveFood(draft, editFood === 'new' || !editFood.id ? undefined : editFood.id);
                 setEditFood(null);
                 flash(`Saved “${draft.name}”.`);
               }}
@@ -308,9 +369,21 @@ export const AdminCatalogPage: React.FC = () => {
             <button type="button" onClick={() => setEditFood('new')} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]">
               <Plus className="w-4 h-4" /> Add a food
             </button>
-            <p className="text-xs text-[var(--ck-text-muted)]">The 27 core foods (rice, beans, garri, tomatoes…) are built in; change their prices on the Store & Price Admin page.</p>
+            <p className="text-xs text-[var(--ck-text-muted)]">Built-in core foods can be edited here to publish an override; update per-market prices on Store &amp; Price Admin.</p>
             <ul className="grid sm:grid-cols-2 gap-3">
               {listedFoods.map((f) => <ItemCard key={f.id} kind="food" row={f} />)}
+              {coreFoodList.map((f) => (
+                <li key={f.id} className="ck-panel rounded-2xl p-4 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--ck-text-muted)]">Built-in core food</p>
+                  <h3 className="font-semibold">{f.name}</h3>
+                  <p className="text-xs text-[var(--ck-text-muted)]">
+                    {f.category} · sold by the {f.defaultUnit} · shelf life {f.shelfLifeDays}d
+                  </p>
+                  <button type="button" onClick={() => setEditFood(coreFoodAsRow(f))} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]">
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </button>
+                </li>
+              ))}
             </ul>
           </section>
         )
