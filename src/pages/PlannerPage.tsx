@@ -230,9 +230,11 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
     setCustomPantryInput('');
   };
 
+  const isEmptyPreview = preview.groceryItems.length === 0 && preview.meals.length === 0;
+
   const handleGenerateAndSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (preview.noCompatibleMeals) return;
+    if (preview.noCompatibleMeals || isEmptyPreview) return;
     const budgetOk = budget.submit();
     const adultsOk = adultsField.submit();
     const childrenOk = childrenField.submit();
@@ -767,7 +769,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
 
               <button
                 type="submit"
-                disabled={saving || preview.noCompatibleMeals || !budget.isValid || !adultsField.isValid || !childrenField.isValid || !daysField.isValid}
+                disabled={saving || preview.noCompatibleMeals || isEmptyPreview || !budget.isValid || !adultsField.isValid || !childrenField.isValid || !daysField.isValid}
                 className="ck-btn-lift w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px] disabled:opacity-60"
               >
                 <span>{saving ? 'Saving Plan…' : 'Save & Open Grocery List'}</span>

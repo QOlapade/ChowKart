@@ -14,6 +14,11 @@ import { useCatalog } from '../context/CatalogContext';
 import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus } from '../hooks/usePWA';
 import {
+  buildChowieSendPlan,
+  consumeLocalThreadSkip,
+  type FailedChowieTurn,
+} from '../lib/chowieChatHelpers';
+import {
   checkProposedActionSafety,
   normalizeSafetyList,
   resolveSafeMealTemplate,
@@ -60,7 +65,7 @@ export const ChowiePage: React.FC = () => {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
-  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [lastFailedTurn, setLastFailedTurn] = useState<FailedChowieTurn | null>(null);
   const [applyingActionMsgId, setApplyingActionMsgId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -69,7 +74,7 @@ export const ChowiePage: React.FC = () => {
     if (q) setInput(q);
   }, [searchParams]);
 
-  // A thread created in this tab already has its messages in state; don't refetch over them.
+  // One-shot skip for a thread just created in this tab; cleared immediately on first read.
   const locallyCreatedThreadRef = useRef<string | null>(null);
 
   // Load the user's chat threads (reset immediately when switching accounts or logging out)
@@ -80,7 +85,7 @@ export const ChowiePage: React.FC = () => {
     setMessages([]);
     setMemoryNote(null);
     setLastError(null);
-    setLastFailedPrompt(null);
+    setLastFailedTurn(null);
 
     if (!user || isGuest) {
       return;
@@ -109,9 +114,14 @@ export const ChowiePage: React.FC = () => {
 
   // Load the messages of the open thread
   useEffect(() => {
-    if (!user || isGuest || !activeThreadId) return;
-    if (locallyCreatedThreadRef.current === activeThreadId) return;
-    locallyCreatedThreadRef.current = null; // switching threads: load from the database again
+    if (!user || isGuest) return;
+    const { skipFetch, nextLocalThreadId } = consumeLocalThreadSkip(
+      locallyCreatedThreadRef.current,
+      activeThreadId
+    );
+    locallyCreatedThreadRef.current = nextLocalThreadId;
+    if (skipFetch || !activeThreadId) return;
+
     let cancelled = false;
     const uid = user.uid;
     void supabase
@@ -148,12 +158,16 @@ export const ChowiePage: React.FC = () => {
   const [memoryNote, setMemoryNote] = useState<string | null>(null);
 
   const startNewThread = () => {
+    locallyCreatedThreadRef.current = null;
     setActiveThreadId(null);
     setMessages([]);
     setLastError(null);
+    setLastFailedTurn(null);
   };
 
   const clearCurrentThread = async () => {
+    locallyCreatedThreadRef.current = null;
+    setLastFailedTurn(null);
     if (!user || isGuest || !activeThreadId) {
       setMessages([]);
       return;
@@ -175,7 +189,7 @@ export const ChowiePage: React.FC = () => {
   };
 
   const sendMessage = useCallback(
-    async (textOverride?: string) => {
+    async (textOverride?: string, options?: { isRetry?: boolean }) => {
       const content = (textOverride ?? input).trim();
       if (!content || sending) return;
       if (!isOnline) {
@@ -187,12 +201,21 @@ export const ChowiePage: React.FC = () => {
         return;
       }
 
+      const plan = buildChowieSendPlan({
+        content,
+        messages,
+        activeThreadId,
+        failedTurn: lastFailedTurn,
+        isRetry: Boolean(options?.isRetry),
+      });
+
       setLastError(null);
-      setLastFailedPrompt(null);
+      setLastFailedTurn(null);
       if (!textOverride) setInput('');
       setSending(true);
 
-      let threadId = activeThreadId;
+      let threadId = plan.targetThreadId;
+      let userMessageSaved = plan.skipUserInsert;
       const userMsgId = `msg_${Date.now()}_u`;
       const userMessage: ChowieMessage = {
         id: userMsgId,
@@ -202,45 +225,43 @@ export const ChowiePage: React.FC = () => {
         content,
       };
 
-      const historyForApi = [...messages, userMessage].slice(-14).map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
-
       try {
-        if (user && !isGuest) {
-          if (!threadId) {
-            threadId = `thr_${Date.now()}`;
-            const newThread: ChowieThread = {
-              id: threadId,
-              userId: user.uid,
-              title: content.slice(0, 60),
-              planId: activePlan?.id || null,
-              messageCount: 1,
-            };
-            const { error } = await supabase.from('chowie_threads').insert(toRow(newThread));
-            throwDbError(error, 'create', 'chowie_threads');
-            locallyCreatedThreadRef.current = threadId;
-            setThreads((prev) => [{ ...newThread, updatedAt: new Date().toISOString() }, ...prev]);
-            setActiveThreadId(threadId);
-            setMessages([]);
-          } else {
-            const res = await supabase
-              .from('chowie_threads')
-              .update({ message_count: messages.length + 1 })
-              .eq('user_id', user.uid)
-              .eq('id', threadId)
-              .select('id');
-            assertDbMutation(res, 'update', 'chowie_threads', { exactRows: 1 });
-            touchThread(threadId, messages.length + 1);
-          }
+        if (!plan.skipUserInsert) {
+          if (user && !isGuest) {
+            if (!threadId) {
+              threadId = `thr_${Date.now()}`;
+              const newThread: ChowieThread = {
+                id: threadId,
+                userId: user.uid,
+                title: content.slice(0, 60),
+                planId: activePlan?.id || null,
+                messageCount: 1,
+              };
+              const { error } = await supabase.from('chowie_threads').insert(toRow(newThread));
+              throwDbError(error, 'create', 'chowie_threads');
+              locallyCreatedThreadRef.current = threadId;
+              setThreads((prev) => [{ ...newThread, updatedAt: new Date().toISOString() }, ...prev]);
+              setActiveThreadId(threadId);
+              setMessages([]);
+            } else {
+              const res = await supabase
+                .from('chowie_threads')
+                .update({ message_count: messages.length + 1 })
+                .eq('user_id', user.uid)
+                .eq('id', threadId)
+                .select('id');
+              assertDbMutation(res, 'update', 'chowie_threads', { exactRows: 1 });
+              touchThread(threadId, messages.length + 1);
+            }
 
-          const { error: msgError } = await supabase
-            .from('chowie_messages')
-            .insert(toRow({ ...userMessage, threadId, actionStatus: 'none' }));
-          throwDbError(msgError, 'save', 'chowie_messages');
+            const { error: msgError } = await supabase
+              .from('chowie_messages')
+              .insert(toRow({ ...userMessage, threadId, actionStatus: 'none' }));
+            throwDbError(msgError, 'save', 'chowie_messages');
+          }
+          userMessageSaved = true;
+          setMessages((prev) => [...prev, { ...userMessage, threadId: threadId || userMessage.threadId }]);
         }
-        setMessages((prev) => [...prev, { ...userMessage, threadId: threadId || userMessage.threadId }]);
 
         const token = user && !isGuest ? await getIdToken() : null;
         const res = await fetch('/api/chowie/chat', {
@@ -251,7 +272,7 @@ export const ChowiePage: React.FC = () => {
           },
           // Chowie loads everything the user saved in the app on the server, from their own account.
           body: JSON.stringify({
-            messages: historyForApi,
+            messages: plan.historyForApi,
             activePlanId: activePlan?.id ?? null,
             threadId,
           }),
@@ -268,7 +289,7 @@ export const ChowiePage: React.FC = () => {
 
         if (!res.ok) {
           setLastError(data.message || 'Chowie could not respond right now.');
-          setLastFailedPrompt(content);
+          setLastFailedTurn({ prompt: content, userMessageSaved, threadId });
           setSending(false);
           return;
         }
@@ -303,19 +324,19 @@ export const ChowiePage: React.FC = () => {
           throwDbError(aErr, 'save', 'chowie_messages');
           const countRes = await supabase
             .from('chowie_threads')
-            .update({ message_count: messages.length + 2 })
+            .update({ message_count: plan.nextMessageCountAfterAssistant })
             .eq('user_id', user.uid)
             .eq('id', threadId)
             .select('id');
           assertDbMutation(countRes, 'update', 'chowie_threads', { exactRows: 1 });
-          touchThread(threadId, messages.length + 2);
+          touchThread(threadId, plan.nextMessageCountAfterAssistant);
         }
         setMessages((prev) => [...prev, assistantMsg]);
       } catch (err) {
         setLastError(
           err instanceof Error ? err.message : 'Unable to reach Chowie right now. Check your connection.'
         );
-        setLastFailedPrompt(content);
+        setLastFailedTurn({ prompt: content, userMessageSaved, threadId });
       } finally {
         setSending(false);
       }
@@ -327,8 +348,10 @@ export const ChowiePage: React.FC = () => {
       input,
       isGuest,
       isOnline,
+      lastFailedTurn,
       messages,
       sending,
+      touchThread,
       user,
     ]
   );
@@ -573,7 +596,11 @@ export const ChowiePage: React.FC = () => {
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setActiveThreadId(t.id)}
+                    onClick={() => {
+                      setLastError(null);
+                      setLastFailedTurn(null);
+                      setActiveThreadId(t.id);
+                    }}
                     className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium truncate min-h-[40px] transition-colors ${
                       t.id === activeThreadId
                         ? 'bg-[var(--ck-surface-alt)] font-semibold text-[var(--ck-text)] border border-[var(--ck-border)]'
@@ -721,10 +748,10 @@ export const ChowiePage: React.FC = () => {
               style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
             >
               <p className="font-semibold">{lastError}</p>
-              {lastFailedPrompt && (
+              {lastFailedTurn && (
                 <button
                   type="button"
-                  onClick={() => void sendMessage(lastFailedPrompt)}
+                  onClick={() => void sendMessage(lastFailedTurn.prompt, { isRetry: true })}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--ck-surface)] text-[var(--ck-text)] border border-[var(--ck-border)] font-semibold"
                 >
                   <RefreshCw className="w-3 h-3" />

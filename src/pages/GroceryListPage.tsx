@@ -382,7 +382,13 @@ export const GroceryListPage: React.FC = () => {
                       <div className="flex items-start gap-3.5 min-w-0">
                         <button
                           type="button"
-                          onClick={() => void toggleMarketPurchase(item.id, !item.isPurchased, item.actualPaid)}
+                          onClick={() =>
+                            void toggleMarketPurchase(
+                              item.id,
+                              !item.isPurchased,
+                              !item.isPurchased ? item.actualPaid : null
+                            )
+                          }
                           aria-label={item.isPurchased ? `Unmark ${item.name}` : `Mark ${item.name} purchased`}
                           className={`mt-0.5 w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
                             item.isPurchased

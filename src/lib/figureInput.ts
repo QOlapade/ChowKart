@@ -54,7 +54,12 @@ export function formatLimit(n: number, currency?: boolean): string {
 export function filterFigureText(raw: string, limits: FigureLimits): string {
   let s = raw.replace(/[₦,\s]/g, '');
   const integer = limits.integer !== false;
-  if (integer) return s.replace(/[^\d]/g, '');
+  if (integer) {
+    // Drop fractional decimals on pasted currency values (e.g. "₦25,000.00" -> "25000", not "2500000").
+    const dot = s.indexOf('.');
+    if (dot !== -1) s = s.slice(0, dot);
+    return s.replace(/[^\d]/g, '');
+  }
   s = s.replace(/[^\d.]/g, '');
   const dot = s.indexOf('.');
   if (dot !== -1) {

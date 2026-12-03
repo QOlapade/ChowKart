@@ -9,13 +9,19 @@ export interface OfflinePlanSnapshot {
   syncedAt: string;
 }
 
+export type PendingSyncOp = 'toggle_purchase' | 'upsert_item' | 'delete_item';
+
 export interface PendingMarketAction {
   id: string;
   userId: string;
   planId: string;
   itemId: string;
+  /** Defaults to 'toggle_purchase' for legacy queued records. */
+  op?: PendingSyncOp;
   isPurchased: boolean;
   actualPaid: number | null;
+  /** Full item snapshot for offline add/edit/replace sync. */
+  item?: GroceryItem;
   queuedAt: string;
 }
 
@@ -93,11 +99,22 @@ export async function queuePendingMarketAction(action: PendingMarketAction): Pro
   }
 }
 
+export async function getPendingMarketAction(id: string): Promise<PendingMarketAction | null> {
+  try {
+    const db = await getOfflineDb();
+    return (await db.get('pendingSync', id)) || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getPendingMarketActions(userId: string): Promise<PendingMarketAction[]> {
   try {
     const db = await getOfflineDb();
     const all = await db.getAll('pendingSync');
-    return all.filter((a) => a.userId === userId);
+    return all
+      .filter((a) => a.userId === userId)
+      .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
   } catch {
     return [];
   }
