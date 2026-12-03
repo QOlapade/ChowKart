@@ -152,6 +152,7 @@ export const MyFoodsPage: React.FC = () => {
             <div className="ck-panel rounded-3xl p-5 space-y-3">
               <h2 className="font-editorial text-xl font-bold">{editingRecipe === 'new' ? 'Add a recipe' : `Edit ${editingRecipe.name}`}</h2>
               <RecipeForm
+                key={editingRecipe === 'new' ? 'new-recipe' : editingRecipe.id}
                 initial={editingRecipe === 'new' ? null : editingRecipe}
                 marketId={activePlan?.marketId}
                 actions={USER_ACTIONS}
@@ -207,6 +208,7 @@ export const MyFoodsPage: React.FC = () => {
             <div className="ck-panel rounded-3xl p-5 space-y-3">
               <h2 className="font-editorial text-xl font-bold">{editingFood === 'new' ? 'Add a food' : `Edit ${editingFood.name}`}</h2>
               <FoodForm
+                key={editingFood === 'new' ? 'new-food' : editingFood.id}
                 initial={editingFood === 'new' ? null : editingFood}
                 actions={USER_ACTIONS}
                 onCancel={() => setEditingFood(null)}
