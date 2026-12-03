@@ -13,6 +13,13 @@ import { useAuth } from '../context/AuthContext';
 import { useCatalog } from '../context/CatalogContext';
 import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus } from '../hooks/usePWA';
+import {
+  checkProposedActionSafety,
+  normalizeSafetyList,
+  resolveSafeMealTemplate,
+  type SafetyProfile,
+} from '../lib/dietarySafety';
+import { dayLabelsFor } from '../lib/planningDays';
 import { assertDbMutation, fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import { formatNaira } from '../lib/plannerEngine';
 import type {
