@@ -245,12 +245,13 @@ export function shortlistMeals(
   perPeriod = SHORTLIST_PER_PERIOD
 ): MealTemplate[] {
   if (pool.length <= perPeriod * 2) return pool;
-  const wanted = new Set([
-    ...(input.useFirst || []),
-    ...Object.keys(input.stockOnHand || {}).filter((k) => (input.stockOnHand?.[k] || 0) > 0),
-  ]);
+  const stock = input.stockOnHand || {};
+  const stockKeys = Object.keys(stock).filter((k) => (stock[k] || 0) > 0);
+  const wanted = new Set([...(input.useFirst || []), ...stockKeys]);
+  const effectivePantry =
+    stockKeys.length > 0 ? [...input.pantryItems, ...stockKeys] : input.pantryItems;
   const cost = new Map(
-    pool.map((t) => [t, priceMealTemplate(t, 1, input.pantryItems, input.marketId, allPrices).estimatedCostMax])
+    pool.map((t) => [t, priceMealTemplate(t, 1, effectivePantry, input.marketId, allPrices).estimatedCostMax])
   );
   const keep = new Set<MealTemplate>();
   for (const period of ALL_PERIODS) {
@@ -350,14 +351,13 @@ function bestConstantBasket(
 function weekScore(
   patterns: MealTemplate[][],
   maxTotal: number,
-  stock: Record<string, number>,
   useFirst: string[],
   highProtein: boolean
 ): number {
   return (
     uniqueNames(patterns) * 10000 +
     patterns.reduce((s, p) => s + favouredHits(p), 0) * 300 +
-    patterns.reduce((s, p) => s + stockHits(p, stock, useFirst), 0) * 500 +
+    patterns.reduce((s, p) => s + stockHits(p, {}, useFirst), 0) * 500 +
     (highProtein ? patterns.reduce((s, p) => s + proteinScore(p), 0) * 200 : 0) -
     maxTotal / 1000
   );
@@ -379,7 +379,6 @@ function varyBasket(
   const requireBalanced = base.missingFoodGroups.length === 0;
   const candidates = enumeratePatterns(pool, periods, requireBalanced);
   if (candidates.length === 0) return base;
-  const stock = input.stockOnHand || {};
   const useFirst = input.useFirst || [];
   const highProtein = input.focusMode === 'high_protein';
   const fallback = base.patternsByDay[0] || candidates[0];
@@ -414,13 +413,13 @@ function varyBasket(
   if (weekCurrent.maxTotal <= prefixCap) {
     for (let d = 0; d < weekLen; d++) {
       let bestPattern = weekChosen[d];
-      let bestScore = weekScore(weekChosen, weekCurrent.maxTotal, stock, useFirst, highProtein);
+      let bestScore = weekScore(weekChosen, weekCurrent.maxTotal, useFirst, highProtein);
       for (const pattern of candidates) {
         if (patternKey(pattern) === patternKey(weekChosen[d])) continue;
         const trialDays = weekChosen.map((p, i) => (i === d ? pattern : p));
         const basket = costWeek(trialDays);
         if (basket.maxTotal > prefixCap) continue;
-        const score = weekScore(trialDays, basket.maxTotal, stock, useFirst, highProtein);
+        const score = weekScore(trialDays, basket.maxTotal, useFirst, highProtein);
         if (score > bestScore) {
           bestScore = score;
           bestPattern = pattern;
@@ -512,7 +511,7 @@ function applyUseFirst(
   return next.maxTotal <= cap ? next : basket;
 }
 
-function annotateStockPantry(
+export function annotateStockPantry(
   meals: PlannedMeal[],
   templateByName: Map<string, MealTemplate>,
   pantryItems: string[],
@@ -555,9 +554,11 @@ function buildBudgetMessage(opts: {
   parts.push(
     `This list stays within your ${formatNaira(opts.budget)} budget at the top of the sample price range.`
   );
-  parts.push(
-    `The requested ${opts.requestedDays}-day plan (breakfast, lunch and dinner each day) would need at least ${formatNaira(opts.minimumBudgetNeeded)} at sample prices (upper end of the range).`
-  );
+  if (opts.minimumBudgetNeeded > 0) {
+    parts.push(
+      `The requested ${opts.requestedDays}-day plan (breakfast, lunch and dinner each day) would need at least ${formatNaira(opts.minimumBudgetNeeded)} at sample prices (upper end of the range).`
+    );
+  }
   if (!opts.hasMeals) {
     parts.push('No complete meal could be priced within the budget from the sample prices.');
   } else if (opts.actualDays !== opts.requestedDays || opts.actualMealsPerDay !== 3) {
@@ -632,7 +633,9 @@ function cheapestAllowedPartialList(
   for (const t of ranked) {
     const period = t.periods[0] || 'Lunch';
     const basket = costBasket(input, allPrices, planId, ['Day 1'], [period], [[t]], servings, templateByName, false);
-    if (basket.maxTotal <= input.totalBudget && basket.groceryItems.length > 0) return basket;
+    if (basket.maxTotal <= input.totalBudget && (basket.groceryItems.length > 0 || basket.meals.length > 0)) {
+      return basket;
+    }
     // If the full meal does not fit, drop items from the most expensive line until the list fits, then do not attach the meal (it would not be cookable).
     const items = [...basket.groceryItems].sort((a, b) => a.lineTotalMax - b.lineTotalMax);
     const kept: GroceryItem[] = [];
@@ -726,8 +729,6 @@ export function planListFirst(
   const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
   compatibleMeals = shortlistMeals(compatibleMeals, input, allPrices);
   const wantLogistics = Boolean(input.includeLogisticsBuffer);
-  // Choose meals without stock so the timetable stays stable; stock only reduces what is bought.
-  const selectionInput: PlannerInput = { ...input, stockOnHand: {} };
 
   const fullDays = requestedDayLabels.slice(0, requestedDays);
   const minWithLogistics = bestConstantBasket(
@@ -792,11 +793,15 @@ export function planListFirst(
   if (wantLogistics) pushBands(true);
   pushBands(false);
 
+  const hasStock = Object.values(input.stockOnHand || {}).some((q) => (q || 0) > 0);
+  const noStockInput: PlannerInput = hasStock ? { ...input, stockOnHand: {} } : input;
   let chosen: Basket | null = null;
+  let varyInput: PlannerInput = input;
   const cap = input.totalBudget;
+
   for (const band of bands) {
-    const hit = firstFittingBasket(
-      selectionInput,
+    const hitWithStock = firstFittingBasket(
+      input,
       allPrices,
       planId,
       requestedDayLabels,
@@ -807,18 +812,42 @@ export function planListFirst(
       requestedDays,
       cap
     );
-    if (hit) {
-      chosen = hit;
-      break;
+    if (!hitWithStock) continue;
+
+    if (hasStock) {
+      // If the same scope and day count already fit without stock, keep the
+      // timetable stable so kitchen stock directly lowers the grocery bill
+      // rather than spending the savings on pricier dishes.
+      const hitWithoutStock = firstFittingBasket(
+        noStockInput,
+        allPrices,
+        planId,
+        requestedDayLabels,
+        compatibleMeals,
+        servings,
+        templateByName,
+        band,
+        requestedDays,
+        cap
+      );
+      if (hitWithoutStock && hitWithoutStock.days >= hitWithStock.days) {
+        chosen = hitWithoutStock;
+        varyInput = noStockInput;
+        break;
+      }
     }
+
+    chosen = hitWithStock;
+    varyInput = input;
+    break;
   }
 
   if (!chosen) {
-    chosen = cheapestAllowedPartialList(selectionInput, allPrices, planId, compatibleMeals, templateByName, servings);
+    chosen = cheapestAllowedPartialList(input, allPrices, planId, compatibleMeals, templateByName, servings);
   } else {
     // When the chosen scope fits, spend leftover on a more varied Nigerian week if it still stays in budget.
     chosen = varyBasket(
-      selectionInput,
+      varyInput,
       allPrices,
       planId,
       requestedDayLabels.slice(0, chosen.days),
@@ -842,7 +871,7 @@ export function planListFirst(
     );
   }
 
-  // Apply kitchen stock to the chosen timetable: buy only what is still missing.
+  // Re-cost final timetable with stock so grocery quantities and totals are exact.
   if (chosen.days > 0 && chosen.patternsByDay.length > 0) {
     chosen = costBasket(
       input,
@@ -892,7 +921,7 @@ export function planListFirst(
     chosen.meals.length === requestedDays * 3 &&
     (!wantLogistics || chosen.includedLogistics) &&
     chosen.maxTotal <= input.totalBudget &&
-    minimumBudgetNeeded > 0 &&
+    minAny !== null &&
     minimumBudgetNeeded <= input.totalBudget;
 
   const budgetMessage = requestedPlanFits

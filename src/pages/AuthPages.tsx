@@ -20,7 +20,7 @@ export const LoginPage: React.FC = () => {
     setBusy(true);
     try {
       await loginWithEmail(email, password);
-      navigate('/home');
+      navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in. Check your email and password.');
     } finally {

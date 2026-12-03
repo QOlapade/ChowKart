@@ -1,12 +1,10 @@
-import dotenv from 'dotenv';
+import './server/loadEnv.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chowieHealth, handleChowieChat } from './server/chowie.js';
 import { extractClientIp, MAX_CHOWIE_BODY_BYTES } from './server/chowieSecurity.js';
-
-// Same files Vite reads, so the server sees VITE_SUPABASE_* too.
-dotenv.config({ path: ['.env.local', '.env'], quiet: true });
 
 // Local server for `npm run dev` / `npm start`. On Vercel the same Chowie
 // logic runs as functions in api/ and the site is served as static files.
@@ -14,10 +12,9 @@ dotenv.config({ path: ['.env.local', '.env'], quiet: true });
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === 'production';
-
 async function startServer() {
+  const PORT = Number(process.env.PORT || 3000);
+  const isProduction = process.env.NODE_ENV === 'production';
   const app = express();
   app.disable('x-powered-by');
 
@@ -97,9 +94,17 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
+    const indexPath = path.join(distDir, 'index.html');
+    if (!fs.existsSync(indexPath)) {
+      console.warn(`Warning: ${indexPath} not found. Run "npm run build" before starting in production mode.`);
+    }
     app.use(express.static(distDir));
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      if (!fs.existsSync(indexPath)) {
+        res.status(503).send('Application bundle not built yet. Run "npm run build".');
+        return;
+      }
+      res.sendFile(indexPath);
     });
   }
 
