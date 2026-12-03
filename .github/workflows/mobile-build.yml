@@ -1,0 +1,107 @@
+name: Mobile App Build (Android APK & iOS Project)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'Backend API origin for Chowie AI & Account Deletion'
+        required: false
+        default: 'https://chowkart-chi.vercel.app'
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-apk:
+    name: Compile Android APK (Capacitor)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21 (required by Capacitor 7 / Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build web bundle for mobile
+        env:
+          VITE_API_BASE_URL: ${{ inputs.api_base_url || vars.VITE_API_BASE_URL || 'https://chowkart-chi.vercel.app' }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY }}
+        run: npm run build
+
+      - name: Sync web bundle into Capacitor Android project
+        run: npx cap sync android
+
+      - name: Compile Android debug APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Stage APK artifact
+        run: |
+          mkdir -p dist-mobile
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-mobile/ChowKart-android-debug.apk
+          ls -lh dist-mobile/ChowKart-android-debug.apk
+
+      - name: Upload downloadable Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChowKart-Android-APK
+          path: dist-mobile/ChowKart-android-debug.apk
+          retention-days: 30
+          if-no-files-found: error
+
+  bundle-ios-project:
+    name: Bundle Synced iOS Xcode Project
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build web bundle for mobile
+        env:
+          VITE_API_BASE_URL: ${{ inputs.api_base_url || vars.VITE_API_BASE_URL || 'https://chowkart-chi.vercel.app' }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY }}
+        run: npm run build
+
+      - name: Copy web bundle into Capacitor iOS project
+        run: npx cap copy ios
+
+      - name: Upload downloadable iOS project artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChowKart-iOS-Xcode-Project
+          path: |
+            ios/
+            capacitor.config.json
+          retention-days: 30
+          if-no-files-found: error

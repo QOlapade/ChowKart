@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { chowieHealth, handleChowieChat } from './server/chowie.js';
 import { handleDeleteAccount } from './server/account.js';
 import { extractClientIp, MAX_CHOWIE_BODY_BYTES } from './server/chowieSecurity.js';
+import { corsHeadersFor } from './server/cors.js';
 
 // Local server for `npm run dev` / `npm start`. On Vercel the same Chowie
 // logic runs as functions in api/ and the site is served as static files.
@@ -47,6 +48,17 @@ async function startServer() {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
     res.setHeader('Content-Security-Policy', cspHeader);
+    next();
+  });
+
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const cors = corsHeadersFor(req.headers.origin, 'GET, POST, OPTIONS');
+    for (const [k, v] of Object.entries(cors)) res.setHeader(k, v);
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(204).end();
+      return;
+    }
     next();
   });
 
