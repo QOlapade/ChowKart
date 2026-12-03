@@ -26,10 +26,15 @@ import {
   computeExportImageHeight,
   formatGroceryListForShare,
 } from '../src/lib/exportImage.js';
+import {
+  isApprovedMarketPrice,
+  MAX_VERIFIED_VENDORS_PER_MARKET,
+  mergeMarketPrices,
+} from '../src/lib/marketPrices.js';
 import { plannerSeedFromProfile } from '../src/lib/plannerSeed.js';
 import { profileSeedFromProfile } from '../src/lib/profileSeed.js';
 import { handleDeleteAccount } from '../server/account.js';
-import type { GroceryItem, Plan, UserProfile } from '../src/types/chowkart';
+import type { GroceryItem, MarketPrice, Plan, UserProfile } from '../src/types/chowkart';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -265,4 +270,48 @@ test('Phase 4 hygiene: CSP header, GitHub Actions CI, no PDFs in public/, no unu
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('chowkart_custom_vars'));
+});
+
+test('FR-16 & FR-20: mergeMarketPrices hides pending/rejected team drafts and caps verified vendors at 5', () => {
+  assert.equal(MAX_VERIFIED_VENDORS_PER_MARKET, 5);
+
+  const pendingRow: MarketPrice = {
+    id: 'mp_pending_1',
+    marketId: 'mkt_mile12_lagos',
+    marketName: 'Mile 12 International Market',
+    locationArea: 'Ketu, Lagos',
+    foodItemName: 'Rice (Local / Long Grain)',
+    category: 'Grains & Staples',
+    unit: 'derica',
+    priceMin: 900,
+    priceMax: 1000,
+    priceTrend: 'reduced',
+    verificationStatus: 'Verified Price',
+    approvalStatus: 'pending',
+    sourceLabel: 'Verified Price · Mile 12',
+    recordedAt: '2026-12-03',
+  };
+  const rejectedRow: MarketPrice = { ...pendingRow, id: 'mp_rej_1', approvalStatus: 'rejected' };
+  const approvedRow: MarketPrice = {
+    ...pendingRow,
+    id: 'mp_mkt_mile12_lagos_rice_local_long_grain',
+    priceMin: 1250,
+    priceMax: 1400,
+    approvalStatus: 'approved',
+  };
+
+  assert.equal(isApprovedMarketPrice(pendingRow), false);
+  assert.equal(isApprovedMarketPrice(rejectedRow), false);
+  assert.equal(isApprovedMarketPrice(approvedRow), true);
+
+  const mergedPendingOnly = mergeMarketPrices(SAMPLE_MARKET_PRICES, [pendingRow, rejectedRow]);
+  assert.equal(mergedPendingOnly.some((p) => p.id === 'mp_pending_1' || p.id === 'mp_rej_1'), false);
+
+  const mergedWithApproved = mergeMarketPrices(SAMPLE_MARKET_PRICES, [pendingRow, approvedRow]);
+  const riceAtMile12 = mergedWithApproved.find(
+    (p) => p.marketId === 'mkt_mile12_lagos' && p.foodItemName === 'Rice (Local / Long Grain)'
+  );
+  assert.ok(riceAtMile12);
+  assert.equal(riceAtMile12.id, approvedRow.id);
+  assert.equal(riceAtMile12.priceMin, 1250);
 });

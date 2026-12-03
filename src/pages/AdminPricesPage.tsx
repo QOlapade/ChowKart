@@ -12,10 +12,11 @@ import {
   computePriceTrend,
   findMatchingMarket,
   isSamplePrice,
+  MAX_VERIFIED_VENDORS_PER_MARKET,
   normalizeFoodKey,
 } from '../lib/marketPrices';
 import { formatNaira } from '../lib/plannerEngine';
-import type { GroceryCategory, Market, MarketPrice, PriceContribution } from '../types/chowkart';
+import type { GroceryCategory, Market, MarketPrice, MarketVendor, PriceContribution } from '../types/chowkart';
 
 const SAMPLE_MARKET_IDS = new Set(SAMPLE_MARKETS.map((m) => m.id));
 
@@ -23,12 +24,14 @@ export const AdminPricesPage: React.FC = () => {
   const { isAdmin, user } = useAuth();
   const { markets, marketPrices, refreshMarketsAndPrices } = usePlan();
 
-  const [tab, setTab] = useState<'moderation' | 'prices' | 'markets'>('markets');
+  const [tab, setTab] = useState<'moderation' | 'prices' | 'markets' | 'vendors'>('markets');
   const [contributions, setContributions] = useState<PriceContribution[]>([]);
+  const [pendingTeamPrices, setPendingTeamPrices] = useState<MarketPrice[]>([]);
+  const [vendors, setVendors] = useState<MarketVendor[]>([]);
   const [dbMarketIds, setDbMarketIds] = useState<Set<string>>(() => new Set());
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Admin Add/Update Price Form
+  // Admin Add/Update Price Form (supports FR-16 Save as Pending vs Approve & Publish)
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [mktId, setMktId] = useState(markets[0]?.id || DEFAULT_MARKET_ID);
   const [itemName, setItemName] = useState('');
@@ -53,12 +56,27 @@ export const AdminPricesPage: React.FC = () => {
   const [newMktArea, setNewMktArea] = useState('');
   const [newMktAddress, setNewMktAddress] = useState('');
   const [newMktPartnerStatus, setNewMktPartnerStatus] = useState<'Partnered' | 'Pending' | 'Baseline'>('Partnered');
-  const newMktVendors = useFigureInput({ initial: 1, ...FIGURE_LIMITS.vendorCount, noun: 'Verified stalls' });
+  const newMktVendors = useFigureInput({ initial: 0, ...FIGURE_LIMITS.vendorCount, noun: 'Verified stalls' });
+
+  // Verified Vendors Form (FR-20: up to 5 verified vendors per market)
+  const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
+  const [vendorMarketId, setVendorMarketId] = useState(markets[0]?.id || DEFAULT_MARKET_ID);
+  const [vendorName, setVendorName] = useState('');
+  const [vendorStall, setVendorStall] = useState('');
+  const [vendorSpecialty, setVendorSpecialty] = useState('');
+  const [vendorPhone, setVendorPhone] = useState('');
+  const [vendorVerified, setVendorVerified] = useState(true);
 
   const loadContributions = useCallback(async () => {
-    const [contribRes, dbMktsRes] = await Promise.all([
+    const [contribRes, dbMktsRes, pendingPricesRes, vendorsRes] = await Promise.all([
       supabase.from('price_contributions').select('*').order('created_at', { ascending: false }),
       supabase.from('markets').select('id'),
+      supabase
+        .from('market_prices')
+        .select('*')
+        .eq('approval_status', 'pending')
+        .order('created_at', { ascending: false }),
+      supabase.from('vendors').select('*').order('created_at', { ascending: false }),
     ]);
     if (contribRes.error) {
       console.error('Could not load price reports', contribRes.error.message);
@@ -67,6 +85,12 @@ export const AdminPricesPage: React.FC = () => {
     }
     if (!dbMktsRes.error && dbMktsRes.data) {
       setDbMarketIds(new Set(dbMktsRes.data.map((r) => String((r as { id: string }).id))));
+    }
+    if (!pendingPricesRes.error && pendingPricesRes.data) {
+      setPendingTeamPrices(pendingPricesRes.data.map((r) => fromRow<MarketPrice>(r)));
+    }
+    if (!vendorsRes.error && vendorsRes.data) {
+      setVendors(vendorsRes.data.map((r) => fromRow<MarketVendor>(r)));
     }
   }, []);
 
@@ -292,8 +316,7 @@ export const AdminPricesPage: React.FC = () => {
     }
   };
 
-  const handleSaveAdminPrice = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveAdminPrice = async (approvalStatus: 'pending' | 'approved') => {
     const trimmedName = itemName.trim();
     if (!trimmedName) return;
     const minOk = priceMin.submit();
@@ -309,11 +332,17 @@ export const AdminPricesPage: React.FC = () => {
     const safeMin = priceMin.value!;
     const safeMax = Math.max(safeMin, priceMax.value!);
     const { previousPriceAvg, priceTrend } = computePriceTrend(safeMin, safeMax, unit, existing, catalogItem);
+    // Keep pending drafts on a separate ID so existing approved shopper prices stay uninterrupted until approved.
     const id =
-      editingPriceId ||
-      (existing && !isSamplePrice(existing)
+      approvalStatus === 'pending'
+        ? editingPriceId && editingPriceId.startsWith('mp_pending_')
+          ? editingPriceId
+          : `mp_pending_${Date.now()}`
+        : editingPriceId && !editingPriceId.startsWith('mp_pending_')
+        ? editingPriceId
+        : existing && !isSamplePrice(existing)
         ? existing.id
-        : canonicalMarketPriceId(mkt.id, canonicalName));
+        : canonicalMarketPriceId(mkt.id, canonicalName);
     const saveDate = recordedAt || new Date().toISOString().slice(0, 10);
 
     try {
@@ -333,21 +362,207 @@ export const AdminPricesPage: React.FC = () => {
             previousPriceAvg,
             priceTrend,
             verificationStatus,
+            approvalStatus,
+            submittedBy: user?.uid || null,
+            approvedBy: approvalStatus === 'approved' ? user?.uid || null : null,
+            approvedAt: approvalStatus === 'approved' ? new Date().toISOString() : null,
             sourceLabel: `${verificationStatus} · ${mkt.name}`,
             recordedAt: saveDate,
           })
         )
         .select('id');
       assertDbMutation(res, 'save', 'market_prices', { exactRows: 1 });
-      await syncMarketLastUpdated(mkt.id, mkt.lastUpdated, saveDate);
-      await refreshMarketsAndPrices();
+      if (approvalStatus === 'approved') {
+        await syncMarketLastUpdated(mkt.id, mkt.lastUpdated, saveDate);
+      }
+      await Promise.all([refreshMarketsAndPrices(), loadContributions()]);
       const wasEdit = Boolean(editingPriceId);
       resetPriceForm();
       setStatusMsg(
-        `${wasEdit ? 'Updated' : 'Published'} ${verificationStatus.toLowerCase()} for ${canonicalName} at ${mkt.name} (${priceTrend}).`
+        approvalStatus === 'pending'
+          ? `Saved "${canonicalName}" at ${mkt.name} as pending approval (hidden from shoppers until approved).`
+          : `${wasEdit ? 'Updated' : 'Published'} ${verificationStatus.toLowerCase()} for ${canonicalName} at ${mkt.name} (${priceTrend}).`
       );
     } catch (err) {
       setStatusMsg(err instanceof Error ? `Could not save: ${err.message}` : 'Could not save. Please try again.');
+    }
+  };
+
+  const handleSaveAdminPrice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveAdminPrice('approved');
+  };
+
+  const reviewTeamPrice = async (p: MarketPrice, decision: 'approved' | 'rejected') => {
+    try {
+      if (decision === 'rejected') {
+        const res = await supabase
+          .from('market_prices')
+          .update({ approval_status: 'rejected' })
+          .eq('id', p.id)
+          .select('id');
+        assertDbMutation(res, 'update', 'market_prices', { exactRows: 1 });
+        await loadContributions();
+        setStatusMsg(`Rejected pending price for ${p.foodItemName} at ${p.marketName}.`);
+        return;
+      }
+
+      const mkt = markets.find((m) => m.id === p.marketId);
+      const catalogItem = FOOD_CATALOG.find(
+        (f) => normalizeFoodKey(f.name) === normalizeFoodKey(p.foodItemName)
+      );
+      const existingApproved = findExistingPriceForMarket(p.marketId, p.foodItemName);
+      const { previousPriceAvg, priceTrend } = computePriceTrend(
+        p.priceMin,
+        p.priceMax,
+        p.unit,
+        existingApproved,
+        catalogItem
+      );
+      const canonicalId =
+        existingApproved && !isSamplePrice(existingApproved)
+          ? existingApproved.id
+          : canonicalMarketPriceId(p.marketId, p.foodItemName);
+
+      const upsertRes = await supabase
+        .from('market_prices')
+        .upsert(
+          toRow({
+            id: canonicalId,
+            marketId: p.marketId,
+            marketName: p.marketName,
+            locationArea: p.locationArea,
+            foodItemName: catalogItem?.name || p.foodItemName,
+            category: p.category,
+            unit: p.unit,
+            priceMin: p.priceMin,
+            priceMax: p.priceMax,
+            previousPriceAvg,
+            priceTrend,
+            verificationStatus: p.verificationStatus,
+            approvalStatus: 'approved',
+            submittedBy: p.submittedBy || null,
+            approvedBy: user?.uid || null,
+            approvedAt: new Date().toISOString(),
+            sourceLabel: p.sourceLabel || `${p.verificationStatus} · ${p.marketName}`,
+            recordedAt: p.recordedAt,
+          })
+        )
+        .select('id');
+      assertDbMutation(upsertRes, 'save', 'market_prices', { exactRows: 1 });
+
+      if (p.id !== canonicalId) {
+        const delPendingRes = await supabase
+          .from('market_prices')
+          .delete()
+          .eq('id', p.id)
+          .select('id');
+        assertDbMutation(delPendingRes, 'delete', 'market_prices', { exactRows: 1 });
+      }
+      if (mkt) {
+        await syncMarketLastUpdated(mkt.id, mkt.lastUpdated, p.recordedAt);
+      }
+      await Promise.all([refreshMarketsAndPrices(), loadContributions()]);
+      setStatusMsg(`Approved & published ${p.foodItemName} at ${p.marketName} (${priceTrend}).`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? `Could not review price: ${err.message}` : 'Could not update price.');
+    }
+  };
+
+  const resetVendorForm = () => {
+    setEditingVendorId(null);
+    setVendorName('');
+    setVendorStall('');
+    setVendorSpecialty('');
+    setVendorPhone('');
+    setVendorVerified(true);
+  };
+
+  const startEditVendor = (v: MarketVendor) => {
+    setEditingVendorId(v.id);
+    setVendorMarketId(v.marketId);
+    setVendorName(v.name);
+    setVendorStall(v.stallLocation || '');
+    setVendorSpecialty(v.specialty || '');
+    setVendorPhone(v.phone || '');
+    setVendorVerified(v.isVerified);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveVendor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vendorName.trim()) return;
+    const marketVerifiedCount = vendors.filter(
+      (v) => v.marketId === vendorMarketId && v.isVerified && v.id !== editingVendorId
+    ).length;
+    if (vendorVerified && marketVerifiedCount >= MAX_VERIFIED_VENDORS_PER_MARKET) {
+      setStatusMsg(
+        `FR-20 limit reached: a market can have at most ${MAX_VERIFIED_VENDORS_PER_MARKET} verified vendors. Unverify or remove one first.`
+      );
+      return;
+    }
+    const id = editingVendorId || `vnd_${Date.now()}`;
+    const wasEdit = Boolean(editingVendorId);
+    try {
+      const res = await supabase
+        .from('vendors')
+        .upsert(
+          toRow({
+            id,
+            marketId: vendorMarketId,
+            name: vendorName.trim(),
+            stallLocation: vendorStall.trim(),
+            specialty: vendorSpecialty.trim(),
+            phone: vendorPhone.trim() || null,
+            isVerified: vendorVerified,
+          })
+        )
+        .select('id');
+      assertDbMutation(res, 'save', 'vendors', { exactRows: 1 });
+      await Promise.all([refreshMarketsAndPrices(), loadContributions()]);
+      const savedName = vendorName.trim();
+      resetVendorForm();
+      setStatusMsg(`${wasEdit ? 'Updated' : 'Added'} vendor "${savedName}".`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? `Could not save vendor: ${err.message}` : 'Could not save vendor.');
+    }
+  };
+
+  const handleToggleVendorVerified = async (v: MarketVendor) => {
+    const nextVerified = !v.isVerified;
+    if (nextVerified) {
+      const count = vendors.filter((x) => x.marketId === v.marketId && x.isVerified && x.id !== v.id).length;
+      if (count >= MAX_VERIFIED_VENDORS_PER_MARKET) {
+        setStatusMsg(
+          `FR-20 limit reached: this market already has ${MAX_VERIFIED_VENDORS_PER_MARKET} verified vendors.`
+        );
+        return;
+      }
+    }
+    try {
+      const res = await supabase
+        .from('vendors')
+        .update({ is_verified: nextVerified })
+        .eq('id', v.id)
+        .select('id');
+      assertDbMutation(res, 'update', 'vendors', { exactRows: 1 });
+      await Promise.all([refreshMarketsAndPrices(), loadContributions()]);
+      setStatusMsg(nextVerified ? `Verified "${v.name}".` : `Removed verified badge from "${v.name}".`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? `Could not update vendor: ${err.message}` : 'Could not update vendor.');
+    }
+  };
+
+  const handleDeleteVendor = async (v: MarketVendor) => {
+    if (!window.confirm(`Delete vendor "${v.name}"?`)) return;
+    try {
+      const res = await supabase.from('vendors').delete().eq('id', v.id).select('id');
+      assertDbMutation(res, 'delete', 'vendors', { exactRows: 1 });
+      if (editingVendorId === v.id) resetVendorForm();
+      await Promise.all([refreshMarketsAndPrices(), loadContributions()]);
+      setStatusMsg(`Deleted vendor "${v.name}".`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? `Could not delete vendor: ${err.message}` : 'Could not delete vendor.');
     }
   };
 
@@ -418,7 +633,14 @@ export const AdminPricesPage: React.FC = () => {
         {(
           [
             { id: 'markets', label: `Stores & Markets (${markets.length})` },
-            { id: 'prices', label: `Store Prices (${marketPrices.length})` },
+            {
+              id: 'prices',
+              label:
+                pendingTeamPrices.length > 0
+                  ? `Store Prices (${marketPrices.length} · ${pendingTeamPrices.length} pending)`
+                  : `Store Prices (${marketPrices.length})`,
+            },
+            { id: 'vendors', label: `Verified Vendors (${vendors.length})` },
             { id: 'moderation', label: `Community Submissions (${contributions.length})` },
           ] as const
         ).map((t) => (
@@ -765,7 +987,7 @@ export const AdminPricesPage: React.FC = () => {
                 className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
               />
             </div>
-            <div className="sm:col-span-2 flex justify-end gap-2">
+            <div className="sm:col-span-2 flex flex-wrap justify-end gap-2">
               {editingPriceId && (
                 <button
                   type="button"
@@ -776,14 +998,77 @@ export const AdminPricesPage: React.FC = () => {
                 </button>
               )}
               <button
+                type="button"
+                disabled={!priceMin.isValid || !priceMax.isValid || !itemName.trim()}
+                onClick={() => void saveAdminPrice('pending')}
+                className="px-4 py-2.5 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-sm font-semibold min-h-[44px] disabled:opacity-60"
+              >
+                Save for Approval (Pending)
+              </button>
+              <button
                 type="submit"
                 disabled={!priceMin.isValid || !priceMax.isValid}
                 className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px] disabled:opacity-60"
               >
-                {editingPriceId ? 'Update Price Record' : 'Publish Price Record'}
+                {editingPriceId ? 'Approve & Update' : 'Approve & Publish Now'}
               </button>
             </div>
           </form>
+
+          {/* FR-16: Pending Team Prices awaiting approval (hidden from shoppers) */}
+          {pendingTeamPrices.length > 0 && (
+            <section className="ck-panel rounded-3xl overflow-hidden border-[var(--ck-accent)]">
+              <div className="p-5 border-b border-[var(--ck-border)]">
+                <h3 className="font-editorial text-lg font-bold">
+                  Pending Team Prices Awaiting Approval ({pendingTeamPrices.length})
+                </h3>
+                <p className="text-xs text-[var(--ck-text-muted)]">
+                  Hidden from shoppers until approved (FR-16). Approving promotes the entry to the live market ledger and updates trends.
+                </p>
+              </div>
+              <div className="divide-y divide-[var(--ck-border)]">
+                {pendingTeamPrices.map((p) => (
+                  <div key={p.id} className="p-4 sm:px-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-sm flex items-center gap-2">
+                        <span>{p.foodItemName}</span>
+                        <span
+                          className="px-2 py-0.5 rounded-md text-[10px] font-bold"
+                          style={{ backgroundColor: 'var(--ck-warn-bg)', color: 'var(--ck-warn-text)' }}
+                        >
+                          Pending Approval
+                        </span>
+                      </p>
+                      <p className="text-[var(--ck-text-muted)]">
+                        {p.marketName} · per {p.unit} · Observed {p.recordedAt}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-num font-bold text-sm mr-1">
+                        {formatNaira(p.priceMin)}–{formatNaira(p.priceMax)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void reviewTeamPrice(p, 'approved')}
+                        className="ck-btn-lift inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] font-semibold min-h-[36px]"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Approve</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void reviewTeamPrice(p, 'rejected')}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--ck-danger)] text-[var(--ck-danger)] font-semibold min-h-[36px]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Reject</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Manage Published & Baseline Prices */}
           <section className="ck-panel rounded-3xl overflow-hidden">
@@ -886,6 +1171,173 @@ export const AdminPricesPage: React.FC = () => {
           </section>
         </div>
       )}
+
+      {tab === 'vendors' && (() => {
+        const marketVendors = vendors.filter((v) => v.marketId === vendorMarketId);
+        const verifiedCount = marketVendors.filter((v) => v.isVerified).length;
+        return (
+          <div className="space-y-6">
+            <form onSubmit={handleSaveVendor} className="ck-panel rounded-3xl p-6 grid sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-editorial text-xl font-bold flex items-center gap-2">
+                    <BadgeCheck className="w-5 h-5 text-[var(--ck-primary)]" />
+                    <span>{editingVendorId ? 'Edit Verified Vendor' : 'Add Verified Market Vendor'}</span>
+                  </h2>
+                  <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">
+                    Each market supports up to {MAX_VERIFIED_VENDORS_PER_MARKET} verified vendors (FR-20). Verified counts sync to market badges automatically.
+                  </p>
+                </div>
+                <span className="px-3 py-1.5 rounded-xl bg-[var(--ck-surface-alt)] text-xs font-mono-num font-bold">
+                  {verifiedCount} / {MAX_VERIFIED_VENDORS_PER_MARKET} verified in market
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">Market / Store</label>
+                <select
+                  value={vendorMarketId}
+                  onChange={(e) => setVendorMarketId(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+                >
+                  {markets.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.state})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">Vendor / Stall Name</label>
+                <input
+                  type="text"
+                  required
+                  value={vendorName}
+                  onChange={(e) => setVendorName(e.target.value)}
+                  placeholder="e.g. Mama Ibeji Grains & Beans"
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">Stall Location / Landmark</label>
+                <input
+                  type="text"
+                  value={vendorStall}
+                  onChange={(e) => setVendorStall(e.target.value)}
+                  placeholder="e.g. Line B, Shop 14 near main gate"
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">Specialty Staples</label>
+                <input
+                  type="text"
+                  value={vendorSpecialty}
+                  onChange={(e) => setVendorSpecialty(e.target.value)}
+                  placeholder="e.g. Local Rice, Oloyin Beans, Garri"
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">Contact Phone (optional)</label>
+                <input
+                  type="tel"
+                  value={vendorPhone}
+                  onChange={(e) => setVendorPhone(e.target.value)}
+                  placeholder="e.g. 0803 000 0000"
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 self-end pb-2 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={vendorVerified}
+                  onChange={(e) => setVendorVerified(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--ck-primary)]"
+                />
+                <span>Award Verified Vendor Badge (max {MAX_VERIFIED_VENDORS_PER_MARKET} per market)</span>
+              </label>
+
+              <div className="sm:col-span-2 flex justify-end gap-2">
+                {editingVendorId && (
+                  <button
+                    type="button"
+                    onClick={resetVendorForm}
+                    className="px-4 py-2.5 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[44px]"
+                  >
+                    Cancel
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]"
+                >
+                  {editingVendorId ? 'Save Vendor Changes' : 'Add Vendor'}
+                </button>
+              </div>
+            </form>
+
+            <section className="ck-panel rounded-3xl overflow-hidden">
+              <div className="p-5 border-b border-[var(--ck-border)]">
+                <h3 className="font-editorial text-lg font-bold">
+                  Vendors in Selected Market ({marketVendors.length})
+                </h3>
+              </div>
+              {marketVendors.length === 0 ? (
+                <p className="p-6 text-xs text-[var(--ck-text-muted)]">
+                  No vendors registered for this market yet. Add up to {MAX_VERIFIED_VENDORS_PER_MARKET} verified vendors above.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--ck-border)]">
+                  {marketVendors.map((v) => (
+                    <div key={v.id} className="p-4 sm:px-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <div className="space-y-0.5">
+                        <p className="font-semibold text-sm flex items-center gap-1.5">
+                          <span>{v.name}</span>
+                          {v.isVerified && <BadgeCheck className="w-4 h-4 text-[var(--ck-primary)]" />}
+                        </p>
+                        <p className="text-[var(--ck-text-muted)]">
+                          {[v.specialty, v.stallLocation, v.phone].filter(Boolean).join(' · ') || 'No extra details'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleVendorVerified(v)}
+                          className="px-3 py-1.5 rounded-xl border border-[var(--ck-border)] hover:bg-[var(--ck-surface-alt)] font-semibold min-h-[36px]"
+                        >
+                          {v.isVerified ? 'Unverify' : 'Verify'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startEditVendor(v)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--ck-border)] hover:bg-[var(--ck-surface-alt)] font-semibold min-h-[36px]"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteVendor(v)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--ck-danger)] text-[var(--ck-danger)] hover:bg-[var(--ck-danger-bg)] font-semibold min-h-[36px]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
 
       {tab === 'moderation' && (
         <div className="ck-panel rounded-3xl divide-y divide-[var(--ck-border)] overflow-hidden">

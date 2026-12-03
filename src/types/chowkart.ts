@@ -89,6 +89,18 @@ export interface FoodCatalogItem {
   shelfLifeDays: number;
 }
 
+export interface MarketVendor {
+  id: string;
+  marketId: string;
+  name: string;
+  stallLocation: string;
+  specialty: string;
+  phone?: string | null;
+  isVerified: boolean;
+  verifiedAt?: string | null;
+  verifiedBy?: string | null;
+}
+
 export interface MarketPrice {
   id: string;
   marketId: string;
@@ -102,6 +114,10 @@ export interface MarketPrice {
   previousPriceAvg?: number | null;
   priceTrend: 'stable' | 'increased' | 'reduced';
   verificationStatus: PriceVerificationStatus;
+  approvalStatus?: 'pending' | 'approved' | 'rejected';
+  submittedBy?: string | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
   sourceLabel: string;
   recordedAt: string;
 }

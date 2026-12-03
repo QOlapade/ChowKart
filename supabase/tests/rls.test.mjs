@@ -148,3 +148,26 @@ await t('A cannot delete markets', true, A, `delete from markets where id='mkt_t
 await t('admin deletes market_prices row', true, ADM, `delete from market_prices where id='mp_tmp_1'`, (r) => r.n === 1);
 await t('admin deletes market row', true, ADM, `delete from markets where id='mkt_tmp_del'`, (r) => r.n === 1);
 
+// ── FR-16: team price approval_status visibility & promotion ───────────────
+await t('admin inserts pending team price', true, ADM, `insert into market_prices (id, market_id, market_name, food_item_name, category, unit, price_min, price_max, verification_status, approval_status) values ('mp_pending_fr16', 'mkt_mile12_lagos', 'Mile 12 International Market', 'Rice (Local / Long Grain)', 'Grains & Staples', 'derica', 1200, 1350, 'Verified Price', 'pending')`, (r) => r.n === 1);
+await t('anon cannot see pending team price', true, null, `select * from market_prices where id='mp_pending_fr16'`, (r) => r.rows.length === 0);
+await t('shopper A cannot see pending team price', true, A, `select * from market_prices where id='mp_pending_fr16'`, (r) => r.rows.length === 0);
+await t('admin sees pending team price for review', true, ADM, `select approval_status from market_prices where id='mp_pending_fr16'`, (r) => r.rows[0]?.approval_status === 'pending');
+await t('admin approves pending team price', true, ADM, `update market_prices set approval_status='approved', approved_by='${ADM}', approved_at=now() where id='mp_pending_fr16'`, (r) => r.n === 1);
+await t('shopper A now sees approved team price', true, A, `select approval_status from market_prices where id='mp_pending_fr16'`, (r) => r.rows[0]?.approval_status === 'approved');
+await t('anon now sees approved team price', true, null, `select approval_status from market_prices where id='mp_pending_fr16'`, (r) => r.rows[0]?.approval_status === 'approved');
+
+// ── FR-20: dedicated vendors table, 5-verified cap & market count sync ─────
+await t('shopper A cannot add vendor', false, A, `insert into vendors (id, market_id, name, is_verified) values ('v_bad', 'mkt_mile12_lagos', 'Fake Stall', true)`);
+for (let i = 1; i <= 5; i++) {
+  await t(`admin adds verified vendor ${i}/5`, true, ADM, `insert into vendors (id, market_id, name, stall_location, specialty, is_verified) values ('v_m12_${i}', 'mkt_mile12_lagos', 'Verified Stall ${i}', 'Line ${i}', 'Grains', true)`, (r) => r.n === 1);
+}
+await t('market verified_vendors_count auto-syncs to 5 and marks market verified', true, null, `select is_verified, verified_vendors_count from markets where id='mkt_mile12_lagos'`, (r) => r.rows[0]?.verified_vendors_count === 5 && r.rows[0]?.is_verified === true);
+await t('6th verified vendor on same market is rejected by FR-20 trigger', false, ADM, `insert into vendors (id, market_id, name, is_verified) values ('v_m12_6', 'mkt_mile12_lagos', 'Excess Stall', true)`);
+await t('unverified vendor is allowed beyond 5 but hidden from shoppers', true, ADM, `insert into vendors (id, market_id, name, is_verified) values ('v_m12_unv', 'mkt_mile12_lagos', 'Unverified Stall', false)`, (r) => r.n === 1);
+await t('anon only sees the 5 verified vendors', true, null, `select id from vendors where market_id='mkt_mile12_lagos'`, (r) => r.rows.length === 5);
+await t('shopper A only sees the 5 verified vendors', true, A, `select id from vendors where market_id='mkt_mile12_lagos'`, (r) => r.rows.length === 5);
+await t('shopper A cannot delete vendor', true, A, `delete from vendors where id='v_m12_1'`, (r) => r.n === 0);
+await t('admin deleting one verified vendor syncs market count down to 4', true, ADM, `delete from vendors where id='v_m12_5'`, (r) => r.n === 1);
+await t('market verified_vendors_count synced to 4', true, null, `select verified_vendors_count from markets where id='mkt_mile12_lagos'`, (r) => r.rows[0]?.verified_vendors_count === 4);
+
