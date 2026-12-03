@@ -1,31 +1,74 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Lock, Mail, Sparkles } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
 import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { useAuth } from '../context/AuthContext';
+import {
+  checkGoogleProviderEnabled,
+  formatAuthError,
+  isEmailNotConfirmedError,
+} from '../lib/authHelpers';
+
+function useGoogleAuthAvailable(): boolean {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void checkGoogleProviderEnabled().then((ok) => {
+      if (active) setEnabled(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return enabled;
+}
 
 export const LoginPage: React.FC = () => {
-  const { loginWithEmail, loginWithGoogle, sendResetEmail } = useAuth();
+  const { loginWithEmail, loginWithGoogle, sendResetEmail, resendConfirmationForEmail } = useAuth();
+  const googleEnabled = useGoogleAuthAvailable();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  const [resendSent, setResendSent] = useState(false);
+  const [resending, setResending] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setUnconfirmedEmail(null);
+    setResendSent(false);
     setBusy(true);
     try {
       await loginWithEmail(email, password);
       navigate('/', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in. Check your email and password.');
+      if (isEmailNotConfirmedError(err)) {
+        setUnconfirmedEmail(email.trim());
+      }
+      setError(formatAuthError(err, 'Unable to sign in. Check your email and password.'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    const target = (unconfirmedEmail || email).trim();
+    if (!target) return;
+    setResending(true);
+    setError(null);
+    try {
+      await resendConfirmationForEmail(target);
+      setResendSent(true);
+    } catch (err) {
+      setError(formatAuthError(err, 'Unable to resend confirmation email right now.'));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -35,7 +78,7 @@ export const LoginPage: React.FC = () => {
     try {
       await loginWithGoogle(); // the browser now goes to Google and comes back signed in
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in could not complete.');
+      setError(formatAuthError(err, 'Google sign-in could not complete.'));
     } finally {
       setBusy(false);
     }
@@ -51,7 +94,7 @@ export const LoginPage: React.FC = () => {
       await sendResetEmail(email);
       setResetSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send reset email.');
+      setError(formatAuthError(err, 'Unable to send reset email.'));
     }
   };
 
@@ -110,10 +153,30 @@ export const LoginPage: React.FC = () => {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-2xl border border-[var(--ck-danger)] p-3.5 text-xs font-medium"
+                  className="rounded-2xl border border-[var(--ck-danger)] p-3.5 text-xs font-medium space-y-2"
                   style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
                 >
-                  {error}
+                  <p>{error}</p>
+                  {unconfirmedEmail && (
+                    <button
+                      type="button"
+                      disabled={resending}
+                      onClick={() => void handleResendConfirmation()}
+                      className="inline-flex items-center px-3 py-1.5 rounded-lg border border-current text-xs font-semibold hover:opacity-85 disabled:opacity-60"
+                    >
+                      {resending ? 'Resending…' : 'Resend confirmation email'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {resendSent && (
+                <div
+                  role="status"
+                  className="rounded-2xl border border-[var(--ck-primary)] p-3.5 text-xs font-medium"
+                  style={{ backgroundColor: 'var(--ck-success-bg)', color: 'var(--ck-success-text)' }}
+                >
+                  Confirmation email re-sent to {unconfirmedEmail || email}. Open the link in your inbox (or Spam folder) to finish verifying your account.
                 </div>
               )}
 
@@ -182,20 +245,24 @@ export const LoginPage: React.FC = () => {
                 </button>
               </form>
 
-              <div className="relative flex items-center py-1">
-                <div className="flex-grow border-t border-[var(--ck-border)]" />
-                <span className="px-3 text-[11px] uppercase tracking-wider text-[var(--ck-text-muted)]">or</span>
-                <div className="flex-grow border-t border-[var(--ck-border)]" />
-              </div>
+              {googleEnabled && (
+                <>
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-grow border-t border-[var(--ck-border)]" />
+                    <span className="px-3 text-[11px] uppercase tracking-wider text-[var(--ck-text-muted)]">or</span>
+                    <div className="flex-grow border-t border-[var(--ck-border)]" />
+                  </div>
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleGoogle()}
-                className="ck-btn-lift w-full py-3 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-sm font-semibold min-h-[48px]"
-              >
-                Continue with Google
-              </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGoogle()}
+                    className="ck-btn-lift w-full py-3 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-sm font-semibold min-h-[48px]"
+                  >
+                    Continue with Google
+                  </button>
+                </>
+              )}
 
               <p className="text-[11px] text-center text-[var(--ck-text-muted)]">
                 Your data is protected under Nigeria&apos;s NDPA 2023.{' '}
@@ -210,11 +277,14 @@ export const LoginPage: React.FC = () => {
 };
 
 export const RegisterPage: React.FC = () => {
-  const { registerWithEmail, loginWithGoogle } = useAuth();
+  const { registerWithEmail, loginWithGoogle, resendConfirmationForEmail } = useAuth();
+  const googleEnabled = useGoogleAuthAvailable();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState('');
   const [confirmSentTo, setConfirmSentTo] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resendNote, setResendNote] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -227,15 +297,30 @@ export const RegisterPage: React.FC = () => {
       return;
     }
     setError(null);
+    setResendNote(null);
     setBusy(true);
     try {
       const { needsEmailConfirmation } = await registerWithEmail(fullName, email, password);
       if (needsEmailConfirmation) setConfirmSentTo(email.trim());
       else navigate('/onboarding');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create your account.');
+      setError(formatAuthError(err, 'Unable to create your account.'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (!confirmSentTo) return;
+    setResending(true);
+    setError(null);
+    try {
+      await resendConfirmationForEmail(confirmSentTo);
+      setResendNote(`Confirmation link re-sent to ${confirmSentTo}.`);
+    } catch (err) {
+      setError(formatAuthError(err, 'Unable to resend confirmation email right now.'));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -245,7 +330,7 @@ export const RegisterPage: React.FC = () => {
     try {
       await loginWithGoogle(); // the browser now goes to Google and comes back signed in
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-up could not complete.');
+      setError(formatAuthError(err, 'Google sign-up could not complete.'));
     } finally {
       setBusy(false);
     }
@@ -317,11 +402,24 @@ export const RegisterPage: React.FC = () => {
               {confirmSentTo && (
                 <div
                   role="status"
-                  className="rounded-2xl border border-[var(--ck-primary)] p-3.5 text-xs font-medium"
+                  className="rounded-2xl border border-[var(--ck-primary)] p-3.5 text-xs font-medium space-y-2"
                   style={{ backgroundColor: 'var(--ck-success-bg)', color: 'var(--ck-success-text)' }}
                 >
-                  Almost there! We sent a confirmation link to {confirmSentTo}. Open it on this device, then you
-                  will be signed in.
+                  <p>
+                    Almost there! We sent a confirmation link to {confirmSentTo}. Check your inbox (and Spam folder) and
+                    open it on this device to sign in.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={resending}
+                      onClick={() => void handleResend()}
+                      className="inline-flex items-center px-3 py-1.5 rounded-lg border border-current text-xs font-semibold hover:opacity-85 disabled:opacity-60"
+                    >
+                      {resending ? 'Resending…' : 'Resend confirmation link'}
+                    </button>
+                    {resendNote && <span className="text-[11px]">{resendNote}</span>}
+                  </div>
                 </div>
               )}
               {error && (
@@ -390,20 +488,24 @@ export const RegisterPage: React.FC = () => {
                 </button>
               </form>
 
-              <div className="relative flex items-center py-1">
-                <div className="flex-grow border-t border-[var(--ck-border)]" />
-                <span className="px-3 text-[11px] uppercase tracking-wider text-[var(--ck-text-muted)]">or</span>
-                <div className="flex-grow border-t border-[var(--ck-border)]" />
-              </div>
+              {googleEnabled && (
+                <>
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-grow border-t border-[var(--ck-border)]" />
+                    <span className="px-3 text-[11px] uppercase tracking-wider text-[var(--ck-text-muted)]">or</span>
+                    <div className="flex-grow border-t border-[var(--ck-border)]" />
+                  </div>
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleGoogle()}
-                className="ck-btn-lift w-full py-3 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-sm font-semibold min-h-[48px]"
-              >
-                Sign up with Google
-              </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGoogle()}
+                    className="ck-btn-lift w-full py-3 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-sm font-semibold min-h-[48px]"
+                  >
+                    Sign up with Google
+                  </button>
+                </>
+              )}
 
               <p className="text-[11px] text-center text-[var(--ck-text-muted)]">
                 By creating an account, you acknowledge our{' '}

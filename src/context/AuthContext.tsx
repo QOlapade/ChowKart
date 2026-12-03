@@ -10,6 +10,7 @@ import {
   type AppUser,
 } from '../lib/supabase';
 import { createAccountGuard } from '../lib/accountScope';
+import { shouldMarkProfileLoadingAfterAuth } from '../lib/authHelpers';
 import { clearAllOfflineData } from '../lib/offlineDb';
 import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
@@ -35,6 +36,7 @@ interface AuthContextValue {
   /** True after the user opened a password-reset link from their email. */
   passwordRecovery: boolean;
   resendVerificationEmail: () => Promise<void>;
+  resendConfirmationForEmail: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   saveUserProfile: (patch: Partial<UserProfile>) => Promise<void>;
@@ -382,7 +384,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       });
       if (error) throw error;
-      if (data.session && data.user) {
+      if (data.session && data.user && shouldMarkProfileLoadingAfterAuth(authGuardRef.current.currentScope(), data.user.id)) {
         setProfile(null);
         setProfileError(null);
         setProfileLoading(true);
@@ -396,14 +398,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginWithEmail = useCallback(async (email: string, password: string) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (error) throw error;
-    if (data.user && data.user.id !== profile?.uid) {
-      // Close any microtask gap before onAuthStateChange fires so routes and forms
-      // wait for the incoming account's profile instead of flashing defaults.
+    if (data.user && shouldMarkProfileLoadingAfterAuth(authGuardRef.current.currentScope(), data.user.id)) {
+      // Only set loading if onAuthStateChange has not already transitioned the
+      // guard to this user — otherwise we could clobber an already-loaded profile.
       setProfile(null);
       setProfileError(null);
       setProfileLoading(true);
     }
-  }, [profile?.uid]);
+  }, []);
 
   const reloadProfile = useCallback(async () => {
     if (!user) return;
@@ -431,15 +433,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPasswordRecovery(false);
   }, []);
 
-  const resendVerificationEmail = useCallback(async () => {
-    if (!user?.email) return;
+  const resendConfirmationForEmail = useCallback(async (email: string) => {
+    const cleaned = email.trim();
+    if (!cleaned) throw new Error('Enter your email address first.');
     const { error } = await supabase.auth.resend({
       type: 'signup',
-      email: user.email,
+      email: cleaned,
       options: { emailRedirectTo: `${window.location.origin}/` },
     });
     if (error) throw error;
-  }, [user]);
+  }, []);
+
+  const resendVerificationEmail = useCallback(async () => {
+    if (!user?.email) return;
+    await resendConfirmationForEmail(user.email);
+  }, [resendConfirmationForEmail, user]);
 
   const logout = useCallback(async () => {
     cancelScheduledProfileLoad();
@@ -563,6 +571,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updatePassword,
         passwordRecovery,
         resendVerificationEmail,
+        resendConfirmationForEmail,
         logout,
         deleteAccount,
         saveUserProfile,
