@@ -128,16 +128,22 @@ export const GroceryListPage: React.FC = () => {
         await navigator.share({ title: activePlan.title, text });
         return;
       } catch {
-        // fallback to clipboard / WhatsApp
+        // fallback to clipboard
       }
     }
     try {
       await navigator.clipboard.writeText(text);
-      setShareToast('Grocery list copied — paste it directly into WhatsApp.');
+      setShareToast('Grocery list copied — paste it directly into WhatsApp or SMS.');
       setTimeout(() => setShareToast(null), 4000);
     } catch {
-      setShareToast('Unable to copy automatically. Use Save Image or Print.');
+      setShareToast('Unable to copy automatically. Use WhatsApp, Save Image, or Print.');
     }
+  };
+
+  const handleWhatsAppShare = async () => {
+    const { buildWhatsAppShareUrl, formatGroceryListForShare } = await import('../lib/exportImage');
+    const text = formatGroceryListForShare(activePlan, groceryItems);
+    window.open(buildWhatsAppShareUrl(text), '_blank', 'noopener,noreferrer');
   };
 
   const handleSaveImage = async () => {
@@ -210,11 +216,19 @@ export const GroceryListPage: React.FC = () => {
           </Link>
           <button
             type="button"
+            onClick={() => void handleWhatsAppShare()}
+            className="ck-btn-lift inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--ck-primary)]/40 bg-[var(--ck-success-bg)] text-[var(--ck-success-text)] text-xs font-semibold min-h-[42px] whitespace-nowrap shrink-0"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>WhatsApp</span>
+          </button>
+          <button
+            type="button"
             onClick={() => void handleShare()}
             className="ck-btn-lift inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-xs font-semibold min-h-[42px] whitespace-nowrap shrink-0"
           >
             <Share2 className="w-3.5 h-3.5" />
-            <span>Share</span>
+            <span>Copy / Share</span>
           </button>
           <button
             type="button"

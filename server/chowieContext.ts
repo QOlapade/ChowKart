@@ -59,7 +59,7 @@ export interface ChowieUserContext {
   catalog?: ChowieCatalogContext;
 }
 
-type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Row = Record<string, any>;
 
 export function userScopedClient(accessToken: string): SupabaseClient | null {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;

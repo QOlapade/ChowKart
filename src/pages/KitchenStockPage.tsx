@@ -41,7 +41,7 @@ function formatDate(d: string | null): string {
   return new Date(d).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-function useByText(d: string | null): string {
+function formatUseByText(d: string | null): string {
   const days = daysUntil(d);
   if (days === null) return 'No use-by date';
   if (days < 0) return `Expired ${formatDate(d)}`;
@@ -115,12 +115,14 @@ export const KitchenStockPage: React.FC = () => {
     setTimeout(() => setMessage(null), 4000);
   };
 
-  const run = async (fn: () => Promise<unknown>, okText?: string) => {
+  const run = async (fn: () => Promise<unknown>, okText?: string): Promise<boolean> => {
     try {
       await fn();
       if (okText) flash('ok', okText);
+      return true;
     } catch (err) {
       flash('error', err instanceof Error ? `Could not save: ${err.message}` : 'Could not save. Please try again.');
+      return false;
     }
   };
 
@@ -131,7 +133,7 @@ export const KitchenStockPage: React.FC = () => {
     const lowOk = lowAt.submit();
     if (!qtyOk || !lowOk) return;
     setSaving(true);
-    await run(
+    const saved = await run(
       () =>
         addStock({
           itemName: name,
@@ -144,12 +146,14 @@ export const KitchenStockPage: React.FC = () => {
       `Added ${fmtQty(qty.value!)} ${effectiveUnit} of ${canonical}.`
     );
     setSaving(false);
-    setName('');
-    qty.reset(1);
-    setUnit('');
-    setUseBy('');
-    setUseByTouched(false);
-    lowAt.reset('');
+    if (saved) {
+      setName('');
+      qty.reset(1);
+      setUnit('');
+      setUseBy('');
+      setUseByTouched(false);
+      lowAt.reset('');
+    }
   };
 
   const setGroupLowAt = (g: StockGroup, value: string) =>
@@ -347,7 +351,7 @@ export const KitchenStockPage: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">
-                      {g.category} · {useByText(g.nextExpiry)}
+                      {g.category} · {formatUseByText(g.nextExpiry)}
                       {g.batches.length > 1 ? ` · ${g.batches.length} batches` : ''}
                     </p>
                   </div>
@@ -420,7 +424,7 @@ const BatchRow: React.FC<{
   batch: StockItem;
   onChange: (id: string, patch: Partial<StockItem>) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
-  run: (fn: () => Promise<unknown>, okText?: string) => Promise<void>;
+  run: (fn: () => Promise<unknown>, okText?: string) => Promise<boolean>;
 }> = ({ batch, onChange, onRemove, run }) => {
   const status = batchStatus(batch);
   const step = stepFor(batch.unit);

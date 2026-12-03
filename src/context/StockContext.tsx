@@ -288,6 +288,7 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const plannerStock = useCallback(
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- useFirstItems is a pure kitchen-stock helper, not a React hook
     () => ({ stockOnHand: stockOnHand(stockRef.current), useFirst: useFirstItems(stockRef.current) }),
     []
   );

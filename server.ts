@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chowieHealth, handleChowieChat } from './server/chowie.js';
+import { handleDeleteAccount } from './server/account.js';
 import { extractClientIp, MAX_CHOWIE_BODY_BYTES } from './server/chowieSecurity.js';
 
 // Local server for `npm run dev` / `npm start`. On Vercel the same Chowie
@@ -12,22 +13,54 @@ import { extractClientIp, MAX_CHOWIE_BODY_BYTES } from './server/chowieSecurity.
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+export const PRODUCTION_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+].join('; ');
+
 async function startServer() {
   const PORT = Number(process.env.PORT || 3000);
   const isProduction = process.env.NODE_ENV === 'production';
   const app = express();
   app.disable('x-powered-by');
 
+  const cspHeader = isProduction
+    ? PRODUCTION_CSP
+    : PRODUCTION_CSP.replace(
+        "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+        "connect-src 'self' https://*.supabase.co wss://*.supabase.co ws://localhost:* ws://127.0.0.1:*"
+      );
+
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    res.setHeader('Content-Security-Policy', cspHeader);
     next();
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(chowieHealth());
+  });
+
+  app.post('/api/account/delete', async (req: Request, res: Response) => {
+    const result = await handleDeleteAccount({
+      authorization: req.headers.authorization,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(result.status).json(result.json);
   });
 
   app.post(

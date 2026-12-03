@@ -50,6 +50,7 @@ export interface UserProfile {
   householdChildren: number;
   defaultBudgetNgn: number;
   defaultDurationDays: number;
+  defaultSelectedDays?: string[];
   pantryItems: string[];
   allergies: string[];
   dislikes: string[];

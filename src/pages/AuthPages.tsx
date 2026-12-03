@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Lock, Mail, Sparkles } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
+import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { useAuth } from '../context/AuthContext';
 
 export const LoginPage: React.FC = () => {
@@ -195,6 +196,11 @@ export const LoginPage: React.FC = () => {
               >
                 Continue with Google
               </button>
+
+              <p className="text-[11px] text-center text-[var(--ck-text-muted)]">
+                Your data is protected under Nigeria&apos;s NDPA 2023.{' '}
+                <PrivacyNoticeTrigger label="Read Privacy Notice" className="font-semibold text-[var(--ck-primary)] hover:underline" />
+              </p>
             </div>
           </div>
         </div>
@@ -398,6 +404,12 @@ export const RegisterPage: React.FC = () => {
               >
                 Sign up with Google
               </button>
+
+              <p className="text-[11px] text-center text-[var(--ck-text-muted)]">
+                By creating an account, you acknowledge our{' '}
+                <PrivacyNoticeTrigger label="NDPA 2023 Privacy Notice" className="font-semibold text-[var(--ck-primary)] hover:underline" />
+                . You can delete your account and data anytime.
+              </p>
             </div>
           </div>
         </div>

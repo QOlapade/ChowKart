@@ -8,7 +8,7 @@
  * finished loading, takes one seed from it, and keeps that seed for the life
  * of the page: later profile updates never replace what the user has typed.
  */
-import { clampPlanDays } from './planningDays.js';
+import { clampPlanDays, dayLabelsFor } from './planningDays.js';
 import type { DietType, UserProfile } from '../types/chowkart';
 
 export type PlannerSeed = {
@@ -17,6 +17,7 @@ export type PlannerSeed = {
   children: number;
   budgetNgn: number;
   days: number;
+  selectedDays: string[];
   state: string;
   area: string;
   marketId: string | undefined;
@@ -37,12 +38,14 @@ export const PLANNER_FALLBACK = {
 } as const;
 
 export function plannerSeedFromProfile(profile: UserProfile | null | undefined): PlannerSeed {
+  const days = clampPlanDays(profile?.defaultDurationDays || PLANNER_FALLBACK.days);
   return {
     uid: profile?.uid ?? null,
     adults: profile?.householdAdults || PLANNER_FALLBACK.adults,
     children: profile?.householdChildren || PLANNER_FALLBACK.children,
     budgetNgn: profile?.defaultBudgetNgn || PLANNER_FALLBACK.budgetNgn,
-    days: clampPlanDays(profile?.defaultDurationDays || PLANNER_FALLBACK.days),
+    days,
+    selectedDays: dayLabelsFor(days, profile?.defaultSelectedDays),
     state: profile?.locationState || PLANNER_FALLBACK.state,
     area: profile?.locationArea || PLANNER_FALLBACK.area,
     marketId: profile?.preferredMarketId,

@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, Check, Plus, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, LocateFixed, Plus, Sparkles, Tag } from 'lucide-react';
 import {
-  COMMON_DISLIKES,
   CUSTOM_MARKET_ID,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
+import { DislikePicker } from '../components/DislikePicker';
 import { CookFromStock } from '../components/CookFromStock.js';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
@@ -27,7 +27,7 @@ import {
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
 import { nextPlannerSeed, type PlannerSeed } from '../lib/plannerSeed.js';
 import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
-import type { CookingStyle, DietType } from '../types/chowkart';
+import type { BudgetRescueOption, CookingStyle, DietType } from '../types/chowkart';
 
 /**
  * Holds the form back until the profile has loaded, then mounts it once with a
@@ -52,7 +52,7 @@ export const PlannerPage: React.FC = () => {
 
 const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
   const { user, isGuest } = useAuth();
-  const { marketPrices, createAndActivatePlan } = usePlan();
+  const { markets, marketPrices, createAndActivatePlan } = usePlan();
   const { plannerStock, stock } = useStock();
   const navigate = useNavigate();
 
@@ -78,7 +78,9 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
     ...FIGURE_LIMITS.planningDays,
     noun: 'Days',
   });
-  const [selectedDays, setSelectedDays] = useState<string[]>(() => dayLabelsFor(initialDays));
+  const [selectedDays, setSelectedDays] = useState<string[]>(() =>
+    seed.selectedDays.length > 0 ? seed.selectedDays : dayLabelsFor(initialDays)
+  );
   const durationDays = daysField.lastValid ?? initialDays;
   const {
     selectedState,
@@ -92,6 +94,11 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
     isCustomMarket,
     stateAreas: stateLocations,
     stateMarkets,
+    cheapestNearby,
+    locating,
+    locationStatus,
+    detectLocation,
+    pickCheapestNearby,
     resolvedMarketId,
     resolvedMarketName,
   } = useMarketPicker({
@@ -111,7 +118,6 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
   const [includeLogisticsBuffer, setIncludeLogisticsBuffer] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-
 
   useEffect(() => {
     setSelectedDays((prev) => dayLabelsFor(durationDays, prev));
@@ -139,7 +145,9 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
         cookingStyle,
         includeLogisticsBuffer,
       },
-      marketPrices
+      marketPrices,
+      undefined,
+      markets
     );
   }, [
     user?.uid,
@@ -161,6 +169,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
     cookingStyle,
     includeLogisticsBuffer,
     marketPrices,
+    markets,
     plannerStock,
     stock, // re-estimate when kitchen stock changes
   ]);
@@ -228,6 +237,29 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
       setPantryItems((prev) => [...prev, trimmed]);
     }
     setCustomPantryInput('');
+  };
+
+  const applyRescueOption = (opt: BudgetRescueOption) => {
+    if (opt.actionType === 'reduce_days') {
+      const nextDays = Number(opt.payload.newDurationDays);
+      if (Number.isFinite(nextDays) && nextDays >= 1) {
+        daysField.reset(nextDays);
+        setSelectedDays((prev) => dayLabelsFor(nextDays, prev));
+      }
+      return;
+    }
+    if (opt.actionType === 'switch_market') {
+      const nextMarketId = String(opt.payload.marketId || '');
+      if (nextMarketId) setMarketId(nextMarketId);
+      return;
+    }
+    if (opt.actionType === 'swap_proteins') {
+      setFocusMode('stretch_budget');
+      const excludeDislike = typeof opt.payload.excludeDislike === 'string' ? opt.payload.excludeDislike : '';
+      if (excludeDislike) {
+        setDislikes((prev) => (prev.includes(excludeDislike) ? prev : [...prev, excludeDislike]));
+      }
+    }
   };
 
   const isEmptyPreview = preview.groceryItems.length === 0 && preview.meals.length === 0;
@@ -416,7 +448,35 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
 
           {/* Section 2: Nationwide State, Market & Cooking Rhythm */}
           <section className="pt-7 space-y-4">
-            <h2 className="font-editorial text-xl font-semibold">02. State, Market &amp; Kitchen Rhythm</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-editorial text-xl font-semibold">02. State, Market &amp; Kitchen Rhythm</h2>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={locating}
+                  onClick={() => void detectLocation()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-xs font-semibold min-h-[36px] disabled:opacity-60"
+                >
+                  <LocateFixed className="w-3.5 h-3.5 text-[var(--ck-primary)]" />
+                  <span>{locating ? 'Locating…' : 'Use my location'}</span>
+                </button>
+                {cheapestNearby && (
+                  <button
+                    type="button"
+                    onClick={() => pickCheapestNearby()}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--ck-primary)]/40 bg-[var(--ck-success-bg)] text-[var(--ck-success-text)] text-xs font-semibold min-h-[36px]"
+                  >
+                    <Tag className="w-3.5 h-3.5" />
+                    <span>Cheapest nearby</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            {locationStatus && (
+              <p role="status" className="text-xs text-[var(--ck-primary)] font-medium">
+                {locationStatus}
+              </p>
+            )}
 
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
@@ -470,7 +530,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
               >
                 {stateMarkets.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} ({m.type} · {m.state} · {updatedLabel(m.id)})
+                    {m.name} ({m.type} · {m.area} · {updatedLabel(m.id)})
                   </option>
                 ))}
                 <option value={CUSTOM_MARKET_ID}>Other — Use my local market / supermarket</option>
@@ -635,25 +695,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
 
             <div>
               <p className="text-xs font-semibold mb-1.5">Dislikes</p>
-              <div className="flex flex-wrap gap-1.5">
-                {COMMON_DISLIKES.map((d) => {
-                  const active = dislikes.includes(d.id);
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => toggleVal(setDislikes, d.id)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium min-h-[34px] ${
-                        active
-                          ? 'bg-[var(--ck-accent)] text-white border-[var(--ck-accent)]'
-                          : 'border-[var(--ck-border)] bg-[var(--ck-surface)]'
-                      }`}
-                    >
-                      {d.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <DislikePicker value={dislikes} onChange={setDislikes} size="sm" />
             </div>
           </section>
         </div>
@@ -745,13 +787,41 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
               {!preview.noCompatibleMeals && preview.budgetMessage && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-[var(--ck-border)] p-4"
+                  className="rounded-xl border border-[var(--ck-border)] p-4 space-y-3"
                   style={{ backgroundColor: 'var(--ck-warn-bg)', color: 'var(--ck-warn-text)' }}
                 >
                   <div className="flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                    <p className="text-xs space-y-1">{preview.budgetMessage}</p>
+                    <p className="text-xs leading-relaxed">{preview.budgetMessage}</p>
                   </div>
+                  {preview.rescueOptions.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-black/10">
+                      <p className="text-[11px] font-bold uppercase tracking-wide">Quick budget rescue options</p>
+                      {preview.rescueOptions.map((opt) => (
+                        <div
+                          key={opt.id}
+                          className="rounded-xl bg-[var(--ck-surface)] text-[var(--ck-text)] border border-[var(--ck-border)] p-3 flex items-start justify-between gap-2.5"
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <p className="text-xs font-semibold leading-snug">{opt.title}</p>
+                            <p className="text-[11px] text-[var(--ck-text-muted)] leading-snug">{opt.description}</p>
+                            {opt.estimatedSavingsMax > 0 && (
+                              <p className="text-[11px] font-mono-num font-semibold text-[var(--ck-primary)]">
+                                Est. save {formatNaira(opt.estimatedSavingsMin)}–{formatNaira(opt.estimatedSavingsMax)}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => applyRescueOption(opt)}
+                            className="shrink-0 px-3 py-1.5 rounded-lg bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-semibold min-h-[34px]"
+                          >
+                            Apply
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

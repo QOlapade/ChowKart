@@ -22,7 +22,7 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  let rawText = '';
+  let rawText: string;
   try {
     rawText = await request.text();
   } catch {

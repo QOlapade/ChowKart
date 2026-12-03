@@ -256,6 +256,7 @@ export function suggestMealsFromStock(input: StockSuggestionInput): StockSuggest
   const allPrices = input.allPrices ?? SAMPLE_MARKET_PRICES;
   const servings = householdServings(input.householdAdults, input.householdChildren);
   const pantry = pantrySet(input.pantryItems);
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- useFirstItems is a pure kitchen-stock helper, not a React hook
   const useFirst = useFirstItems(input.stock, undefined, today);
   const emptyStock = input.stock.every((s) => availableQty(input.stock, s.itemName, s.unit, today) <= 0);
 

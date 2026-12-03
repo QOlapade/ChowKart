@@ -263,12 +263,3 @@ export function cheaperSwaps(
   }
   return out.sort((a, b) => b.saveMax - a.saveMax);
 }
-
-/** Meals that would fill a missing group, cheapest first (used to fix an unbalanced day). */
-export function mealsThatAdd(
-  group: PlateGroup,
-  pool: MealTemplate[],
-  costOf: (t: MealTemplate) => number
-): MealTemplate[] {
-  return pool.filter((t) => mealPlate(t.ingredients.map((i) => i.itemName)).has(group)).sort((a, b) => costOf(a) - costOf(b));
-}

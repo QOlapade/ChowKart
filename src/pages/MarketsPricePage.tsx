@@ -48,7 +48,7 @@ export const MarketsPricePage: React.FC = () => {
   }, [markets, stateFilter, venueFilter]);
 
   const selectedMarket =
-    visibleMarkets.find((m) => m.id === selectedMarketId) || visibleMarkets[0] || markets[0];
+    visibleMarkets.find((m) => m.id === selectedMarketId) || visibleMarkets[0] || null;
 
   const filteredPrices = useMemo(() => {
     const q = search.trim().toLowerCase();

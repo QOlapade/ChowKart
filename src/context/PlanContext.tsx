@@ -250,6 +250,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           else mergedMarkets.push(rm);
         }
         setMarkets(mergedMarkets);
+      } else {
+        setMarkets([...SAMPLE_MARKETS]);
       }
 
       if (priceRes.data && priceRes.data.length > 0) {

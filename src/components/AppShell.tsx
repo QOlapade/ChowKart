@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   CalendarDays,
@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWA';
 import { ChowKartLogo } from './ChowKartLogo';
+import { PrivacyNoticeModal } from './PrivacyNoticeModal';
 
 const PRIMARY_NAV = [
   { to: '/home', label: 'Kitchen', icon: Home },
@@ -42,7 +43,29 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown, { passive: true });
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [accountMenuOpen]);
 
   const initials = (profile?.fullName || 'CK')
     .split(' ')
@@ -159,9 +182,11 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
               </button>
             )}
 
-            <div className="relative">
+            <div className="relative" ref={accountMenuRef}>
               <button
                 type="button"
+                aria-expanded={accountMenuOpen}
+                aria-haspopup="menu"
                 onClick={() => setAccountMenuOpen((o) => !o)}
                 className="ck-btn-lift inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] min-h-[42px] whitespace-nowrap shrink-0"
               >
@@ -176,8 +201,8 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
 
               {accountMenuOpen && (
                 <div
+                  role="menu"
                   className="ck-panel absolute right-0 mt-2 w-64 rounded-2xl p-2 z-50"
-                  onMouseLeave={() => setAccountMenuOpen(false)}
                 >
                   <div className="px-3 py-2.5 border-b border-[var(--ck-border)]">
                     <p className="text-sm font-semibold truncate">{profile?.fullName || 'Guest Preview'}</p>
@@ -242,6 +267,17 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
                         <span>Food & Recipe Catalogue</span>
                       </Link>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setPrivacyOpen(true);
+                      }}
+                      className="flex items-center gap-2.5 w-full px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)] text-left"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-[var(--ck-primary)]" />
+                      <span>NDPA Privacy Notice</span>
+                    </button>
                   </div>
                   <div className="pt-1 border-t border-[var(--ck-border)]">
                     {isGuest ? (
@@ -321,6 +357,17 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
                 <span>My Foods & Recipes</span>
               </NavLink>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setPrivacyOpen(true);
+              }}
+              className="flex items-center gap-3 w-full px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>NDPA Privacy Notice</span>
+            </button>
           </div>
         )}
       </header>
@@ -367,9 +414,22 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         {children ?? <Outlet />}
       </main>
 
+      <footer className="no-print hidden lg:block border-t border-[var(--ck-border)] py-4 px-6 text-xs text-[var(--ck-text-muted)]">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+          <span>ChowKart — Structure makes good food effortless.</span>
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="font-semibold text-[var(--ck-primary)] hover:underline"
+          >
+            NDPA 2023 Privacy Notice
+          </button>
+        </div>
+      </footer>
+
       <nav
         aria-label="Mobile quick navigation"
-        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-2 py-1.5 grid grid-cols-6 gap-1"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-1 py-1.5 grid grid-cols-7 gap-0.5"
       >
         {[
           { to: '/home', label: 'Kitchen', icon: Home },
@@ -377,6 +437,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
           { to: '/grocery-list', label: 'List', icon: ShoppingBasket },
           { to: '/meals', label: 'Meals', icon: CalendarDays },
           { to: '/kitchen-stock', label: 'Stock', icon: Package },
+          { to: '/markets', label: 'Markets', icon: Store },
           { to: '/chowie', label: 'Chowie', icon: MessageCircleHeart },
         ].map((item) => {
           const Icon = item.icon;
@@ -385,17 +446,19 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
               key={item.to}
               to={item.to}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold min-h-[48px] transition-colors ${
+                `flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-semibold min-h-[48px] transition-colors ${
                   isActive ? 'text-[var(--ck-primary)]' : 'text-[var(--ck-text-muted)]'
                 }`
               }
             >
-              <Icon className="w-5 h-5 mb-0.5" />
-              <span>{item.label}</span>
+              <Icon className="w-[18px] h-[18px] mb-0.5" />
+              <span className="truncate max-w-full">{item.label}</span>
             </NavLink>
           );
         })}
       </nav>
+
+      <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>
   );
 };

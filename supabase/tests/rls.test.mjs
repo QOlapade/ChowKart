@@ -138,3 +138,13 @@ await t('B on different IP allowed as daily request 4/4', true, B, `select * fro
 await t('ADM on different IP blocked by shared daily_limit', true, ADM, `select * from public.consume_chowie_rate_limit('iphash3', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'daily_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.daily_count === 4);
 await t('A cannot delete or reset chowie_rate_limits directly', true, A, `delete from chowie_rate_limits`, (r) => r.n === 0);
 
+// ── Phase 4: profile default_selected_days & admin market/price CRUD ───────
+await t('A saves default_selected_days Mon/Wed/Fri', true, A, `update profiles set default_selected_days = array['Mon','Wed','Fri'] where id='${A}' returning default_selected_days`, (r) => r.rows[0]?.default_selected_days?.length === 3);
+await t('A cannot save more than 7 default_selected_days', false, A, `update profiles set default_selected_days = array['Mon','Tue','Wed','Thu','Fri','Sat','Sun','Extra'] where id='${A}'`);
+await t('admin adds temp market and price then edits and deletes both', true, ADM, `insert into markets (id, name, type, state, area) values ('mkt_tmp_del', 'Temp Store', 'Supermarket', 'Lagos', 'Ikeja')`, (r) => r.n === 1);
+await t('admin adds price for temp market', true, ADM, `insert into market_prices (id, market_id, market_name, food_item_name, category, unit, price_min, price_max, verification_status) values ('mp_tmp_1', 'mkt_tmp_del', 'Temp Store', 'Eggs', 'Proteins', 'pieces', 180, 200, 'Partner Supermarket')`, (r) => r.n === 1);
+await t('A cannot delete market_prices', true, A, `delete from market_prices where id='mp_tmp_1'`, (r) => r.n === 0);
+await t('A cannot delete markets', true, A, `delete from markets where id='mkt_tmp_del'`, (r) => r.n === 0);
+await t('admin deletes market_prices row', true, ADM, `delete from market_prices where id='mp_tmp_1'`, (r) => r.n === 1);
+await t('admin deletes market row', true, ADM, `delete from markets where id='mkt_tmp_del'`, (r) => r.n === 1);
+

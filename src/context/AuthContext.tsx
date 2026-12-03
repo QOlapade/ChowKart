@@ -10,6 +10,7 @@ import {
   type AppUser,
 } from '../lib/supabase';
 import { createAccountGuard } from '../lib/accountScope';
+import { clearAllOfflineData } from '../lib/offlineDb';
 import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
 import type { ThemeId, UserProfile } from '../types/chowkart';
@@ -35,6 +36,7 @@ interface AuthContextValue {
   passwordRecovery: boolean;
   resendVerificationEmail: () => Promise<void>;
   logout: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   saveUserProfile: (patch: Partial<UserProfile>) => Promise<void>;
   getIdToken: () => Promise<string | null>;
 }
@@ -63,6 +65,7 @@ export function buildDefaultProfile(
     householdChildren: 0,
     defaultBudgetNgn: 18000,
     defaultDurationDays: 7,
+    defaultSelectedDays: [],
     pantryItems: ['Seasoning Cubes & Salt Pack'],
     allergies: [],
     dislikes: [],
@@ -89,6 +92,7 @@ const PROFILE_KEYS: Array<keyof UserProfile> = [
   'householdChildren',
   'defaultBudgetNgn',
   'defaultDurationDays',
+  'defaultSelectedDays',
   'pantryItems',
   'allergies',
   'dislikes',
@@ -511,6 +515,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return data.session?.access_token ?? null;
   }, []);
 
+  const deleteAccount = useCallback(async () => {
+    if (!user || isGuest) {
+      throw new Error('Sign in with an email account to delete it.');
+    }
+    const token = await getIdToken();
+    if (!token) {
+      throw new Error('Your session expired. Sign in again and retry deleting your account.');
+    }
+    const res = await fetch('/api/account/delete', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const payload = (await res.json().catch(() => ({}))) as { message?: string };
+    if (!res.ok) {
+      throw new Error(payload.message || 'Could not delete your account right now.');
+    }
+    await clearAllOfflineData();
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith('chowkart_')) localStorage.removeItem(k);
+      }
+      sessionStorage.removeItem('chowkart_guest_mode');
+    } catch {
+      // ignore storage errors
+    }
+    await logout();
+  }, [getIdToken, isGuest, logout, user]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -532,6 +564,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         passwordRecovery,
         resendVerificationEmail,
         logout,
+        deleteAccount,
         saveUserProfile,
         getIdToken,
       }}
