@@ -230,12 +230,20 @@ function favouredHits(pattern: MealTemplate[]): number {
   return pattern.filter((t) => FAVOURED_MEALS.includes(t.name) || t.ownRecipe).length;
 }
 
+function quickScore(pattern: MealTemplate[]): number {
+  return pattern.filter((t) => (t.prepMinutes ?? 35) <= 25).length;
+}
+
+function batchScore(pattern: MealTemplate[]): number {
+  return pattern.filter((t) => Boolean(t.batchFriendly)).length;
+}
+
 /**
  * With the full Nigerian catalogue there are thousands of breakfast × lunch ×
  * dinner combinations, too many to price one by one. Keep a shortlist per meal
- * time: the user's own recipes, recipes using food in stock, the favourites,
- * the cheapest ones, then a spread across the price range so bigger budgets
- * still get richer dishes.
+ * time: the user's own recipes, recipes using food in stock, recipes matching
+ * the chosen cooking style / focus mode, the favourites, the cheapest ones,
+ * then a spread across the price range so bigger budgets still get richer dishes.
  */
 const SHORTLIST_PER_PERIOD = 9;
 export function shortlistMeals(
@@ -253,6 +261,11 @@ export function shortlistMeals(
   const cost = new Map(
     pool.map((t) => [t, priceMealTemplate(t, 1, effectivePantry, input.marketId, allPrices).estimatedCostMax])
   );
+  const wantQuick = input.cookingStyle === 'quick' || input.focusMode === 'quick_student';
+  const wantBatch = input.cookingStyle === 'batch';
+  const wantProtein = input.focusMode === 'high_protein';
+  const wantStretch = input.focusMode === 'stretch_budget';
+
   const keep = new Set<MealTemplate>();
   for (const period of ALL_PERIODS) {
     const options = templatesForPeriod(pool, period).sort((a, b) => (cost.get(a) || 0) - (cost.get(b) || 0) || a.name.localeCompare(b.name));
@@ -260,8 +273,19 @@ export function shortlistMeals(
     const add = (t: MealTemplate) => { if (!picked.includes(t) && picked.length < perPeriod) picked.push(t); };
     options.filter((t) => t.ownRecipe).forEach((t) => picked.push(t)); // always try the user's own
     options.filter((t) => t.ingredients.some((i) => wanted.has(i.itemName))).slice(0, 3).forEach(add);
-    options.filter((t) => FAVOURED_MEALS.includes(t.name)).forEach(add);
-    options.slice(0, 4).forEach(add); // cheapest
+    if (wantQuick) {
+      options.filter((t) => (t.prepMinutes ?? 35) <= 25).slice(0, 4).forEach(add);
+    }
+    if (wantBatch) {
+      options.filter((t) => Boolean(t.batchFriendly)).slice(0, 4).forEach(add);
+    }
+    if (wantProtein) {
+      options.filter((t) => proteinScore([t]) >= 2).slice(0, 3).forEach(add);
+    }
+    if (!wantStretch) {
+      options.filter((t) => FAVOURED_MEALS.includes(t.name)).forEach(add);
+    }
+    options.slice(0, wantStretch ? 6 : 4).forEach(add); // cheapest
     const rest = options.filter((t) => !picked.includes(t));
     const room = Math.max(0, perPeriod - picked.length);
     for (let i = 0; i < room && rest.length > 0; i++) add(rest[Math.floor(((i + 0.5) * rest.length) / room)]);
@@ -316,6 +340,8 @@ function bestConstantBasket(
   let bestRank = Number.POSITIVE_INFINITY;
   const stock = input.stockOnHand || {};
   const useFirst = input.useFirst || [];
+  const wantQuick = input.cookingStyle === 'quick' || input.focusMode === 'quick_student';
+  const wantBatch = input.cookingStyle === 'batch';
 
   for (const periods of periodOptions) {
     const patterns = enumeratePatterns(pool, periods, scope.requireBalanced);
@@ -333,11 +359,17 @@ function bestConstantBasket(
         scope.includeLogistics
       );
       if (basket.maxTotal > cap) continue;
-      // Cheapest max total wins. Ties: more favoured meals, more stock/use-first use, more protein if requested, then name order.
+      // Cheapest max total wins. Ties: more favoured meals, stock/use-first use,
+      // cookingStyle/focusMode match, then name order.
+      const prefBonus =
+        favouredHits(pattern) * 50 +
+        stockHits(pattern, stock, useFirst) * 40 +
+        (input.focusMode === 'high_protein' ? proteinScore(pattern) * 30 : 0) +
+        (wantQuick ? quickScore(pattern) * 60 : 0) +
+        (wantBatch ? batchScore(pattern) * 60 : 0);
       const rank =
         basket.maxTotal * 1e9 +
-        (1000 - favouredHits(pattern) * 50 - stockHits(pattern, stock, useFirst) * 40 - (input.focusMode === 'high_protein' ? proteinScore(pattern) * 30 : 0)) *
-          1e3 +
+        (1000 - prefBonus) * 1e3 +
         patternKey(pattern).length;
       if (rank < bestRank) {
         best = basket;
@@ -352,14 +384,24 @@ function weekScore(
   patterns: MealTemplate[][],
   maxTotal: number,
   useFirst: string[],
-  highProtein: boolean
+  input: Pick<PlannerInput, 'focusMode' | 'cookingStyle'>
 ): number {
+  const highProtein = input.focusMode === 'high_protein';
+  const stretchBudget = input.focusMode === 'stretch_budget';
+  const wantQuick = input.cookingStyle === 'quick' || input.focusMode === 'quick_student';
+  const wantBatch = input.cookingStyle === 'batch';
+
+  const varietyWeight = stretchBudget ? 2000 : wantBatch ? 3500 : 10000;
+  const costPenalty = stretchBudget ? maxTotal * 5 : maxTotal / 1000;
+
   return (
-    uniqueNames(patterns) * 10000 +
-    patterns.reduce((s, p) => s + favouredHits(p), 0) * 300 +
+    uniqueNames(patterns) * varietyWeight +
+    patterns.reduce((s, p) => s + favouredHits(p), 0) * (stretchBudget ? 100 : 300) +
     patterns.reduce((s, p) => s + stockHits(p, {}, useFirst), 0) * 500 +
-    (highProtein ? patterns.reduce((s, p) => s + proteinScore(p), 0) * 200 : 0) -
-    maxTotal / 1000
+    (highProtein ? patterns.reduce((s, p) => s + proteinScore(p), 0) * 200 : 0) +
+    (wantQuick ? patterns.reduce((s, p) => s + quickScore(p), 0) * 2500 : 0) +
+    (wantBatch ? patterns.reduce((s, p) => s + batchScore(p), 0) * 2500 : 0) -
+    costPenalty
   );
 }
 
@@ -380,7 +422,6 @@ function varyBasket(
   const candidates = enumeratePatterns(pool, periods, requireBalanced);
   if (candidates.length === 0) return base;
   const useFirst = input.useFirst || [];
-  const highProtein = input.focusMode === 'high_protein';
   const fallback = base.patternsByDay[0] || candidates[0];
   let chosen: MealTemplate[][] = dayLabels.map((_, i) => base.patternsByDay[i] || fallback);
   let current = costBasket(
@@ -413,13 +454,13 @@ function varyBasket(
   if (weekCurrent.maxTotal <= prefixCap) {
     for (let d = 0; d < weekLen; d++) {
       let bestPattern = weekChosen[d];
-      let bestScore = weekScore(weekChosen, weekCurrent.maxTotal, useFirst, highProtein);
+      let bestScore = weekScore(weekChosen, weekCurrent.maxTotal, useFirst, input);
       for (const pattern of candidates) {
         if (patternKey(pattern) === patternKey(weekChosen[d])) continue;
         const trialDays = weekChosen.map((p, i) => (i === d ? pattern : p));
         const basket = costWeek(trialDays);
         if (basket.maxTotal > prefixCap) continue;
-        const score = weekScore(trialDays, basket.maxTotal, useFirst, highProtein);
+        const score = weekScore(trialDays, basket.maxTotal, useFirst, input);
         if (score > bestScore) {
           bestScore = score;
           bestPattern = pattern;

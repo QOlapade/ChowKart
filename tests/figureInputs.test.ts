@@ -144,11 +144,13 @@ test('onboarding and planner budget/adult/child inputs no longer clamp with Math
 if (figureInput) {
   const { filterFigureText, figureError, FIGURE_LIMITS, createFigureSession } = figureInput;
 
-  test('filter keeps digits only for integer naira fields and allows one decimal for quantities', () => {
+  test('filter keeps digits only for integer naira fields (dropping pasted kobo decimals) and allows one decimal for quantities', () => {
     assert.equal(filterFigureText('₦1,000,588', FIGURE_LIMITS.budgetNgn), '1000588');
+    assert.equal(filterFigureText('₦25,000.00', FIGURE_LIMITS.budgetNgn), '25000');
+    assert.equal(filterFigureText('18,500.50', FIGURE_LIMITS.budgetNgn), '18500');
     assert.equal(filterFigureText('12e3', FIGURE_LIMITS.budgetNgn), '123');
     assert.equal(filterFigureText('-50', FIGURE_LIMITS.budgetNgn), '50');
-    assert.equal(filterFigureText('1.5', FIGURE_LIMITS.budgetNgn), '15');
+    assert.equal(filterFigureText('1.5', FIGURE_LIMITS.budgetNgn), '1');
     assert.equal(filterFigureText('1.25.5', FIGURE_LIMITS.groceryQuantity), '1.255');
     assert.equal(filterFigureText('0.25', FIGURE_LIMITS.stockQuantity), '0.25');
   });
