@@ -12,6 +12,15 @@ import {
   type CatalogRecipeRow,
   type CatalogStatus,
 } from '../lib/catalog';
+import {
+  MAX_CATALOG_NOTES_LENGTH,
+  buildFoodDietaryExclusion,
+  buildFoodUnits,
+  parseDecimalQty,
+  parseDislikeTags,
+  sanitizeCatalogNotes,
+  sanitizeDecimalInput,
+} from '../lib/catalogFormHelpers';
 import { mealPlate, PLATE_LABEL, type FoodGroup, type PlateGroup } from '../lib/nutrition';
 import { formatNaira, lookupItemPrice } from '../lib/plannerEngine';
 import type { FoodDraft, RecipeDraft } from '../context/CatalogContext';
@@ -80,15 +89,24 @@ export const FoodForm: React.FC<{
     return FOOD_CATALOG.some((f) => f.name.toLowerCase() === n);
   }, [name, initial]);
 
+  const preservedExtraUnits = useMemo(() => {
+    const active = unit.trim() || 'pieces';
+    return (initial?.supportedUnits ?? []).filter((u) => u && u !== active);
+  }, [initial, unit]);
+
   const submit = async (status: CatalogStatus) => {
     setError(null);
     const min = priceMin === '' ? null : Math.round(Number(priceMin));
     const max = priceMax === '' ? min : Math.round(Number(priceMax));
     if (name.trim().length < 2) return setError('Give the food a name.');
     if (taken) return setError(`"${name.trim()}" is already in the food list. Use that one, or pick a different name.`);
-    if (min != null && (Number.isNaN(min) || min < 0)) return setError('Prices must be numbers in naira.');
+    if ((min != null && (Number.isNaN(min) || min < 0)) || (max != null && (Number.isNaN(max) || max < 0))) {
+      return setError('Prices must be numbers in naira.');
+    }
     if (min != null && max != null && max < min) return setError('The highest price can’t be below the lowest price.');
     if (groups.length === 0) return setError('Tick at least one food group (or “Oils & fats”) so balanced-eating checks work.');
+    const { defaultUnit, supportedUnits, unitMultipliers } = buildFoodUnits(unit, initial);
+    const kindExcludes = KINDS.find((k) => k.id === kind)?.excludes ?? [];
     setBusy(true);
     try {
       await onSave({
@@ -96,16 +114,16 @@ export const FoodForm: React.FC<{
         name: name.trim(),
         localAliases: aliases.split(',').map((a) => a.trim()).filter(Boolean).slice(0, 20),
         category,
-        defaultUnit: unit.trim() || 'pieces',
-        supportedUnits: [unit.trim() || 'pieces'],
-        unitMultipliers: { [unit.trim() || 'pieces']: 1 },
+        defaultUnit,
+        supportedUnits,
+        unitMultipliers,
         allergenTags: allergens,
-        dietaryExclusion: KINDS.find((k) => k.id === kind)?.excludes ?? [],
+        dietaryExclusion: buildFoodDietaryExclusion(kindExcludes, initial?.dietaryExclusion),
         foodGroups: groups,
         shelfLifeDays: Math.max(0, Math.min(3650, Math.round(Number(shelfLife) || 0))),
         priceMin: min,
         priceMax: max,
-        notes: notes.trim() || null,
+        notes: sanitizeCatalogNotes(notes),
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save the food.');
@@ -145,6 +163,11 @@ export const FoodForm: React.FC<{
           <label className={labelCls} htmlFor="food-unit">Sold by the</label>
           <input id="food-unit" className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)} list="ck-market-units" maxLength={24} />
           <datalist id="ck-market-units">{MARKET_UNITS.map((u) => <option key={u} value={u} />)}</datalist>
+          {preservedExtraUnits.length > 0 && (
+            <p className="text-[11px] text-[var(--ck-text-muted)] mt-1">
+              Other units preserved: {preservedExtraUnits.join(', ')}
+            </p>
+          )}
         </div>
         <div>
           <label className={labelCls} htmlFor="food-pmin">Usual price per {unit || 'unit'}: lowest (₦)</label>
@@ -206,6 +229,7 @@ export const FoodForm: React.FC<{
 
 interface IngredientRow extends MealIngredientSpec {
   key: string;
+  qtyText: string;
 }
 
 const PERIODS: MealPeriod[] = ['Breakfast', 'Lunch', 'Dinner'];
@@ -214,6 +238,7 @@ const newRow = (r?: MealIngredientSpec): IngredientRow => ({
   key: `ing_${(rowSeq += 1)}`,
   itemName: r?.itemName ?? '',
   baseQty: r?.baseQty ?? 0,
+  qtyText: r && r.baseQty > 0 ? String(r.baseQty) : '',
   unit: r?.unit ?? '',
 });
 
@@ -241,6 +266,8 @@ export const RecipeForm: React.FC<{
   const [prep, setPrep] = useState(String(initial?.prepMinutes ?? 45));
   const [batch, setBatch] = useState(initial?.batchFriendly ?? false);
   const [region, setRegion] = useState(initial?.region ?? '');
+  const [dislikeTagsText, setDislikeTagsText] = useState((initial?.dislikeTags ?? []).join(', '));
+  const [notes, setNotes] = useState(initial?.notes ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -283,7 +310,7 @@ export const RecipeForm: React.FC<{
       filled.map((r) => {
         const food = findFood(r.itemName)!;
         const unit = food.supportedUnits.includes(r.unit) ? r.unit : food.defaultUnit;
-        return { itemName: food.name, baseQty: Number(r.baseQty) || 0, unit };
+        return { itemName: food.name, baseQty: parseDecimalQty(r.qtyText), unit };
       })
     );
     if (ingredients.length === 0) return setError('Add at least one ingredient with an amount.');
@@ -300,12 +327,12 @@ export const RecipeForm: React.FC<{
         cookingSteps: steps.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 30),
         dietTags: tags.dietTags,
         allergenTags: tags.allergenTags,
-        dislikeTags: [],
+        dislikeTags: parseDislikeTags(dislikeTagsText),
         budgetTier: tierForCost(summary.perPerson),
         prepMinutes: Math.max(1, Math.min(1440, Math.round(Number(prep) || 30))),
         batchFriendly: batch,
         region: region.trim() || null,
-        notes: null,
+        notes: sanitizeCatalogNotes(notes),
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save the recipe.');
@@ -376,9 +403,12 @@ export const RecipeForm: React.FC<{
                   aria-label={`Amount of ingredient ${idx + 1}`}
                   className={inputCls}
                   inputMode="decimal"
-                  value={r.baseQty ? String(r.baseQty) : ''}
+                  value={r.qtyText}
                   placeholder="1"
-                  onChange={(e) => setRow(r.key, { baseQty: Number(e.target.value.replace(/[^\d.]/g, '')) || 0 })}
+                  onChange={(e) => {
+                    const qtyText = sanitizeDecimalInput(e.target.value);
+                    setRow(r.key, { qtyText, baseQty: parseDecimalQty(qtyText) });
+                  }}
                 />
                 <select
                   aria-label={`Unit of ingredient ${idx + 1}`}
@@ -441,6 +471,30 @@ export const RecipeForm: React.FC<{
           <input type="checkbox" checked={batch} onChange={(e) => setBatch(e.target.checked)} className="w-5 h-5" />
           Keeps well for batch cooking
         </label>
+      </div>
+
+      <div className="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label className={labelCls} htmlFor="recipe-dislikes">Dislike tags (optional, comma separated)</label>
+          <input
+            id="recipe-dislikes"
+            className={inputCls}
+            value={dislikeTagsText}
+            onChange={(e) => setDislikeTagsText(e.target.value)}
+            placeholder="e.g. fish, palm oil, okro"
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="recipe-notes">Notes (optional)</label>
+          <input
+            id="recipe-notes"
+            className={inputCls}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            maxLength={MAX_CATALOG_NOTES_LENGTH}
+            placeholder="Serving tips, swaps, or family notes…"
+          />
+        </div>
       </div>
 
       {error && <p role="alert" className="text-sm text-[var(--ck-danger)]">{error}</p>}
