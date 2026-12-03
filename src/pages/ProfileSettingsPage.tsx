@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, LogOut, Palette, Plus, Sparkles } from 'lucide-react';
 import {
@@ -20,15 +20,67 @@ import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatDayCount, RHYTHM_OPTIONS, rhythmLabelFor } from '../lib/planningDays.js';
 import { normalizeHexColor, useTheme } from '../context/ThemeContext';
 import { formatNaira } from '../lib/plannerEngine';
+import {
+  resolveProfileSeedState,
+  type ProfileFormSeed,
+} from '../lib/profileSeed.js';
 import type { DietType, ThemeId } from '../types/chowkart';
 
+/**
+ * Waits until the active account's profile has finished loading before mounting
+ * the editable form. Prevents built-in defaults from overwriting real saved
+ * preferences if a user taps Save during or after a failed background load.
+ */
 export const ProfileSettingsPage: React.FC = () => {
+  const { user, profile, isGuest, profileLoading, profileError, reloadProfile } = useAuth();
+  const expectedUid = user ? user.uid : isGuest ? 'guest' : null;
+  const seedRef = useRef<ProfileFormSeed | null>(null);
+  const state = resolveProfileSeedState(seedRef.current, {
+    profile,
+    profileLoading,
+    expectedUid,
+    defaultArea: 'Ikeja / Ojodu / Berger',
+    defaultPantry: [],
+    allowFallbackWithoutProfile: isGuest,
+  });
+  seedRef.current = state.seed;
+
+  if (state.status === 'loading') {
+    return (
+      <p role="status" className="text-sm text-[var(--ck-text-muted)] py-10 text-center">
+        Loading your profile preferences…
+      </p>
+    );
+  }
+
+  if (state.status === 'error' || !state.seed) {
+    return (
+      <div className="ck-panel rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4">
+        <p className="font-editorial text-xl font-bold">Could not load your saved profile</p>
+        <p className="text-sm text-[var(--ck-text-muted)]">
+          {profileError || 'We could not fetch your saved settings from ChowKart right now. Please retry before making edits so nothing gets overwritten.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => void reloadProfile()}
+          className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]"
+        >
+          Retry loading profile
+        </button>
+      </div>
+    );
+  }
+
+  return <ProfileSettingsForm key={state.seed.uid} seed={state.seed} />;
+};
+
+const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const { user, profile, isGuest, saveUserProfile, logout } = useAuth();
   const { theme, customColor, setTheme, setCustomTheme } = useTheme();
   const { plans, activePlan, setActivePlanId } = usePlan();
   const navigate = useNavigate();
 
-  const [fullName, setFullName] = useState(profile?.fullName || '');
+  const [fullName, setFullName] = useState(seed.fullName);
   const {
     selectedState,
     changeState,
@@ -42,32 +94,32 @@ export const ProfileSettingsPage: React.FC = () => {
     resolvedArea,
     resolvedCity,
   } = useMarketPicker({
-    initialState: profile?.locationState || 'Lagos',
-    initialArea: profile?.locationArea || 'Ikeja / Ojodu / Berger',
-    initialMarketId: profile?.preferredMarketId,
+    initialState: seed.locationState,
+    initialArea: seed.locationArea,
+    initialMarketId: seed.preferredMarketId,
     allowCustom: false,
   });
   const updatedLabel = useMarketUpdatedLabel();
   const adultsField = useFigureInput({
-    initial: profile?.householdAdults || 1,
+    initial: seed.householdAdults,
     ...FIGURE_LIMITS.householdAdults,
     noun: 'Adults',
   });
   const childrenField = useFigureInput({
-    initial: profile?.householdChildren || 0,
+    initial: seed.householdChildren,
     ...FIGURE_LIMITS.householdChildren,
     noun: 'Children',
   });
   const budget = useFigureInput({
-    initial: profile?.defaultBudgetNgn || 18000,
+    initial: seed.defaultBudgetNgn,
     ...FIGURE_LIMITS.budgetNgn,
     noun: 'Budget',
   });
-  const [durationDays, setDurationDays] = useState(profile?.defaultDurationDays || 7);
-  const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
-  const [allergies, setAllergies] = useState<string[]>(profile?.allergies || []);
-  const [dislikes, setDislikes] = useState<string[]>(profile?.dislikes || []);
-  const [pantryItems, setPantryItems] = useState<string[]>(profile?.pantryItems || []);
+  const [durationDays, setDurationDays] = useState(seed.defaultDurationDays);
+  const [dietType, setDietType] = useState<DietType>(seed.dietType);
+  const [allergies, setAllergies] = useState<string[]>(seed.allergies);
+  const [dislikes, setDislikes] = useState<string[]>(seed.dislikes);
+  const [pantryItems, setPantryItems] = useState<string[]>(seed.pantryItems);
   const [customPantryInput, setCustomPantryInput] = useState('');
   const [hexDraft, setHexDraft] = useState(customColor);
   const [saving, setSaving] = useState(false);

@@ -36,9 +36,10 @@ import type { CookingStyle, DietType } from '../types/chowkart';
  * what the user has typed.
  */
 export const PlannerPage: React.FC = () => {
-  const { profile, profileLoading } = useAuth();
+  const { user, isGuest, profile, profileLoading } = useAuth();
+  const expectedUid = user ? user.uid : isGuest ? 'guest' : null;
   const seedRef = useRef<PlannerSeed | null>(null);
-  seedRef.current = nextPlannerSeed(seedRef.current, { profile, profileLoading });
+  seedRef.current = nextPlannerSeed(seedRef.current, { profile, profileLoading, expectedUid });
   if (!seedRef.current) {
     return (
       <p role="status" className="text-sm text-[var(--ck-text-muted)] py-10 text-center">
@@ -46,7 +47,7 @@ export const PlannerPage: React.FC = () => {
       </p>
     );
   }
-  return <PlannerForm seed={seedRef.current} />;
+  return <PlannerForm key={seedRef.current.uid ?? 'fallback'} seed={seedRef.current} />;
 };
 
 const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {

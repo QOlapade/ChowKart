@@ -85,12 +85,13 @@ export const AdminPricesPage: React.FC = () => {
 
   const syncMarketLastUpdated = async (marketId: string, currentLastUpdated: string | undefined, nextDate: string) => {
     if (!nextDate || (currentLastUpdated && nextDate <= currentLastUpdated)) return;
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('markets')
       .update({ last_updated: nextDate })
-      .eq('id', marketId);
-    if (error) {
-      console.warn('Could not bump market last_updated:', error.message);
+      .eq('id', marketId)
+      .select('id');
+    if (error || !data || data.length === 0) {
+      console.warn('Could not bump market last_updated:', error?.message || 'market row not found in DB');
     }
   };
 
@@ -99,6 +100,14 @@ export const AdminPricesPage: React.FC = () => {
     status: 'approved' | 'rejected' | 'flagged'
   ) => {
     try {
+      const matchedMarket = status === 'approved' ? findMatchingMarket(c.marketName, markets) : undefined;
+      if (status === 'approved' && !matchedMarket) {
+        setStatusMsg(
+          `Cannot approve yet: no onboarded store or market matches "${c.marketName}". Onboard it in the "Onboard Partner Store" tab first.`
+        );
+        return;
+      }
+
       const modRes = await supabase
         .from('price_contributions')
         .update({ moderation_status: status })
@@ -107,32 +116,45 @@ export const AdminPricesPage: React.FC = () => {
       assertDbMutation(modRes, 'update', 'price_contributions', { exactRows: 1 });
       setContributions((prev) => prev.map((x) => (x.id === c.id ? { ...x, moderationStatus: status } : x)));
 
-      if (status === 'approved') {
-        const matchedMarket =
-          markets.find((m) => m.name.toLowerCase() === c.marketName.toLowerCase()) || markets[0];
-        const priceId = `vp_${c.id}`;
+      if (status === 'approved' && matchedMarket) {
+        const trimmedItem = c.itemName.trim();
+        const existing = findExistingPriceForMarket(matchedMarket.id, trimmedItem);
+        const catalogItem = FOOD_CATALOG.find((f) => normalizeFoodKey(f.name) === normalizeFoodKey(trimmedItem));
+        const { previousPriceAvg, priceTrend } = computePriceTrend(
+          c.priceMin,
+          c.priceMax,
+          c.unit,
+          existing,
+          catalogItem
+        );
+        const priceId =
+          existing && !isSamplePrice(existing)
+            ? existing.id
+            : canonicalMarketPriceId(matchedMarket.id, trimmedItem);
+
         const priceRes = await supabase
           .from('market_prices')
           .upsert(
             toRow({
               id: priceId,
               marketId: matchedMarket.id,
-              marketName: c.marketName,
-              locationArea: c.locationArea,
-              foodItemName: c.itemName,
-              category: c.category || 'Grains & Staples',
+              marketName: matchedMarket.name,
+              locationArea: c.locationArea || `${matchedMarket.area}, ${matchedMarket.state}`,
+              foodItemName: catalogItem?.name || trimmedItem,
+              category: c.category || catalogItem?.category || 'Grains & Staples',
               unit: c.unit,
               priceMin: c.priceMin,
               priceMax: c.priceMax,
-              previousPriceAvg: null,
-              priceTrend: 'stable',
+              previousPriceAvg,
+              priceTrend,
               verificationStatus: 'Verified Price',
-              sourceLabel: `Verified Price · ${c.marketName}`,
+              sourceLabel: `Verified Price · ${matchedMarket.name}`,
               recordedAt: c.dateObserved,
             })
           )
           .select('id');
         assertDbMutation(priceRes, 'save', 'market_prices', { exactRows: 1 });
+        await syncMarketLastUpdated(matchedMarket.id, matchedMarket.lastUpdated, c.dateObserved);
         await refreshMarketsAndPrices();
       }
       setStatusMsg(`Submission for ${c.itemName} marked as ${status}.`);
@@ -171,20 +193,21 @@ export const AdminPricesPage: React.FC = () => {
             marketId: mkt.id,
             marketName: mkt.name,
             locationArea: `${mkt.area}, ${mkt.state}`,
-            foodItemName: itemName.trim(),
+            foodItemName: canonicalName,
             category,
             unit,
-            priceMin: priceMin.value!,
-            priceMax: Math.max(priceMin.value!, priceMax.value!),
-            previousPriceAvg: null,
-            priceTrend: 'stable',
+            priceMin: safeMin,
+            priceMax: safeMax,
+            previousPriceAvg,
+            priceTrend,
             verificationStatus,
             sourceLabel: `${verificationStatus} · ${mkt.name}`,
-            recordedAt: new Date().toISOString().slice(0, 10),
+            recordedAt: saveDate,
           })
         )
         .select('id');
       assertDbMutation(res, 'save', 'market_prices', { exactRows: 1 });
+      await syncMarketLastUpdated(mkt.id, mkt.lastUpdated, saveDate);
       await refreshMarketsAndPrices();
       setItemName('');
       setStatusMsg(

@@ -12,6 +12,7 @@ import { clampPlanDays } from './planningDays.js';
 import type { DietType, UserProfile } from '../types/chowkart';
 
 export type PlannerSeed = {
+  uid?: string | null;
   adults: number;
   children: number;
   budgetNgn: number;
@@ -37,6 +38,7 @@ export const PLANNER_FALLBACK = {
 
 export function plannerSeedFromProfile(profile: UserProfile | null | undefined): PlannerSeed {
   return {
+    uid: profile?.uid ?? null,
     adults: profile?.householdAdults || PLANNER_FALLBACK.adults,
     children: profile?.householdChildren || PLANNER_FALLBACK.children,
     budgetNgn: profile?.defaultBudgetNgn || PLANNER_FALLBACK.budgetNgn,
@@ -53,14 +55,32 @@ export function plannerSeedFromProfile(profile: UserProfile | null | undefined):
 
 /**
  * The seed to render the form with, or null while the profile is still loading.
- * Once a seed exists it is returned unchanged: it is never re-derived from a
- * newer profile.
+ * Once a seed exists for the active account it is returned unchanged: it is
+ * never re-derived from a newer profile update. If the active account changes
+ * (`expectedUid`), the stale seed is discarded and re-seeded once loaded.
  */
 export function nextPlannerSeed(
   current: PlannerSeed | null,
-  input: { profile: UserProfile | null | undefined; profileLoading: boolean }
+  input: {
+    profile: UserProfile | null | undefined;
+    profileLoading: boolean;
+    expectedUid?: string | null;
+  }
 ): PlannerSeed | null {
-  if (current) return current;
-  if (input.profileLoading) return null;
-  return plannerSeedFromProfile(input.profile);
+  const { profile, profileLoading, expectedUid } = input;
+  const accountChanged =
+    expectedUid !== undefined &&
+    current !== null &&
+    current.uid !== expectedUid;
+
+  if (current && !accountChanged) return current;
+  if (profileLoading) return null;
+  if (expectedUid && expectedUid !== 'guest' && profile && profile.uid !== expectedUid) {
+    return null;
+  }
+  const seed = plannerSeedFromProfile(profile);
+  if (expectedUid !== undefined && seed.uid === null) {
+    return { ...seed, uid: expectedUid };
+  }
+  return seed;
 }

@@ -21,6 +21,8 @@ interface AuthContextValue {
   isAdmin: boolean;
   authReady: boolean;
   profileLoading: boolean;
+  profileError: string | null;
+  reloadProfile: () => Promise<void>;
   enterGuestMode: () => void;
   exitGuestMode: () => void;
   /** Resolves to true when the user must confirm their email before signing in. */
@@ -123,6 +125,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAdmin, setIsAdmin] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [passwordRecovery, setPasswordRecovery] = useState(false);
 
   // Keep the latest theme in a ref so loading a profile doesn't re-run auth effects.
@@ -172,6 +175,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProfile(buildDefaultProfile('guest', 'Guest Preview', '', t, c));
       }
       setIsAdmin(false);
+      setProfileError(null);
       setProfileLoading(false);
     }
   }, [isGuest, user, applyTheme]);
@@ -183,6 +187,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!authGuardRef.current.isLatestLoad(ticket)) return;
 
       setProfileLoading(true);
+      setProfileError(null);
       try {
         const [{ data: row, error }, { data: adminRow }] = await Promise.all([
           supabase.from('profiles').select('*').eq('id', appUser.uid).maybeSingle(),
@@ -198,6 +203,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const loaded = profileFromRow(row);
           if (loaded.uid !== appUser.uid || !authGuardRef.current.isLatestLoad(ticket)) return;
           setProfile(loaded);
+          setProfileError(null);
           applyTheme(loaded);
           return;
         }
@@ -216,9 +222,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!authGuardRef.current.isLatestLoad(ticket)) return;
         throwDbError(insertError, 'create', 'profiles');
         setProfile(initial);
+        setProfileError(null);
       } catch (err) {
         if (authGuardRef.current.isLatestLoad(ticket)) {
           console.error(err);
+          setProfileError(
+            err instanceof Error ? err.message : 'Could not load your saved profile right now.'
+          );
         }
       } finally {
         if (authGuardRef.current.isLatestLoad(ticket)) {
@@ -256,6 +266,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(null);
         setIsAdmin(false);
         setPasswordRecovery(false);
+        setProfileError(null);
         if (!guest) setProfile(null);
         setAuthReady(true);
         setProfileLoading(false);
@@ -270,6 +281,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Immediately invalidate previous account requests and clear previous profile/admin state.
         authGuardRef.current.setScope(appUser.uid);
         setProfile(null);
+        setProfileError(null);
         setIsAdmin(false);
         setProfileLoading(true);
       }
@@ -366,6 +378,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       });
       if (error) throw error;
+      if (data.session && data.user) {
+        setProfile(null);
+        setProfileError(null);
+        setProfileLoading(true);
+      }
       // No session means Supabase is waiting for the user to confirm their email.
       return { needsEmailConfirmation: !data.session };
     },
@@ -373,9 +390,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const loginWithEmail = useCallback(async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (error) throw error;
-  }, []);
+    if (data.user && data.user.id !== profile?.uid) {
+      // Close any microtask gap before onAuthStateChange fires so routes and forms
+      // wait for the incoming account's profile instead of flashing defaults.
+      setProfile(null);
+      setProfileError(null);
+      setProfileLoading(true);
+    }
+  }, [profile?.uid]);
+
+  const reloadProfile = useCallback(async () => {
+    if (!user) return;
+    await loadProfile(user);
+  }, [loadProfile, user]);
 
   const loginWithGoogle = useCallback(async () => {
     const { error } = await supabase.auth.signInWithOAuth({
@@ -415,6 +444,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsGuest(false);
     setUser(null);
     setProfile(null);
+    setProfileError(null);
     setIsAdmin(false);
     setPasswordRecovery(false);
     setProfileLoading(false);
@@ -453,6 +483,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (ticket.scope !== user.uid) return;
+      if (profileLoading || !profile || profile.uid !== user.uid) {
+        throw new Error('Your profile is still loading. Please wait a moment and try again.');
+      }
       const clean = cleanProfilePatch(patch);
       // Show the change straight away; roll back only if still on the same account.
       let previous: UserProfile | null = null;
@@ -470,7 +503,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw err;
       }
     },
-    [applyTheme, isGuest, user]
+    [applyTheme, isGuest, profile, profileLoading, user]
   );
 
   const getIdToken = useCallback(async () => {
@@ -487,6 +520,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAdmin,
         authReady,
         profileLoading,
+        profileError,
+        reloadProfile,
         enterGuestMode,
         exitGuestMode,
         registerWithEmail,
