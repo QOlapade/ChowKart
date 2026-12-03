@@ -132,6 +132,8 @@ export const NIGERIAN_LOCATIONS = [
 export const DEFAULT_MARKET_ID = 'mkt_mile12_lagos';
 /** Select-box value for "Other — enter my local market". Never saved as a market id. */
 export const CUSTOM_MARKET_ID = 'custom_market';
+/** Date of the latest review of the built-in sample baseline price ranges. */
+export const BASELINE_PRICE_DATE = '2026-12-03';
 
 export const SAMPLE_MARKETS: Market[] = [
   {
@@ -144,7 +146,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 6,
-    lastUpdated: '2026-11-26',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_shoprite_ikeja',
@@ -156,7 +158,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 1,
-    lastUpdated: '2026-11-26',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_prince_ebeano_lekki',
@@ -168,7 +170,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 1,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_spar_vi',
@@ -180,7 +182,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 1,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_hubmart_yaba',
@@ -192,7 +194,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 2,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_tejuosho_yaba',
@@ -204,7 +206,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 4,
-    lastUpdated: '2026-11-24',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_market_square_festac',
@@ -216,7 +218,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 1,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_jendol_abule_egba',
@@ -228,7 +230,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 1,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_iyana_iba',
@@ -240,7 +242,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 4,
-    lastUpdated: '2026-11-24',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_bokku_lagos',
@@ -252,7 +254,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 2,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_wuse_abuja',
@@ -264,7 +266,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 4,
-    lastUpdated: '2026-11-26',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_next_cash_abuja',
@@ -276,7 +278,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 1,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_sahad_abuja',
@@ -288,7 +290,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 1,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_mile1_ph',
@@ -300,7 +302,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 3,
-    lastUpdated: '2026-11-24',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_market_square_ph',
@@ -312,7 +314,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 1,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_bodija_ibadan',
@@ -324,7 +326,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 4,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_shoprite_ibadan',
@@ -336,7 +338,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 1,
-    lastUpdated: '2026-11-25',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_sabon_gari_kano',
@@ -348,7 +350,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 4,
-    lastUpdated: '2026-11-24',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_ogbete_enugu',
@@ -360,7 +362,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 3,
-    lastUpdated: '2026-11-24',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_new_benin_edo',
@@ -372,7 +374,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 2,
-    lastUpdated: '2026-11-24',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_barnawa_kaduna',
@@ -384,7 +386,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 2,
-    lastUpdated: '2026-11-23',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
   {
     id: 'mkt_onitsha_anambra',
@@ -396,7 +398,7 @@ export const SAMPLE_MARKETS: Market[] = [
     partnerStatus: 'Baseline',
     isVerified: true,
     verifiedVendorsCount: 3,
-    lastUpdated: '2026-11-24',
+    lastUpdated: BASELINE_PRICE_DATE,
   },
 ];
 

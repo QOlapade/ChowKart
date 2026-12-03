@@ -175,7 +175,7 @@ function scoreMeal(
     const shortfall = Math.max(0, need.qty - have);
     const quantity = roundPracticalQty(shortfall, need.unit);
     const price = lookupItemPrice(need.itemName, input.marketId, need.unit, allPrices);
-    const priceStale = isOlderThan14Days(price.priceUpdatedAt);
+    const priceStale = isOlderThan14Days(price.priceUpdatedAt, today);
     missing.push({
       itemName: need.itemName,
       neededQty: Math.round(shortfall * 100) / 100,
