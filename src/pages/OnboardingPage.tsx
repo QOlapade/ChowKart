@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, Palette, Plus, Sparkles, Users } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
@@ -20,15 +20,72 @@ import { FigureInput } from '../components/FigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatDayCount, RHYTHM_OPTIONS, rhythmLabelFor } from '../lib/planningDays.js';
 import { formatNaira } from '../lib/plannerEngine';
+import {
+  resolveProfileSeedState,
+  type ProfileFormSeed,
+} from '../lib/profileSeed.js';
 import type { DietType } from '../types/chowkart';
 
+/**
+ * Waits until the active account's profile has finished loading before mounting
+ * the onboarding wizard so saved values (such as name from registration) are
+ * pre-filled and never overwritten with empty defaults.
+ */
 export const OnboardingPage: React.FC = () => {
-  const { profile, saveUserProfile } = useAuth();
+  const { user, profile, isGuest, profileLoading, profileError, reloadProfile } = useAuth();
+  const expectedUid = user ? user.uid : isGuest ? 'guest' : null;
+  const seedRef = useRef<ProfileFormSeed | null>(null);
+  const state = resolveProfileSeedState(seedRef.current, {
+    profile,
+    profileLoading,
+    expectedUid,
+    defaultArea: '',
+    defaultPantry: ['Seasoning Cubes & Salt Pack'],
+    allowFallbackWithoutProfile: isGuest,
+  });
+  seedRef.current = state.seed;
+
+  if (state.status === 'loading') {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 gap-4">
+        <ChowKartLogo />
+        <p role="status" className="text-sm text-[var(--ck-text-muted)]">
+          Loading your account details…
+        </p>
+      </div>
+    );
+  }
+
+  if (state.status === 'error' || !state.seed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="ck-panel rounded-3xl p-8 max-w-lg w-full text-center space-y-4">
+          <p className="font-editorial text-xl font-bold">Could not load your profile</p>
+          <p className="text-sm text-[var(--ck-text-muted)]">
+            {profileError || 'Please retry loading your account details before completing setup.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => void reloadProfile()}
+            className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px]"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return <OnboardingForm key={state.seed.uid} seed={state.seed} />;
+};
+
+const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
+  const { saveUserProfile } = useAuth();
   const { theme, customColor, setTheme, setCustomTheme } = useTheme();
   const navigate = useNavigate();
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
-  const [fullName, setFullName] = useState(profile?.fullName || '');
+  const [fullName, setFullName] = useState(seed.fullName);
   const {
     selectedState,
     changeState,
@@ -46,26 +103,26 @@ export const OnboardingPage: React.FC = () => {
     resolvedArea,
     resolvedCity,
   } = useMarketPicker({
-    initialState: profile?.locationState || 'Lagos',
-    initialArea: profile?.locationArea || '',
-    initialMarketId: profile?.preferredMarketId,
+    initialState: seed.locationState,
+    initialArea: seed.locationArea,
+    initialMarketId: seed.preferredMarketId,
   });
   const updatedLabel = useMarketUpdatedLabel();
 
-  const [adults, setAdults] = useState(profile?.householdAdults || 1);
-  const [children, setChildren] = useState(profile?.householdChildren || 0);
+  const [adults, setAdults] = useState(seed.householdAdults);
+  const [children, setChildren] = useState(seed.householdChildren);
   const budget = useFigureInput({
-    initial: profile?.defaultBudgetNgn || 18000,
+    initial: seed.defaultBudgetNgn,
     ...FIGURE_LIMITS.budgetNgn,
     noun: 'Budget',
   });
-  const [durationDays, setDurationDays] = useState(profile?.defaultDurationDays || 7);
+  const [durationDays, setDurationDays] = useState(seed.defaultDurationDays);
 
-  const [dietType, setDietType] = useState<DietType>(profile?.dietType || 'none');
-  const [allergies, setAllergies] = useState<string[]>(profile?.allergies || []);
-  const [dislikes, setDislikes] = useState<string[]>(profile?.dislikes || []);
+  const [dietType, setDietType] = useState<DietType>(seed.dietType);
+  const [allergies, setAllergies] = useState<string[]>(seed.allergies);
+  const [dislikes, setDislikes] = useState<string[]>(seed.dislikes);
   const [pantryItems, setPantryItems] = useState<string[]>(
-    profile?.pantryItems || ['Seasoning Cubes & Salt Pack']
+    seed.pantryItems.length > 0 ? seed.pantryItems : ['Seasoning Cubes & Salt Pack']
   );
   const [customPantryInput, setCustomPantryInput] = useState('');
   const [hexDraft, setHexDraft] = useState(customColor);

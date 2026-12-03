@@ -15,6 +15,7 @@ import {
   type AccountScope,
 } from '../lib/accountScope';
 import { planCooking, restoreCooking } from '../lib/kitchenStock';
+import { annotateStockPantry } from '../lib/listFirst';
 import { mergeMarketPrices } from '../lib/marketPrices';
 import { useStock } from './StockContext';
 import {
@@ -968,18 +969,31 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const acctTicket = planGuardRef.current.captureAccount();
       const previousMeals = meals;
       const previousItems = groceryItems;
+      const { stockOnHand } = plannerStock();
+      const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
+      const annotatedMeals = nextMeals.map((m) => ({ ...m }));
+      annotateStockPantry(
+        annotatedMeals,
+        templateByName,
+        plan.pantryItems || [],
+        stockOnHand,
+        plan.marketId,
+        marketPrices
+      );
+
       const nextItems = buildGroceryFromMeals(
         plan.id,
         plan.userId,
-        nextMeals,
-        new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t])),
+        annotatedMeals,
+        templateByName,
         plan.pantryItems || [],
         plan.marketId,
         marketPrices,
-        groceryItems
+        groceryItems,
+        stockOnHand
       );
 
-      setMeals(nextMeals);
+      setMeals(annotatedMeals);
       setGroceryItems(nextItems);
 
       try {
@@ -989,7 +1003,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
             dbDeleteChildren(
               'meals',
               plan.id,
-              meals.filter((old) => !nextMeals.some((m) => m.id === old.id)).map((old) => old.id),
+              meals.filter((old) => !annotatedMeals.some((m) => m.id === old.id)).map((old) => old.id),
               user.uid
             ),
             dbDeleteChildren(
@@ -1000,7 +1014,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ),
           ]);
           await Promise.all([
-            dbUpsert('meals', nextMeals, 'plan_id,id'),
+            dbUpsert('meals', annotatedMeals, 'plan_id,id'),
             dbUpsert('grocery_items', nextItems, 'plan_id,id'),
           ]);
         }
@@ -1014,7 +1028,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw err;
       }
     },
-    [groceryItems, isGuest, isOnline, marketPrices, meals, persistPlanTotals, user]
+    [groceryItems, isGuest, isOnline, marketPrices, meals, persistPlanTotals, plannerStock, user]
   );
 
   const replacePlannedMeal = useCallback(
@@ -1095,6 +1109,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const dayLabel = dayMeals[0]?.dayLabel || `Day ${dayIndex + 1}`;
       const fresh = generatePlan(
         {
+          ...plannerStock(),
           userId: activePlan.userId,
           totalBudget: activePlan.totalBudget,
           durationDays: 1,
@@ -1124,7 +1139,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextMeals = [...remaining, ...rotatedMeals].sort((a, b) => a.dayIndex - b.dayIndex);
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
-    [activePlan, marketPrices, meals, syncMealsAndGroceries]
+    [activePlan, marketPrices, meals, plannerStock, syncMealsAndGroceries]
   );
 
   const regenerateEntirePlan = useCallback(

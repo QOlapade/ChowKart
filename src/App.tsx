@@ -72,9 +72,13 @@ const PublicOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) 
 };
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isGuest, authReady } = useAuth();
+  const { user, isGuest, authReady, profile, profileLoading } = useAuth();
   if (!authReady && !isGuest) return <FullScreenLoader />;
+  if (user && profileLoading) return <FullScreenLoader />;
   if (!user && !isGuest) return <Navigate to="/welcome" replace />;
+  if (user && profile && !profile.onboardingCompleted) {
+    return <Navigate to="/onboarding" replace />;
+  }
   return (
     <Suspense fallback={<FullScreenLoader />}>
       <AppShell>
@@ -85,8 +89,9 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 };
 
 const OnboardingRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isGuest, authReady } = useAuth();
+  const { user, isGuest, authReady, profileLoading } = useAuth();
   if (!authReady && !isGuest) return <FullScreenLoader />;
+  if (user && profileLoading) return <FullScreenLoader />;
   if (!user && !isGuest) return <Navigate to="/welcome" replace />;
   return <Suspense fallback={<FullScreenLoader />}>{children}</Suspense>;
 };
