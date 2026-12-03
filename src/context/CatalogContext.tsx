@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import { fromRow, supabase, toRow } from '../lib/supabase';
+import { createAccountGuard } from '../lib/accountScope';
 import {
   applyCatalog,
   catalogVersion,
@@ -59,6 +60,7 @@ function readCache(): { foods: CatalogFoodRow[]; recipes: CatalogRecipeRow[] } |
 export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isGuest, isAdmin } = useAuth();
   const uid = user && !isGuest ? user.uid : null;
+  const catalogGuardRef = useRef(createAccountGuard(uid));
   // Start from the copy saved on this device, so plans work offline and on first paint.
   const [cached] = useState(() => {
     const c = readCache();
@@ -70,6 +72,15 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [version, setVersion] = useState(catalogVersion());
   const [loading, setLoading] = useState(true);
 
+  // Immediately strip any previous account's private/unapproved items on account change.
+  useEffect(() => {
+    if (catalogGuardRef.current.currentScope() !== uid) {
+      catalogGuardRef.current.setScope(uid);
+      setFoods((prev) => prev.filter((r) => r.status === 'approved'));
+      setRecipes((prev) => prev.filter((r) => r.status === 'approved'));
+    }
+  }, [uid]);
+
   // Keep the shared food/recipe lists in step with what this person may use.
   useEffect(() => {
     applyCatalog(usableFor(foods, uid), usableFor(recipes, uid));
@@ -77,12 +88,17 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [foods, recipes, uid]);
 
   const refresh = useCallback(async () => {
+    if (catalogGuardRef.current.currentScope() !== uid) {
+      catalogGuardRef.current.setScope(uid);
+    }
+    const ticket = catalogGuardRef.current.beginLoad(uid);
     setLoading(true);
     try {
       const [f, r] = await Promise.all([
         supabase.from('catalog_foods').select('*').order('name'),
         supabase.from('catalog_recipes').select('*').order('name'),
       ]);
+      if (!catalogGuardRef.current.isLatestLoad(ticket)) return;
       if (f.error || r.error) throw f.error || r.error;
       const nextFoods = (f.data || []).map((row) => fromRow<CatalogFoodRow>(row));
       const nextRecipes = (r.data || []).map((row) => fromRow<CatalogRecipeRow>(row));
@@ -98,9 +114,13 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
         /* storage full or blocked: the catalogue still works for this visit */
       }
     } catch (e) {
-      console.error('Could not load the food catalogue; using the saved copy.', e);
+      if (catalogGuardRef.current.isLatestLoad(ticket)) {
+        console.error('Could not load the food catalogue; using the saved copy.', e);
+      }
     } finally {
-      setLoading(false);
+      if (catalogGuardRef.current.isLatestLoad(ticket)) {
+        setLoading(false);
+      }
     }
   }, [uid]);
 
@@ -110,46 +130,60 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const saveFood = useCallback(async (draft: FoodDraft, id?: string) => {
     if (!uid) throw new Error('Sign in to add your own foods.');
+    const ticket = catalogGuardRef.current.captureAccount();
     const row = toRow({ ...draft, name: draft.name.trim() }, READ_ONLY);
     const res = id
       ? await supabase.from('catalog_foods').update(row).eq('id', id).select().single()
       : await supabase.from('catalog_foods').insert(row).select().single();
     friendly(res.error, 'save the food');
     const saved = fromRow<CatalogFoodRow>(res.data as Record<string, unknown>);
-    setFoods((prev) => [...prev.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
+    if (catalogGuardRef.current.isSameAccount(ticket)) {
+      setFoods((prev) => [...prev.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
+    }
     return saved;
   }, [uid]);
 
   const saveRecipe = useCallback(async (draft: RecipeDraft, id?: string) => {
     if (!uid) throw new Error('Sign in to add your own recipes.');
+    const ticket = catalogGuardRef.current.captureAccount();
     const row = toRow({ ...draft, name: draft.name.trim() }, READ_ONLY);
     const res = id
       ? await supabase.from('catalog_recipes').update(row).eq('id', id).select().single()
       : await supabase.from('catalog_recipes').insert(row).select().single();
     friendly(res.error, 'save the recipe');
     const saved = fromRow<CatalogRecipeRow>(res.data as Record<string, unknown>);
-    setRecipes((prev) => [...prev.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
+    if (catalogGuardRef.current.isSameAccount(ticket)) {
+      setRecipes((prev) => [...prev.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
+    }
     return saved;
   }, [uid]);
 
   const deleteFood = useCallback(async (id: string) => {
+    const ticket = catalogGuardRef.current.captureAccount();
     const { error } = await supabase.from('catalog_foods').delete().eq('id', id);
     friendly(error, 'delete the food');
-    setFoods((prev) => prev.filter((x) => x.id !== id));
+    if (catalogGuardRef.current.isSameAccount(ticket)) {
+      setFoods((prev) => prev.filter((x) => x.id !== id));
+    }
   }, []);
 
   const deleteRecipe = useCallback(async (id: string) => {
+    const ticket = catalogGuardRef.current.captureAccount();
     const { error } = await supabase.from('catalog_recipes').delete().eq('id', id);
     friendly(error, 'delete the recipe');
-    setRecipes((prev) => prev.filter((x) => x.id !== id));
+    if (catalogGuardRef.current.isSameAccount(ticket)) {
+      setRecipes((prev) => prev.filter((x) => x.id !== id));
+    }
   }, []);
 
   const review = useCallback(async (kind: 'food' | 'recipe', id: string, status: CatalogStatus, note?: string) => {
+    const ticket = catalogGuardRef.current.captureAccount();
     const table = kind === 'food' ? 'catalog_foods' : 'catalog_recipes';
     const patch: Record<string, unknown> = { status };
     if (note !== undefined) patch.review_note = note.trim() || null;
     const res = await supabase.from(table).update(patch).eq('id', id).select().single();
     friendly(res.error, status === 'approved' ? 'publish it' : 'update it');
+    if (!catalogGuardRef.current.isSameAccount(ticket)) return;
     if (kind === 'food') {
       const saved = fromRow<CatalogFoodRow>(res.data as Record<string, unknown>);
       setFoods((prev) => prev.map((x) => (x.id === id ? saved : x)));

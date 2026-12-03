@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { supabase, supabaseConfigured, throwDbError, toAppUser, toRow, fromRow, type AppUser } from '../lib/supabase';
+import { createAccountGuard } from '../lib/accountScope';
 import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
 import type { ThemeId, UserProfile } from '../types/chowkart';
@@ -119,6 +120,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const themeRef = useRef({ theme, customColor });
   themeRef.current = { theme, customColor };
 
+  // Monotonic guard preventing stale background profile/admin loads or rollbacks
+  // from a previous account from overwriting the active account's state.
+  const authGuardRef = useRef(createAccountGuard(isGuest ? 'guest' : null));
+  const loadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelScheduledProfileLoad = useCallback(() => {
+    if (loadTimerRef.current !== null) {
+      clearTimeout(loadTimerRef.current);
+      loadTimerRef.current = null;
+    }
+  }, []);
+
   const applyTheme = useCallback(
     (p: Pick<UserProfile, 'themePreference' | 'customThemeColor'>) => {
       if (p.themePreference === 'custom' && p.customThemeColor) setCustomTheme(p.customThemeColor);
@@ -129,36 +142,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     if (isGuest && !user) {
+      if (authGuardRef.current.currentScope() !== 'guest') {
+        authGuardRef.current.setScope('guest');
+      }
+      const { theme: t, customColor: c } = themeRef.current;
       try {
         const raw = localStorage.getItem(GUEST_PROFILE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as UserProfile;
-          setProfile(parsed);
-          applyTheme(parsed);
+          if (parsed && parsed.uid === 'guest') {
+            setProfile(parsed);
+            applyTheme(parsed);
+          } else {
+            setProfile(buildDefaultProfile('guest', 'Guest Preview', '', t, c));
+          }
         } else {
-          setProfile(buildDefaultProfile('guest', 'Guest Preview', '', theme, customColor));
+          setProfile(buildDefaultProfile('guest', 'Guest Preview', '', t, c));
         }
       } catch {
-        setProfile(buildDefaultProfile('guest', 'Guest Preview', '', theme, customColor));
+        setProfile(buildDefaultProfile('guest', 'Guest Preview', '', t, c));
       }
+      setIsAdmin(false);
       setProfileLoading(false);
     }
-  }, [isGuest, user, applyTheme, theme, customColor]);
+  }, [isGuest, user, applyTheme]);
 
   /** Load (or, if the sign-up trigger hasn't run yet, create) the user's profile. */
   const loadProfile = useCallback(
     async (appUser: AppUser) => {
+      const ticket = authGuardRef.current.beginLoad(appUser.uid);
+      if (!authGuardRef.current.isLatestLoad(ticket)) return;
+
       setProfileLoading(true);
       try {
         const [{ data: row, error }, { data: adminRow }] = await Promise.all([
           supabase.from('profiles').select('*').eq('id', appUser.uid).maybeSingle(),
           supabase.from('admins').select('user_id').eq('user_id', appUser.uid).maybeSingle(),
         ]);
+        // Abort if the user switched accounts or logged out while requests were in flight.
+        if (!authGuardRef.current.isLatestLoad(ticket)) return;
+
         setIsAdmin(Boolean(adminRow));
         throwDbError(error, 'read', 'profiles');
 
         if (row) {
           const loaded = profileFromRow(row);
+          if (loaded.uid !== appUser.uid || !authGuardRef.current.isLatestLoad(ticket)) return;
           setProfile(loaded);
           applyTheme(loaded);
           return;
@@ -175,13 +204,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const { error: insertError } = await supabase
           .from('profiles')
           .upsert(toRow({ ...initial, id: initial.uid }, ['uid']), { onConflict: 'id', ignoreDuplicates: true });
+        if (!authGuardRef.current.isLatestLoad(ticket)) return;
         throwDbError(insertError, 'create', 'profiles');
         setProfile(initial);
       } catch (err) {
-        console.error(err);
+        if (authGuardRef.current.isLatestLoad(ticket)) {
+          console.error(err);
+        }
       } finally {
-        setProfileLoading(false);
-        setAuthReady(true);
+        if (authGuardRef.current.isLatestLoad(ticket)) {
+          setProfileLoading(false);
+          setAuthReady(true);
+        }
       }
     },
     [applyTheme]
@@ -194,19 +228,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
+    let disposed = false;
     let currentUid: string | null = null;
 
     const handleSession = (sessionUser: import('@supabase/supabase-js').User | null) => {
+      if (disposed) return;
+
       if (!sessionUser) {
+        cancelScheduledProfileLoad();
         currentUid = null;
-        setUser(null);
-        setIsAdmin(false);
         let guest = false;
         try {
           guest = sessionStorage.getItem('chowkart_guest_mode') === 'true';
         } catch {
           // ignore
         }
+        authGuardRef.current.setScope(guest ? 'guest' : null);
+        setUser(null);
+        setIsAdmin(false);
+        setPasswordRecovery(false);
         if (!guest) setProfile(null);
         setAuthReady(true);
         setProfileLoading(false);
@@ -214,6 +254,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const appUser = toAppUser(sessionUser);
+      const switchedAccount = currentUid !== appUser.uid;
+      if (switchedAccount) {
+        cancelScheduledProfileLoad();
+        currentUid = appUser.uid;
+        // Immediately invalidate previous account requests and clear previous profile/admin state.
+        authGuardRef.current.setScope(appUser.uid);
+        setProfile(null);
+        setIsAdmin(false);
+        setProfileLoading(true);
+      }
+
       setUser(appUser);
       setIsGuest(false);
       try {
@@ -221,11 +272,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch {
         // ignore
       }
+
       // Token refreshes fire this too; only reload the profile for a new user.
-      if (currentUid !== appUser.uid) {
-        currentUid = appUser.uid;
+      if (switchedAccount) {
         // Run outside the auth callback (Supabase advises against awaiting in it).
-        setTimeout(() => void loadProfile(appUser), 0);
+        loadTimerRef.current = setTimeout(() => {
+          loadTimerRef.current = null;
+          if (!disposed) void loadProfile(appUser);
+        }, 0);
       }
     };
 
@@ -234,34 +288,59 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       handleSession(session?.user ?? null);
     });
 
-    return () => sub.subscription.unsubscribe();
-  }, [loadProfile]);
+    return () => {
+      disposed = true;
+      cancelScheduledProfileLoad();
+      sub.subscription.unsubscribe();
+    };
+  }, [loadProfile, cancelScheduledProfileLoad]);
 
   const enterGuestMode = useCallback(() => {
+    cancelScheduledProfileLoad();
+    authGuardRef.current.setScope('guest');
+    setIsAdmin(false);
     setIsGuest(true);
+    setProfileLoading(false);
     try {
       sessionStorage.setItem('chowkart_guest_mode', 'true');
     } catch {
       // ignore
     }
-    const initial = buildDefaultProfile('guest', 'Guest Preview', '', theme, customColor);
-    setProfile(initial);
+    const { theme: t, customColor: c } = themeRef.current;
+    let nextProfile: UserProfile | null = null;
     try {
-      localStorage.setItem(GUEST_PROFILE_KEY, JSON.stringify(initial));
+      const raw = localStorage.getItem(GUEST_PROFILE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as UserProfile;
+        if (parsed && parsed.uid === 'guest') nextProfile = parsed;
+      }
     } catch {
       // ignore
     }
-  }, [theme, customColor]);
+    if (!nextProfile) {
+      nextProfile = buildDefaultProfile('guest', 'Guest Preview', '', t, c);
+      try {
+        localStorage.setItem(GUEST_PROFILE_KEY, JSON.stringify(nextProfile));
+      } catch {
+        // ignore
+      }
+    }
+    setProfile(nextProfile);
+  }, [cancelScheduledProfileLoad]);
 
   const exitGuestMode = useCallback(() => {
+    cancelScheduledProfileLoad();
+    authGuardRef.current.setScope(null);
     setIsGuest(false);
     setProfile(null);
+    setIsAdmin(false);
+    setProfileLoading(false);
     try {
       sessionStorage.removeItem('chowkart_guest_mode');
     } catch {
       // ignore
     }
-  }, []);
+  }, [cancelScheduledProfileLoad]);
 
   const registerWithEmail = useCallback(
     async (fullName: string, email: string, password: string) => {
@@ -321,27 +400,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user]);
 
   const logout = useCallback(async () => {
+    cancelScheduledProfileLoad();
+    authGuardRef.current.setScope(null);
+    const hadUser = Boolean(user);
     setIsGuest(false);
+    setUser(null);
+    setProfile(null);
+    setIsAdmin(false);
+    setPasswordRecovery(false);
+    setProfileLoading(false);
     try {
       sessionStorage.removeItem('chowkart_guest_mode');
     } catch {
       // ignore
     }
-    if (user) await supabase.auth.signOut();
-    setProfile(null);
-  }, [user]);
+    if (hadUser) await supabase.auth.signOut();
+  }, [cancelScheduledProfileLoad, user]);
 
   const saveUserProfile = useCallback(
     async (patch: Partial<UserProfile>) => {
+      const ticket = authGuardRef.current.captureAccount();
       applyTheme({
         themePreference: patch.themePreference as ThemeId,
         customThemeColor: patch.customThemeColor,
       });
 
       if (isGuest || !user) {
+        if (!authGuardRef.current.isSameAccount(ticket)) return;
+        const { theme: t, customColor: c } = themeRef.current;
         setProfile((prev) => {
           const next = {
-            ...(prev || buildDefaultProfile('guest', 'Guest Preview', '', theme, customColor)),
+            ...(prev || buildDefaultProfile('guest', 'Guest Preview', '', t, c)),
             ...patch,
           };
           try {
@@ -354,20 +443,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
+      if (ticket.scope !== user.uid) return;
       const clean = cleanProfilePatch(patch);
-      // Show the change straight away; roll back if the save fails.
+      // Show the change straight away; roll back only if still on the same account.
       let previous: UserProfile | null = null;
       setProfile((prev) => {
         previous = prev;
-        return prev ? { ...prev, ...clean } : prev;
+        return prev && prev.uid === user.uid ? { ...prev, ...clean } : prev;
       });
       const { error } = await supabase.from('profiles').update(toRow(clean)).eq('id', user.uid);
       if (error) {
-        setProfile(previous);
+        if (authGuardRef.current.isSameAccount(ticket)) {
+          setProfile(previous);
+        }
         throwDbError(error, 'update', 'profiles');
       }
     },
-    [applyTheme, isGuest, theme, customColor, user]
+    [applyTheme, isGuest, user]
   );
 
   const getIdToken = useCallback(async () => {
