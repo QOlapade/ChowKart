@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Apple, Beef, Check, Leaf, Wheat } from 'lucide-react';
 import { usePlan } from '../context/PlanContext';
 import { useAuth } from '../context/AuthContext';
-import { formatNaira } from '../lib/plannerEngine';
+import { formatNaira, formatQtyUnit } from '../lib/plannerEngine';
 import {
   affordableChoices,
   cheaperSwaps,
@@ -38,7 +38,7 @@ export const DayBalanceStrip: React.FC = () => {
   if (days.length === 0) return null;
   const balanced = days.filter((d) => d.balanced).length;
   const tipFor = (g: PlateGroup) => {
-    const pick = cheapest.find((c) => (g === 'protein' ? c.group === 'protein' : c.group === 'vegFruit'));
+    const pick = cheapest.find((c) => c.group === g);
     return pick ? `add ${pick.portion} (about ${formatNaira(pick.costPerPortion)})` : null;
   };
 
@@ -145,7 +145,7 @@ export const CheaperSwapsCard: React.FC = () => {
           <li key={s.fromItem} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--ck-border)] p-3">
             <div className="flex-1 min-w-[200px] text-sm">
               <p className="font-semibold">
-                {short(s.fromItem)} → {s.quantity} {s.unit} {short(s.toItem)}
+                {short(s.fromItem)} → {formatQtyUnit(s.quantity, s.unit)} {short(s.toItem)}
               </p>
               <p className="text-xs text-[var(--ck-text-muted)]">
                 {s.why} Save about {formatNaira(s.saveMin)}–{formatNaira(s.saveMax)}.

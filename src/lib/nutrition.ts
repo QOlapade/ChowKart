@@ -1,7 +1,7 @@
 import { FOOD_CATALOG, SAMPLE_MARKET_PRICES } from '../data/nigerianCatalog.js';
 import type { DietType, FoodCatalogItem, GroceryItem, MarketPrice, MealTemplate, PlannedMeal } from '../types/chowkart';
 import { checkFoodSafety } from './dietarySafety.js';
-import { lookupItemPrice } from './plannerEngine.js';
+import { lookupItemPrice, roundPracticalQty } from './plannerEngine.js';
 
 /**
  * Balanced eating, the simple way: every day should include
@@ -138,9 +138,19 @@ const PORTION: Record<string, { qty: number; unit: string; label: string }> = {
   'Ripe Plantain': { qty: 0.2, unit: 'bunch', label: '1 plantain' },
 };
 
+/** Affordable staple energy portions for days missing an energy food. */
+const ENERGY_PORTION: Record<string, { qty: number; unit: string; label: string }> = {
+  'Garri (Ijebu / Yellow)': { qty: 0.25, unit: 'derica', label: '¼ derica garri' },
+  'Rice (Local / Long Grain)': { qty: 0.25, unit: 'derica', label: '¼ derica rice' },
+  'Ogi / Akamu (Fresh Pap Wrap)': { qty: 1, unit: 'sachet', label: '1 wrap pap (ogi)' },
+  'Agege / Sliced Bread (Loaf)': { qty: 0.25, unit: 'pieces', label: 'a few slices of bread' },
+  'Yam (Medium Tuber)': { qty: 0.25, unit: 'tuber', label: '¼ tuber yam' },
+  'Spaghetti (500g Pack)': { qty: 0.35, unit: 'pack', label: 'a portion of spaghetti' },
+};
+
 export interface PortionCost {
   itemName: string;
-  group: 'protein' | 'vegFruit';
+  group: PlateGroup;
   portion: string;
   /** Mid-range price of one portion at the user's market. */
   costPerPortion: number;
@@ -157,7 +167,7 @@ export function foodAllowed(
   return checkFoodSafety(itemName, { dietType, allergies, dislikes }, extraFoods).safe;
 }
 
-/** Proteins and vegetables/fruit the person can eat, cheapest portion first, at their market. */
+/** Energy foods, proteins and vegetables/fruit the person can eat, cheapest portion first, at their market. */
 export function affordableChoices(
   marketId: string,
   dietType: DietType,
@@ -166,14 +176,20 @@ export function affordableChoices(
   allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
 ): PortionCost[] {
   const out: PortionCost[] = [];
-  for (const [itemName, p] of Object.entries(PORTION)) {
-    if (!foodAllowed(itemName, dietType, allergies, dislikes)) continue;
-    const groups = groupsOf(itemName);
-    const group = groups.includes('protein') ? 'protein' : groups.includes('vegetables') || groups.includes('fruit') ? 'vegFruit' : null;
-    if (!group) continue;
+  const pushChoice = (itemName: string, p: { qty: number; unit: string; label: string }, group: PlateGroup) => {
+    if (!foodAllowed(itemName, dietType, allergies, dislikes)) return;
     const price = lookupItemPrice(itemName, marketId, p.unit, allPrices);
     const mid = (price.unitPriceMin + price.unitPriceMax) / 2;
     out.push({ itemName, group, portion: p.label, costPerPortion: Math.round((mid * p.qty) / 10) * 10 });
+  };
+  for (const [itemName, p] of Object.entries(PORTION)) {
+    const groups = groupsOf(itemName);
+    const group = groups.includes('protein') ? 'protein' : groups.includes('vegetables') || groups.includes('fruit') ? 'vegFruit' : null;
+    if (!group) continue;
+    pushChoice(itemName, p, group);
+  }
+  for (const [itemName, p] of Object.entries(ENERGY_PORTION)) {
+    pushChoice(itemName, p, 'energy');
   }
   return out.sort((a, b) => a.costPerPortion - b.costPerPortion);
 }
@@ -222,7 +238,7 @@ export function cheaperSwaps(
     if (!best) continue;
     const to = PORTION[best.itemName];
     const qtyRaw = portions * to.qty;
-    const quantity = ['pieces', 'sachet'].includes(to.unit) ? Math.max(1, Math.ceil(qtyRaw)) : Math.max(0.25, Math.ceil(qtyRaw * 4) / 4);
+    const quantity = roundPracticalQty(qtyRaw, to.unit);
     const price = lookupItemPrice(best.itemName, marketId, to.unit, allPrices);
     const newMin = Math.round(quantity * price.unitPriceMin);
     const newMax = Math.round(quantity * price.unitPriceMax);
