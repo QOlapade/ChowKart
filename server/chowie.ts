@@ -1,14 +1,27 @@
 /**
  * Chowie AI chat: shared by the Vercel function (api/chowie/chat.ts) and the
- * local dev server (server.ts). Every request needs a signed-in Supabase user
- * and is rate limited, so the OpenAI key can't be drained by strangers.
- *
- * Rate limits are kept in memory. On Vercel each warm instance keeps its own
- * counts, so they are a speed bump, not a hard cap: also set a monthly spend
- * limit on the OpenAI key.
+ * local dev server (server.ts). Every request needs a verified Supabase user,
+ * strict payload validation, and an atomic shared Postgres rate limit
+ * (`public.consume_chowie_rate_limit`) so limits hold across all serverless
+ * instances and servers.
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadChowieContext, userScopedClient, type ChowieUserContext } from './chowieContext.js';
+import {
+  ALLOWED_MEMORY_CATEGORIES,
+  consumeSharedRateLimit,
+  extractBearerJwt,
+  getRateLimitConfig,
+  hashIpKey,
+  isInvalidAuthFlood,
+  isValidUuid,
+  recordInvalidAuthAttempt,
+  sanitizeProposedActions,
+  validateChowieBody,
+  type RateLimitConfig,
+  type RateLimitDecision,
+} from './chowieSecurity.js';
 
 export interface ChowieRequest {
   authorization: string | undefined | null;
@@ -19,57 +32,53 @@ export interface ChowieRequest {
 export interface ChowieResult {
   status: number;
   json: Record<string, unknown>;
+  headers?: Record<string, string>;
 }
 
-const RATE_WINDOW_MS = 10 * 60 * 1000;
-const MAX_REQUESTS_PER_USER = Number(process.env.CHOWIE_MAX_PER_USER_PER_10MIN || 20);
-const MAX_REQUESTS_PER_IP = Number(process.env.CHOWIE_MAX_PER_IP_PER_10MIN || 40);
-const MAX_REQUESTS_PER_DAY = Number(process.env.CHOWIE_DAILY_LIMIT || 2000);
-
-const requestLog = new Map<string, number[]>();
-let dailyCount = 0;
-let dailyWindowStart = Date.now();
-
-function isRateLimited(key: string, limit: number, now: number): boolean {
-  if (requestLog.size > 5000) {
-    for (const [k, times] of requestLog) {
-      if (times.every((t) => now - t >= RATE_WINDOW_MS)) requestLog.delete(k);
-    }
-  }
-  const recent = (requestLog.get(key) || []).filter((t) => now - t < RATE_WINDOW_MS);
-  if (recent.length >= limit) {
-    requestLog.set(key, recent);
-    return true;
-  }
-  recent.push(now);
-  requestLog.set(key, recent);
-  return false;
+export interface ChowieDeps {
+  verifyToken?: (token: string) => Promise<{ status: 'ok'; user: { id: string; email?: string } } | { status: 'invalid' } | { status: 'unconfigured' }>;
+  createDbClient?: (token: string) => SupabaseClient | null;
+  consumeRateLimit?: (
+    db: SupabaseClient | null,
+    opts: { userId: string; ipKey: string; config: RateLimitConfig }
+  ) => Promise<RateLimitDecision>;
+  loadContext?: typeof loadChowieContext;
+  callAi?: typeof callOpenAi;
+  env?: NodeJS.ProcessEnv;
 }
 
-function isDailyCapReached(now: number): boolean {
-  if (now - dailyWindowStart >= 24 * 60 * 60 * 1000) {
-    dailyWindowStart = now;
-    dailyCount = 0;
-  }
-  if (dailyCount >= MAX_REQUESTS_PER_DAY) return true;
-  dailyCount += 1;
-  return false;
-}
+const AUTH_TIMEOUT_MS = 8000;
+const OPENAI_TIMEOUT_MS = 15000;
 
-/** Checks a Supabase access token with Supabase Auth; returns the user or null. */
-async function verifySupabaseToken(token: string): Promise<{ id: string; email?: string } | null> {
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !key || !token) return null;
+/** Checks a Supabase access token with Supabase Auth; distinguishes unconfigured server vs invalid token. */
+async function verifySupabaseToken(
+  token: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<
+  | { status: 'ok'; user: { id: string; email?: string } }
+  | { status: 'invalid' }
+  | { status: 'unconfigured' }
+> {
+  const url = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
+  const key = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY;
+  if (!url || !key) return { status: 'unconfigured' };
+  if (!token) return { status: 'invalid' };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
   try {
     const res = await fetch(`${url.replace(/\/$/, '')}/auth/v1/user`, {
       headers: { apikey: key, Authorization: `Bearer ${token}` },
+      signal: controller.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { status: 'invalid' };
     const user = (await res.json()) as { id?: string; email?: string };
-    return user.id ? { id: user.id, email: user.email } : null;
-  } catch {
-    return null;
+    return user.id ? { status: 'ok', user: { id: user.id, email: user.email } } : { status: 'invalid' };
+  } catch (err) {
+    console.error('Supabase token verification failed:', err instanceof Error ? err.message : err);
+    return { status: 'invalid' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -292,12 +301,22 @@ RECENT CHATS (other conversations, oldest first):
 ${recent}`;
 }
 
-const fail = (status: number, error: string, message: string): ChowieResult => ({
+const BASE_HEADERS: Record<string, string> = {
+  'Cache-Control': 'no-store',
+};
+
+const fail = (
+  status: number,
+  error: string,
+  message: string,
+  extraHeaders?: Record<string, string>
+): ChowieResult => ({
   status,
   json: { error, message },
+  headers: extraHeaders ? { ...BASE_HEADERS, ...extraHeaders } : { ...BASE_HEADERS },
 });
 
-interface OpenAiOutput {
+export interface OpenAiOutput {
   id?: string;
   output_text?: string;
   output?: Array<{
@@ -309,34 +328,60 @@ interface OpenAiOutput {
   }>;
 }
 
-async function callOpenAi(payload: Record<string, unknown>, key: string): Promise<OpenAiOutput | null> {
-  const base = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
-  const res = await fetch(`${base}/responses`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    console.error('OpenAI Responses API error:', res.status, (await res.text()).slice(0, 500));
-    return null;
+type OpenAiCallResult =
+  | { ok: true; data: OpenAiOutput }
+  | { ok: false; kind: 'timeout' | 'rate_limited' | 'upstream' };
+
+async function callOpenAi(
+  payload: Record<string, unknown>,
+  key: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<OpenAiCallResult> {
+  const base = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OPENAI_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${base}/responses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      console.error('OpenAI Responses API error:', res.status, (await res.text()).slice(0, 500));
+      return { ok: false, kind: res.status === 429 ? 'rate_limited' : 'upstream' };
+    }
+    return { ok: true, data: (await res.json()) as OpenAiOutput };
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === 'AbortError';
+    console.error(
+      isTimeout ? 'OpenAI Responses API timed out' : 'OpenAI Responses API request failed:',
+      err instanceof Error ? err.message : err
+    );
+    return { ok: false, kind: isTimeout ? 'timeout' : 'upstream' };
+  } finally {
+    clearTimeout(timer);
   }
-  return (await res.json()) as OpenAiOutput;
 }
 
 function readOutput(data: OpenAiOutput) {
   let text = data.output_text || '';
-  const calls: Array<{ callId: string; name: string; args: Record<string, unknown> }> = [];
+  const calls: Array<{ callId: string; name: string; args: Record<string, unknown>; rawArguments: string }> = [];
   for (const item of data.output || []) {
     if (item.type === 'message' && Array.isArray(item.content) && !data.output_text) {
       for (const c of item.content) if (c.type === 'output_text' && c.text) text += c.text;
     }
     if (item.type === 'function_call' && item.name && item.arguments) {
       try {
-        calls.push({
-          callId: item.call_id || `call_${Date.now()}_${calls.length}`,
-          name: item.name,
-          args: JSON.parse(item.arguments) as Record<string, unknown>,
-        });
+        const parsed = JSON.parse(item.arguments);
+        if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+          calls.push({
+            callId: item.call_id || `call_${Date.now()}_${calls.length}`,
+            name: item.name,
+            args: parsed as Record<string, unknown>,
+            rawArguments: item.arguments,
+          });
+        }
       } catch {
         // ignore malformed tool arguments
       }
@@ -345,61 +390,115 @@ function readOutput(data: OpenAiOutput) {
   return { text: text.trim(), calls };
 }
 
-export async function handleChowieChat(req: ChowieRequest): Promise<ChowieResult> {
-  const openAiKey = process.env.OPENAI_API_KEY;
-  const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): Promise<ChowieResult> {
+  const env = deps?.env ?? process.env;
+  const openAiKey = env.OPENAI_API_KEY;
+  const model = env.OPENAI_MODEL || 'gpt-4o-mini';
 
   if (!openAiKey) {
-    return fail(503, 'OPENAI_API_KEY_MISSING', 'Chowie is not connected yet because OPENAI_API_KEY is not set on the server.');
+    return fail(503, 'OPENAI_API_KEY_MISSING', 'Chowie is temporarily unavailable right now. Please try again later.');
   }
 
-  const now = Date.now();
-  if (isRateLimited(`ip:${req.ip || 'unknown'}`, MAX_REQUESTS_PER_IP, now)) {
-    return fail(429, 'RATE_LIMITED', 'Chowie is getting a lot of questions from this network. Please wait a few minutes and try again.');
+  const ipKey = hashIpKey(req.ip || 'unknown', env);
+
+  // Defense-in-depth burst throttle against invalid/brute-forced tokens before hitting Supabase Auth.
+  if (isInvalidAuthFlood(ipKey)) {
+    return fail(
+      429,
+      'RATE_LIMITED',
+      'Too many failed sign-in attempts from this network. Please wait a minute and try again.',
+      { 'Retry-After': '60' }
+    );
   }
 
-  const authHeader = req.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token) {
-    return fail(401, 'SIGN_IN_REQUIRED', 'Please sign in or create a free account to chat with Chowie.');
+  // 1. Validate Bearer JWT structure before calling Supabase Auth.
+  const bearer = extractBearerJwt(req.authorization);
+  if (!bearer.ok) {
+    if (bearer.code === 'INVALID_AUTH_TOKEN') recordInvalidAuthAttempt(ipKey);
+    return fail(401, bearer.code, bearer.message);
   }
 
-  const verifiedUser = await verifySupabaseToken(token);
-  if (!verifiedUser) {
+  // 2. Verify JWT with Supabase Auth.
+  const verify = deps?.verifyToken ?? ((t: string) => verifySupabaseToken(t, env));
+  const authResult = await verify(bearer.token);
+  if (authResult.status === 'unconfigured') {
+    console.error('Chowie auth error: SUPABASE_URL or SUPABASE_ANON_KEY is not configured.');
+    return fail(503, 'AUTH_SERVICE_UNCONFIGURED', 'Chowie is temporarily unavailable right now. Please try again later.');
+  }
+  if (authResult.status !== 'ok') {
+    recordInvalidAuthAttempt(ipKey);
     return fail(401, 'INVALID_AUTH_TOKEN', 'Your session could not be verified. Please sign in again.');
   }
+  const verifiedUser = authResult.user;
 
-  if (isRateLimited(`uid:${verifiedUser.id}`, MAX_REQUESTS_PER_USER, now)) {
-    return fail(429, 'RATE_LIMITED', 'You have sent Chowie a lot of messages in a short time. Please wait a few minutes and try again.');
+  // 3. Strictly validate the request payload BEFORE consuming shared rate-limit quota.
+  const validated = validateChowieBody(req.body);
+  if (!validated.ok) {
+    return fail(validated.status, validated.error, validated.message);
+  }
+  const { messages: sanitizedMessages, activePlanId, threadId } = validated.data;
+
+  // 4. Enforce shared Postgres-backed rate limits across all server instances.
+  const db = deps?.createDbClient ? deps.createDbClient(bearer.token) : userScopedClient(bearer.token);
+  const rateLimitConfig = getRateLimitConfig(env);
+  const checkRateLimit =
+    deps?.consumeRateLimit ??
+    ((client: SupabaseClient | null, opts: { userId: string; ipKey: string; config: RateLimitConfig }) =>
+      consumeSharedRateLimit(client, { ...opts, env }));
+
+  const decision = await checkRateLimit(db, {
+    userId: verifiedUser.id,
+    ipKey,
+    config: rateLimitConfig,
+  });
+
+  if (!decision.allowed) {
+    const retryHeaders =
+      decision.retryAfterSeconds > 0 ? { 'Retry-After': String(decision.retryAfterSeconds) } : undefined;
+
+    if (decision.reason === 'user_limit') {
+      return fail(
+        429,
+        'RATE_LIMITED',
+        'You have sent Chowie a lot of messages in a short time. Please wait a few minutes and try again.',
+        retryHeaders
+      );
+    }
+    if (decision.reason === 'ip_limit') {
+      return fail(
+        429,
+        'RATE_LIMITED',
+        'Chowie is getting a lot of questions from this network. Please wait a few minutes and try again.',
+        retryHeaders
+      );
+    }
+    if (decision.reason === 'daily_limit') {
+      return fail(
+        503,
+        'DAILY_LIMIT_REACHED',
+        'Chowie has reached its daily limit. Please try again tomorrow.',
+        retryHeaders
+      );
+    }
+    return fail(
+      503,
+      'RATE_LIMIT_UNAVAILABLE',
+      'Chowie is temporarily busy verifying service limits. Please try again shortly.',
+      retryHeaders
+    );
   }
 
-  if (isDailyCapReached(now)) {
-    return fail(503, 'DAILY_LIMIT_REACHED', 'Chowie has reached its daily limit. Please try again tomorrow.');
-  }
-
-  const body = (req.body || {}) as {
-    messages?: Array<{ role: 'user' | 'assistant'; content: string }>;
-    activePlanId?: unknown;
-    threadId?: unknown;
+  // 5. Load user-scoped context using the caller's own Supabase JWT (RLS enforced).
+  const loadCtx = deps?.loadContext ?? loadChowieContext;
+  let ctx: ChowieUserContext = {
+    data: {},
+    memories: [],
+    recentConversation: [],
+    safety: { dietType: 'none', allergies: [], dislikes: [] },
   };
-
-  const messages = Array.isArray(body.messages) ? body.messages.slice(-14) : [];
-  if (messages.length === 0) {
-    return fail(400, 'EMPTY_MESSAGES', 'Please enter a message for Chowie.');
-  }
-  const sanitizedMessages = messages
-    .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-    .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
-
-  const idOrNull = (v: unknown) => (typeof v === 'string' && /^[\w:.-]{1,160}$/.test(v) ? v : null);
-  const threadId = idOrNull(body.threadId);
-
-  // Load what the user has saved in the app, using their own sign-in (their rows only).
-  const db = userScopedClient(token);
-  let ctx: ChowieUserContext = { data: {}, memories: [], recentConversation: [] };
   if (db) {
     try {
-      ctx = await loadChowieContext(db, { userId: verifiedUser.id, activePlanId: idOrNull(body.activePlanId), threadId });
+      ctx = await loadCtx(db, { userId: verifiedUser.id, activePlanId, threadId });
     } catch (err) {
       console.error('Could not load Chowie context', err);
     }
@@ -407,44 +506,68 @@ export async function handleChowieChat(req: ChowieRequest): Promise<ChowieResult
 
   const instructions = buildChowieSystemPrompt(ctx);
   const tools = [...CHOWIE_TOOLS, ...MEMORY_TOOLS];
+  const invokeAi = deps?.callAi ?? ((payload: Record<string, unknown>, key: string) => callOpenAi(payload, key, env));
 
   try {
-    const first = await callOpenAi(
-      { model, instructions, input: sanitizedMessages, temperature: 0.6, max_output_tokens: 900, tools, tool_choice: 'auto' },
+    const first = await invokeAi(
+      {
+        model,
+        instructions,
+        input: sanitizedMessages,
+        temperature: 0.6,
+        max_output_tokens: 900,
+        tools,
+        tool_choice: 'auto',
+        store: false,
+      },
       openAiKey
     );
-    if (!first) {
+    if (!first.ok) {
+      if (first.kind === 'timeout') {
+        return fail(504, 'CHOWIE_TIMEOUT', 'Chowie took too long to respond. Please try again in a moment.');
+      }
+      if (first.kind === 'rate_limited') {
+        return fail(503, 'AI_PROVIDER_BUSY', 'Chowie is handling high demand right now. Please try again shortly.', {
+          'Retry-After': '30',
+        });
+      }
       return fail(502, 'OPENAI_UPSTREAM_ERROR', 'Chowie had trouble reaching the AI service right now. Please try again in a moment.');
     }
 
-    let { text: replyText, calls } = readOutput(first);
+    let { text: replyText, calls } = readOutput(first.data);
     const memoriesSaved: string[] = [];
     const memoriesForgotten: string[] = [];
     const toolOutputs: Array<{ type: 'function_call_output'; call_id: string; output: string }> = [];
 
-    // Memory tools run here; plan-change tools go back to the user as confirmation cards.
+    // 6. Execute memory tools server-side with validation; keep plan-change tools as confirmation cards.
     for (const call of calls) {
       if (call.name === 'remember_about_user' && db) {
         const fact = String(call.args.fact || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-        const category = String(call.args.category || 'other');
+        const rawCategory = String(call.args.category || 'other');
+        const category = ALLOWED_MEMORY_CATEGORIES.has(rawCategory) ? rawCategory : 'other';
         let result = 'not saved';
-        if (fact.length >= 3 && ctx.memories.length + memoriesSaved.length < MAX_MEMORIES) {
+        const effectiveCount = ctx.memories.length + memoriesSaved.length - memoriesForgotten.length;
+        if (fact.length >= 3 && effectiveCount < MAX_MEMORIES) {
           const { error } = await db.from('chowie_memories').insert({ fact, category, thread_id: threadId });
           if (!error) {
             memoriesSaved.push(fact);
             result = 'saved';
-          } else console.error('Could not save memory', error.message);
+          } else {
+            console.error('Could not save memory', error.message);
+          }
         }
         toolOutputs.push({ type: 'function_call_output', call_id: call.callId, output: result });
       } else if (call.name === 'forget_about_user' && db) {
-        const id = String(call.args.memoryId || '');
-        const known = ctx.memories.find((m) => m.id === id);
+        const id = String(call.args.memoryId || '').trim();
+        const known = isValidUuid(id) ? ctx.memories.find((m) => m.id === id) : undefined;
         let result = 'not found';
         if (known) {
           const { error } = await db.from('chowie_memories').delete().eq('id', id);
           if (!error) {
             memoriesForgotten.push(known.fact);
             result = 'deleted';
+          } else {
+            console.error('Could not delete memory', error.message);
           }
         }
         toolOutputs.push({ type: 'function_call_output', call_id: call.callId, output: result });
@@ -457,26 +580,35 @@ export async function handleChowieChat(req: ChowieRequest): Promise<ChowieResult
       }
     }
 
-    const proposedActions = calls
-      .filter((c) => !MEMORY_TOOL_NAMES.has(c.name))
-      .map((c) => ({ id: c.callId, type: c.name, payload: c.args }));
+    // 7. Validate & allergen-filter proposed actions before returning to client (SRS FR-44).
+    const rawProposalCalls = calls.filter((c) => !MEMORY_TOOL_NAMES.has(c.name));
+    const { safeActions: proposedActions, blockedCount } = sanitizeProposedActions(rawProposalCalls, ctx.safety);
+    if (blockedCount > 0) {
+      console.warn(`Filtered ${blockedCount} unsafe or invalid Chowie proposal(s) for user ${verifiedUser.id}`);
+    }
 
-    // If Chowie only called tools, ask it for the reply that goes with them.
-    if (!replyText && calls.length > 0 && first.id) {
-      const second = await callOpenAi(
+    // If Chowie only called tools, ask it for the reply using stateless inline tool history (`store: false`).
+    if (!replyText && calls.length > 0) {
+      const functionCallItems = calls.map((c) => ({
+        type: 'function_call',
+        call_id: c.callId,
+        name: c.name,
+        arguments: c.rawArguments,
+      }));
+      const second = await invokeAi(
         {
           model,
           instructions,
-          previous_response_id: first.id,
-          input: toolOutputs,
+          input: [...sanitizedMessages, ...functionCallItems, ...toolOutputs],
           temperature: 0.6,
           max_output_tokens: 600,
           tools,
           tool_choice: 'none',
+          store: false,
         },
         openAiKey
       );
-      if (second) replyText = readOutput(second).text;
+      if (second.ok) replyText = readOutput(second.data).text;
     }
 
     if (!replyText) {
@@ -491,6 +623,7 @@ export async function handleChowieChat(req: ChowieRequest): Promise<ChowieResult
     return {
       status: 200,
       json: { reply: replyText, proposedActions, memoriesSaved, memoriesForgotten, model, authenticated: true },
+      headers: { ...BASE_HEADERS },
     };
   } catch (err) {
     console.error('Chowie chat error:', err);

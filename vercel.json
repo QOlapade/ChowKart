@@ -7,6 +7,11 @@
   "regions": [
     "lhr1"
   ],
+  "functions": {
+    "api/chowie/chat.ts": {
+      "maxDuration": 30
+    }
+  },
   "rewrites": [
     {
       "source": "/((?!api/).*)",

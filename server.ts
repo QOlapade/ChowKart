@@ -1,8 +1,9 @@
 import dotenv from 'dotenv';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { chowieHealth, handleChowieChat } from './server/chowie.ts';
+import { chowieHealth, handleChowieChat } from './server/chowie.js';
+import { extractClientIp, MAX_CHOWIE_BODY_BYTES } from './server/chowieSecurity.js';
 
 // Same files Vite reads, so the server sees VITE_SUPABASE_* too.
 dotenv.config({ path: ['.env.local', '.env'], quiet: true });
@@ -18,19 +19,73 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.disable('x-powered-by');
+
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'DENY');
+    next();
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json(chowieHealth());
   });
 
-  app.post('/api/chowie/chat', async (req: Request, res: Response) => {
-    const result = await handleChowieChat({
-      authorization: req.headers.authorization,
-      ip: req.ip || req.socket.remoteAddress || 'unknown',
-      body: req.body,
-    });
-    res.status(result.status).json(result.json);
+  app.post(
+    '/api/chowie/chat',
+    (req: Request, res: Response, next: NextFunction) => {
+      const ct = (req.headers['content-type'] || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(415).json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Content-Type must be application/json.' });
+        return;
+      }
+      next();
+    },
+    express.json({ limit: MAX_CHOWIE_BODY_BYTES }),
+    async (req: Request, res: Response) => {
+      const ip = extractClientIp(
+        (name) => req.headers[name.toLowerCase()],
+        req.socket.remoteAddress || req.ip || 'unknown'
+      );
+      const result = await handleChowieChat({
+        authorization: req.headers.authorization,
+        ip,
+        body: req.body,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      if (result.headers) {
+        for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
+      }
+      res.status(result.status).json(result.json);
+    }
+  );
+
+  // Return JSON errors for malformed or oversized API payloads instead of HTML stack traces.
+  app.use('/api', (err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (!err || typeof err !== 'object') {
+      next(err);
+      return;
+    }
+    const e = err as { type?: string; status?: number };
+    res.setHeader('Cache-Control', 'no-store');
+    if (e.type === 'entity.too.large' || e.status === 413) {
+      res.status(413).json({ error: 'PAYLOAD_TOO_LARGE', message: 'Request payload is too large.' });
+      return;
+    }
+    if (e.type === 'entity.parse.failed' || e.status === 400) {
+      res.status(400).json({ error: 'INVALID_JSON', message: 'Request body must be valid JSON.' });
+      return;
+    }
+    console.error('API middleware error:', err);
+    res.status(500).json({ error: 'SERVER_ERROR', message: 'Unexpected server error.' });
+  });
+
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).json({ error: 'NOT_FOUND', message: 'API route not found.' });
   });
 
   if (!isProduction) {

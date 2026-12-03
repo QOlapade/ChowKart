@@ -116,3 +116,19 @@ await t('A sees the rejection note', true, A, `select status, review_note from c
 await t('A deletes own rejected food', true, A, `delete from catalog_foods where name='Ugba (Oil Bean)'`, (r) => r.n === 1);
 await t('admin additions belong to ChowKart', true, ADM, `insert into catalog_foods (name, category, default_unit, status) values ('Ugu Seeds', 'Vegetables', 'cups', 'approved') returning owner_id`, (r) => r.rows[0].owner_id === null);
 await t('anon cannot run the guard function', false, null, `select public.guard_catalog_row()`);
+
+// ── Shared Chowie rate limiting (Postgres-backed across all servers) ───────
+await t('anon cannot read chowie_rate_limits', true, null, `select * from chowie_rate_limits`, (r) => r.rows.length === 0);
+await t('A cannot read chowie_rate_limits directly', true, A, `select * from chowie_rate_limits`, (r) => r.rows.length === 0);
+await t('A cannot insert chowie_rate_limits directly', false, A, `insert into chowie_rate_limits (bucket_key, window_start, request_count) values ('uid:x', now(), 0)`);
+await t('anon cannot call consume_chowie_rate_limit', false, null, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 5, 600)`);
+await t('invalid empty ip key rejected', false, A, `select * from public.consume_chowie_rate_limit('   ', 2, 3, 5, 600)`);
+await t('A request 1/2 allowed and increments all 3 buckets', true, A, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.user_count === 1 && r.rows[0]?.ip_count === 1 && r.rows[0]?.daily_count === 1);
+await t('A request 2/2 allowed', true, A, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.user_count === 2 && r.rows[0]?.ip_count === 2 && r.rows[0]?.daily_count === 2);
+await t('A request 3/2 blocked by user_limit without burning ip or daily quota', true, A, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'user_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.ip_count === 2 && r.rows[0]?.daily_count === 2);
+await t('B on same IP allowed as IP request 3/3', true, B, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.user_count === 1 && r.rows[0]?.ip_count === 3 && r.rows[0]?.daily_count === 3);
+await t('B on same IP blocked by shared ip_limit without burning daily quota', true, B, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'ip_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.daily_count === 3);
+await t('B on different IP allowed as daily request 4/4', true, B, `select * from public.consume_chowie_rate_limit('iphash2', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.daily_count === 4);
+await t('ADM on different IP blocked by shared daily_limit', true, ADM, `select * from public.consume_chowie_rate_limit('iphash3', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'daily_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.daily_count === 4);
+await t('A cannot delete or reset chowie_rate_limits directly', true, A, `delete from chowie_rate_limits`, (r) => r.n === 0);
+
