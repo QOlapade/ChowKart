@@ -16,7 +16,6 @@ import { getSupportedUnitsForItem, usePlan } from '../context/PlanContext';
 import { CheaperSwapsCard } from '../components/BalancedEating';
 import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
 import { useFigureInput } from '../hooks/useFigureInput.js';
-import { downloadGroceryListImage, formatGroceryListForShare } from '../lib/exportImage';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatNaira, formatQty, qtyStep, recalculateGroceryTotals } from '../lib/plannerEngine';
 import type { GroceryCategory, GroceryItem } from '../types/chowkart';
@@ -122,6 +121,7 @@ export const GroceryListPage: React.FC = () => {
   }
 
   const handleShare = async () => {
+    const { formatGroceryListForShare } = await import('../lib/exportImage');
     const text = formatGroceryListForShare(activePlan, groceryItems);
     if (navigator.share) {
       try {
@@ -138,6 +138,11 @@ export const GroceryListPage: React.FC = () => {
     } catch {
       setShareToast('Unable to copy automatically. Use Save Image or Print.');
     }
+  };
+
+  const handleSaveImage = async () => {
+    const { downloadGroceryListImage } = await import('../lib/exportImage');
+    downloadGroceryListImage(activePlan, groceryItems);
   };
 
   const handleAddSubmit = async (e: React.FormEvent) => {
@@ -213,7 +218,7 @@ export const GroceryListPage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => downloadGroceryListImage(activePlan, groceryItems)}
+            onClick={() => void handleSaveImage()}
             className="ck-btn-lift inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-xs font-semibold min-h-[42px] whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />

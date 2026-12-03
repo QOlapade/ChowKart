@@ -136,6 +136,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ? await supabase.from('catalog_foods').update(row).eq('id', id).select().single()
       : await supabase.from('catalog_foods').insert(row).select().single();
     friendly(res.error, 'save the food');
+    if (!res.data) throw new Error('Could not save the food: no matching record was updated.');
     const saved = fromRow<CatalogFoodRow>(res.data as Record<string, unknown>);
     if (catalogGuardRef.current.isSameAccount(ticket)) {
       setFoods((prev) => [...prev.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
@@ -151,6 +152,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ? await supabase.from('catalog_recipes').update(row).eq('id', id).select().single()
       : await supabase.from('catalog_recipes').insert(row).select().single();
     friendly(res.error, 'save the recipe');
+    if (!res.data) throw new Error('Could not save the recipe: no matching record was updated.');
     const saved = fromRow<CatalogRecipeRow>(res.data as Record<string, unknown>);
     if (catalogGuardRef.current.isSameAccount(ticket)) {
       setRecipes((prev) => [...prev.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
@@ -160,8 +162,11 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const deleteFood = useCallback(async (id: string) => {
     const ticket = catalogGuardRef.current.captureAccount();
-    const { error } = await supabase.from('catalog_foods').delete().eq('id', id);
+    const { data, error } = await supabase.from('catalog_foods').delete().eq('id', id).select('id');
     friendly(error, 'delete the food');
+    if (!data || data.length === 0) {
+      throw new Error('Could not delete the food: it may already be published or removed.');
+    }
     if (catalogGuardRef.current.isSameAccount(ticket)) {
       setFoods((prev) => prev.filter((x) => x.id !== id));
     }
@@ -169,8 +174,11 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const deleteRecipe = useCallback(async (id: string) => {
     const ticket = catalogGuardRef.current.captureAccount();
-    const { error } = await supabase.from('catalog_recipes').delete().eq('id', id);
+    const { data, error } = await supabase.from('catalog_recipes').delete().eq('id', id).select('id');
     friendly(error, 'delete the recipe');
+    if (!data || data.length === 0) {
+      throw new Error('Could not delete the recipe: it may already be published or removed.');
+    }
     if (catalogGuardRef.current.isSameAccount(ticket)) {
       setRecipes((prev) => prev.filter((x) => x.id !== id));
     }
@@ -183,6 +191,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (note !== undefined) patch.review_note = note.trim() || null;
     const res = await supabase.from(table).update(patch).eq('id', id).select().single();
     friendly(res.error, status === 'approved' ? 'publish it' : 'update it');
+    if (!res.data) throw new Error('Could not update this item: no matching record was found.');
     if (!catalogGuardRef.current.isSameAccount(ticket)) return;
     if (kind === 'food') {
       const saved = fromRow<CatalogFoodRow>(res.data as Record<string, unknown>);
