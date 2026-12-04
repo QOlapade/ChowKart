@@ -28,6 +28,7 @@ import { apiUrl } from '../lib/apiBase';
 import { dayLabelsFor } from '../lib/planningDays';
 import { assertDbMutation, fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import { formatNaira } from '../lib/plannerEngine';
+import { ChowieMarkdown } from '../components/ChowieMarkdown';
 import type {
   ChowieMessage,
   ChowieThread,
@@ -681,13 +682,13 @@ export const ChowiePage: React.FC = () => {
               className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'} space-y-2.5`}
             >
               <div
-                className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                   msg.role === 'user'
-                    ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)]'
+                    ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] whitespace-pre-wrap'
                     : 'bg-[var(--ck-bg)] border border-[var(--ck-border)] text-[var(--ck-text)]'
                 }`}
               >
-                {msg.content}
+                {msg.role === 'assistant' ? <ChowieMarkdown content={msg.content} /> : msg.content}
               </div>
 
               {msg.role === 'assistant' && msg.proposedActions && msg.proposedActions.length > 0 && (() => {
