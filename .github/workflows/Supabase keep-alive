@@ -1,0 +1,35 @@
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: '0 5 * * 1,4'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    name: Ping Postgres
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query public markets table
+        env:
+          VAR_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VAR_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          SECRET_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SECRET_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          URL="${VAR_URL:-$SECRET_URL}"
+          KEY="${VAR_KEY:-$SECRET_KEY}"
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "::error::Set repository variables VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (Settings → Secrets and variables → Actions → Variables). Secrets with the same names are only a fallback."
+            exit 1
+          fi
+          URL="${URL%/}"
+          code=$(curl -sS -o /tmp/keepalive-body -w "%{http_code}" \
+            -H "apikey: ${KEY}" \
+            -H "Authorization: Bearer ${KEY}" \
+            "${URL}/rest/v1/markets?select=id&limit=1")
+          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+            echo "::error::Keep-alive request failed with HTTP ${code}"
+            exit 1
+          fi
+          echo "Keep-alive ok (HTTP ${code})"
