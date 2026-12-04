@@ -13,6 +13,9 @@
     },
     "api/account/delete.ts": {
       "maxDuration": 15
+    },
+    "api/support/notify.ts": {
+      "maxDuration": 10
     }
   },
   "rewrites": [

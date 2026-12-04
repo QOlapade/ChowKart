@@ -1,18 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Info, LifeBuoy, Mail, MessageCircle } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { inputCls } from '../components/CatalogForms';
+import { SupportForm } from '../components/SupportForm';
 import { supabase } from '../lib/supabase';
-import {
-  SUPPORT_MESSAGE_MAX,
-  SUPPORT_MESSAGE_MIN,
-  SUPPORT_TOPICS,
-  contactHref,
-  isValidEmail,
-  type SupportContact,
-  type SupportTopic,
-} from '../lib/support';
+import { contactHref, type SupportContact } from '../lib/support';
 import { LegalShell } from './LegalPages';
 
 const headingCls = 'font-editorial text-lg font-bold text-[var(--ck-text)]';
@@ -68,16 +59,7 @@ export const AboutPage: React.FC = () => (
 );
 
 export const ContactPage: React.FC = () => {
-  const { user, profile } = useAuth();
   const [contacts, setContacts] = useState<SupportContact[]>([]);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [topic, setTopic] = useState<SupportTopic>('order');
-  const [message, setMessage] = useState('');
-  const [trap, setTrap] = useState('');
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     void supabase
@@ -85,44 +67,6 @@ export const ContactPage: React.FC = () => {
       .select('channel, value')
       .then(({ data }) => setContacts((data as SupportContact[] | null) ?? []));
   }, []);
-
-  useEffect(() => {
-    setName((n) => n || profile?.fullName || '');
-    setEmail((e) => e || user?.email || '');
-  }, [profile?.fullName, user?.email]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    if (!isValidEmail(email.trim())) {
-      setError('Enter a valid email address so we can reply.');
-      return;
-    }
-    if (message.trim().length < SUPPORT_MESSAGE_MIN) {
-      setError(`Please write at least ${SUPPORT_MESSAGE_MIN} characters so we can help.`);
-      return;
-    }
-    if (trap) {
-      setSent(true);
-      return;
-    }
-    setSending(true);
-    const { error: err } = await supabase.from('support_requests').insert({
-      user_id: user?.uid ?? null,
-      name: name.trim(),
-      email: email.trim(),
-      topic,
-      message: message.trim(),
-    });
-    setSending(false);
-    if (err) {
-      console.error('Could not send support request', err.message);
-      setError('We could not send your message right now. Please try again in a moment.');
-      return;
-    }
-    setSent(true);
-    setMessage('');
-  };
 
   const links = contacts.flatMap((c) => {
     const href = contactHref(c);
@@ -138,104 +82,7 @@ export const ContactPage: React.FC = () => {
       otherLink={{ to: '/about', label: 'About us' }}
       dated={false}
     >
-      {sent ? (
-        <div
-          role="status"
-          className="rounded-2xl border border-[var(--ck-success-text)] p-4 text-xs font-medium"
-          style={{ backgroundColor: 'var(--ck-success-bg)', color: 'var(--ck-success-text)' }}
-        >
-          Thanks, your message is in. We will reply to the email you gave us.
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="space-y-4 text-[var(--ck-text)]">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-2xl border border-[var(--ck-danger)] p-3.5 text-xs font-medium"
-              style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
-            >
-              {error}
-            </div>
-          )}
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="support-name" className="block text-xs font-semibold mb-1.5">
-                Your name
-              </label>
-              <input
-                id="support-name"
-                required
-                maxLength={120}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <label htmlFor="support-email" className="block text-xs font-semibold mb-1.5">
-                Email address
-              </label>
-              <input
-                id="support-email"
-                type="email"
-                required
-                maxLength={254}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className={inputCls}
-              />
-            </div>
-          </div>
-          <div>
-            <label htmlFor="support-topic" className="block text-xs font-semibold mb-1.5">
-              What is it about?
-            </label>
-            <select
-              id="support-topic"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value as SupportTopic)}
-              className={inputCls}
-            >
-              {SUPPORT_TOPICS.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="support-message" className="block text-xs font-semibold mb-1.5">
-              Message
-            </label>
-            <textarea
-              id="support-message"
-              required
-              rows={6}
-              maxLength={SUPPORT_MESSAGE_MAX}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              className={inputCls}
-            />
-          </div>
-          <input
-            tabIndex={-1}
-            autoComplete="off"
-            aria-hidden="true"
-            value={trap}
-            onChange={(e) => setTrap(e.target.value)}
-            className="hidden"
-            name="website"
-          />
-          <button
-            type="submit"
-            disabled={sending}
-            className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px] disabled:opacity-60"
-          >
-            {sending ? 'Sending…' : 'Send message'}
-          </button>
-        </form>
-      )}
+      <SupportForm idPrefix="support" />
 
       {links.length > 0 && (
         <div className="space-y-2 pt-2">
