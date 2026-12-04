@@ -57,7 +57,8 @@ import type {
 } from '../types/chowkart';
 import { useAuth } from './AuthContext';
 import { useCatalog } from './CatalogContext';
-import { recipeIndex, findRecipe } from '../lib/catalog';
+import { recipeIndex } from '../lib/listNeeds';
+import { findRecipe } from '../lib/catalog';
 
 
 // ── Database helpers (Supabase) ────────────────────────────────────────────

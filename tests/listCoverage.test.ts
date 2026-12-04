@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
-import { applyCatalog, recipeIndex } from '../src/lib/catalog.ts';
+import { applyCatalog } from '../src/lib/catalog.ts';
 import { dayLabelsFor } from '../src/lib/planningDays.ts';
 import { buildGroceryFromMeals, generatePlan } from '../src/lib/plannerEngine.ts';
-import { listCoverage } from '../src/lib/listNeeds.ts';
+import { listCoverage, recipeIndex } from '../src/lib/listNeeds.ts';
 
 const { foods, recipes } = starterCatalogRows();
 const PANTRY = ['Seasoning Cubes & Salt Pack'];

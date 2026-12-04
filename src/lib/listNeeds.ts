@@ -1,6 +1,11 @@
 import type { MealTemplate } from '../types/chowkart';
-import { recipeIndex } from './catalog.js';
+import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog.js';
 import { availableQty, convertQty, type StockItem } from './kitchenStock.js';
+
+/** Recipes keyed by id and by name: meals look theirs up by id, and by name only when saved without one. */
+export function recipeIndex(recipes: MealTemplate[] = SAMPLE_MEAL_TEMPLATES): Map<string, MealTemplate> {
+  return new Map(recipes.flatMap((r) => [[r.name, r], [r.id, r]] as [string, MealTemplate][]));
+}
 
 export interface ListLine {
   name: string;
