@@ -9,7 +9,7 @@ import { usePlan } from '../context/PlanContext.js';
 import { useCatalog } from '../context/CatalogContext';
 import { useStock } from '../context/StockContext';
 import { useFigureInput } from '../hooks/useFigureInput.js';
-import { FIGURE_LIMITS } from '../lib/figureInput.js';
+import { clampStockQuantity, FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatNaira } from '../lib/plannerEngine.js';
 import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
 import {
@@ -428,7 +428,7 @@ const BatchRow: React.FC<{
 }> = ({ batch, onChange, onRemove, run }) => {
   const status = batchStatus(batch);
   const step = stepFor(batch.unit);
-  const setQty = (q: number) => run(() => onChange(batch.id, { quantity: Math.max(0, Math.round(q * 100) / 100) }));
+  const setQty = (q: number) => run(() => onChange(batch.id, { quantity: clampStockQuantity(q) }));
 
   return (
     <div className="rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] p-3 flex flex-wrap items-center gap-3">
@@ -448,8 +448,9 @@ const BatchRow: React.FC<{
         <button
           type="button"
           onClick={() => void setQty(batch.quantity + step)}
+          disabled={batch.quantity >= FIGURE_LIMITS.stockQuantity.max}
           aria-label="More"
-          className="w-8 h-8 rounded-lg border border-[var(--ck-border)] inline-flex items-center justify-center"
+          className="w-8 h-8 rounded-lg border border-[var(--ck-border)] inline-flex items-center justify-center disabled:opacity-40"
         >
           <Plus className="w-3.5 h-3.5" />
         </button>

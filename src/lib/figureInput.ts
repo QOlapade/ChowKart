@@ -34,8 +34,8 @@ export const FIGURE_LIMITS = {
   paidNgn: { min: 0, max: 5_000_000, integer: true, currency: true, optional: true },
   /** Existing min={0.5} on custom grocery quantity inputs. */
   groceryQuantity: { min: 0.5, max: 10_000, integer: false },
-  /** Existing min={0.25} on the kitchen-stock amount input. */
-  stockQuantity: { min: 0.25, max: 10_000, integer: false },
+  /** Existing min={0.25} on the kitchen-stock amount input. Household ceiling: stops "5000" typed for a price. */
+  stockQuantity: { min: 0.25, max: 100, integer: false },
   /** Existing min={0} on optional low-stock warnings. Empty is allowed. */
   stockLowAt: { min: 0, max: 10_000, integer: false, optional: true },
   /** Existing min={0} max={20} on admin "verified stalls / branches". */
@@ -43,6 +43,11 @@ export const FIGURE_LIMITS = {
   /** Planner custom planning-days field. Matches the DB check (1–31 days). */
   planningDays: { min: 1, max: 31, integer: true },
 } as const satisfies Record<string, FigureLimits>;
+
+/** A stock amount kept between 0 and the household ceiling, to two decimals. */
+export function clampStockQuantity(q: number): number {
+  return Math.min(FIGURE_LIMITS.stockQuantity.max, Math.max(0, Math.round(q * 100) / 100));
+}
 
 const NAIRA = new Intl.NumberFormat('en-NG');
 
