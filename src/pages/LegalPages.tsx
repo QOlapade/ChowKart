@@ -5,14 +5,15 @@ import { ChowKartLogo } from '../components/ChowKartLogo';
 
 const LAST_UPDATED = '3 December 2026';
 
-const LegalShell: React.FC<{
+export const LegalShell: React.FC<{
   badge: string;
   title: string;
   subtitle: string;
   icon: React.ReactNode;
   otherLink: { to: string; label: string };
+  dated?: boolean;
   children: React.ReactNode;
-}> = ({ badge, title, subtitle, icon, otherLink, children }) => (
+}> = ({ badge, title, subtitle, icon, otherLink, dated = true, children }) => (
   <div className="min-h-screen bg-[var(--ck-bg)] text-[var(--ck-text)] flex flex-col">
     <header className="sticky top-0 z-30 border-b border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
@@ -46,7 +47,8 @@ const LegalShell: React.FC<{
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--ck-primary)]">{badge}</p>
               <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-0.5">{title}</h1>
               <p className="text-xs text-[var(--ck-text-muted)] mt-1">
-                {subtitle} · Last updated: {LAST_UPDATED}
+                {subtitle}
+                {dated && ` · Last updated: ${LAST_UPDATED}`}
               </p>
             </div>
           </div>
@@ -62,6 +64,12 @@ const LegalShell: React.FC<{
         <div className="flex items-center gap-4">
           <Link to="/welcome" className="hover:text-[var(--ck-text)] hover:underline">
             Home
+          </Link>
+          <Link to="/about" className="hover:text-[var(--ck-text)] hover:underline">
+            About us
+          </Link>
+          <Link to="/contact" className="hover:text-[var(--ck-text)] hover:underline">
+            Contact us
           </Link>
           <Link to="/privacy" className="hover:text-[var(--ck-text)] hover:underline">
             Privacy Policy

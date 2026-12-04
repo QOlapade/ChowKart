@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChowKartLogo } from '../components/ChowKartLogo';
 import { useAuth } from '../context/AuthContext';
+import { PASSWORD_RULE_HINT, validatePassword } from '../lib/authHelpers';
 
 /** Where the "reset your password" email link lands (Supabase recovery session). */
 export const ResetPasswordPage: React.FC = () => {
@@ -17,8 +18,9 @@ export const ResetPasswordPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 8) {
-      setError('Use at least 8 characters.');
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (password !== confirm) {
@@ -66,10 +68,11 @@ export const ResetPasswordPage: React.FC = () => {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-3">
               <label className="block text-xs font-semibold">
-                New password
+                New password ({PASSWORD_RULE_HINT})
                 <input
                   type="password"
                   autoComplete="new-password"
+                  minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className={`${input} mt-1.5`}

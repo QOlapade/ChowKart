@@ -8,6 +8,7 @@ import {
   formatAuthError,
   isEmailNotConfirmedError,
   shouldMarkProfileLoadingAfterAuth,
+  validatePassword,
 } from '../src/lib/authHelpers.js';
 import { resolveSupabasePublicConfig } from '../src/lib/supabase.js';
 
@@ -113,3 +114,10 @@ test('Public /privacy and /terms routes exist for Google OAuth consent screen an
   assert.match(legalSrc, /Terms of Service/);
 });
 
+
+test('validatePassword requires at least 8 characters including a letter and a digit', () => {
+  assert.equal(validatePassword('short1'), 'Please choose a password with at least 8 characters, including letters and a number.');
+  assert.equal(validatePassword('lettersonly'), 'Please choose a password with at least 8 characters, including letters and a number.');
+  assert.equal(validatePassword('12345678'), 'Please choose a password with at least 8 characters, including letters and a number.');
+  assert.equal(validatePassword('chowkart1'), null);
+});

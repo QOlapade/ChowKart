@@ -294,6 +294,12 @@ export const WelcomePage: React.FC = () => {
             <span>Structure makes good food effortless.</span>
           </div>
           <div className="flex flex-wrap items-center gap-4">
+            <Link to="/about" className="font-semibold text-[var(--ck-primary)] hover:underline">
+              About us
+            </Link>
+            <Link to="/contact" className="font-semibold text-[var(--ck-primary)] hover:underline">
+              Contact us
+            </Link>
             <Link to="/privacy" className="font-semibold text-[var(--ck-primary)] hover:underline">
               Privacy Policy
             </Link>

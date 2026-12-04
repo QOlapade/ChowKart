@@ -180,3 +180,33 @@ await t('shopper A cannot delete vendor', true, A, `delete from vendors where id
 await t('admin deleting one verified vendor syncs market count down to 4', true, ADM, `delete from vendors where id='v_m12_5'`, (r) => r.n === 1);
 await t('market verified_vendors_count synced to 4', true, null, `select verified_vendors_count from markets where id='mkt_mile12_lagos'`, (r) => r.rows[0]?.verified_vendors_count === 4);
 
+
+// ── Support requests ───────────────────────────────────────────────────────
+const SUP = `insert into support_requests (user_id, name, email, topic, message) values`;
+await t('guest sends a support request', true, null, `${SUP} (null, 'Guest', 'g@x.com', 'order', 'My order never arrived')`);
+await t('A sends a support request as self', true, A, `${SUP} ('${A}', 'Ada', 'a@x.com', 'account', 'I cannot change my email')`);
+await t('A cannot send a request as B', false, A, `${SUP} ('${B}', 'Fake', 'a@x.com', 'other', 'pretending to be Bob')`);
+await t('guest cannot claim a user id', false, null, `${SUP} ('${A}', 'Fake', 'a@x.com', 'other', 'pretending to be Ada')`);
+await t('guest cannot send as resolved', false, null, `insert into support_requests (name, email, topic, message, status) values ('G', 'g@x.com', 'other', 'already resolved please', 'resolved')`);
+await t('unknown topic rejected', false, null, `${SUP} (null, 'G', 'g@x.com', 'billing', 'a long enough message')`);
+await t('too-short message rejected', false, null, `${SUP} (null, 'G', 'g@x.com', 'other', 'hi')`);
+await t('too-long message rejected', false, null, `${SUP} (null, 'G', 'g@x.com', 'other', '${'x'.repeat(2001)}')`);
+await t('bad email rejected', false, null, `${SUP} (null, 'G', 'nope', 'other', 'a long enough message')`);
+await t('guests cannot read requests', true, null, `select * from support_requests`, (r) => r.rows.length === 0);
+await t('A reads only own requests', true, A, `select * from support_requests`, (r) => r.rows.length === 1 && r.rows[0].user_id === A);
+await t('B reads no requests', true, B, `select * from support_requests`, (r) => r.rows.length === 0);
+await t('A cannot resolve own request', true, A, `update support_requests set status='resolved'`, (r) => r.n === 0);
+await t('admin reads all requests', true, ADM, `select * from support_requests`, (r) => r.rows.length === 2);
+await t('admin resolves a request', true, ADM, `update support_requests set status='resolved' where email='a@x.com'`, (r) => r.n === 1);
+
+// ── Support contact buttons ────────────────────────────────────────────────
+await t('guests see no contact until switched on', true, null, `select * from support_contacts`, (r) => r.rows.length === 0);
+await t('A cannot edit contacts', true, A, `update support_contacts set value='a@x.com', enabled=true where channel='email'`, (r) => r.n === 0);
+await t('admin cannot switch on an empty value', false, ADM, `update support_contacts set enabled=true where channel='email'`);
+await t('admin rejects a bad email', false, ADM, `update support_contacts set value='nope' where channel='email'`);
+await t('admin rejects a WhatsApp number with a plus', false, ADM, `update support_contacts set value='+2348012345678' where channel='whatsapp'`);
+await t('admin saves email and switches it on', true, ADM, `update support_contacts set value='help@x.com', enabled=true where channel='email'`, (r) => r.n === 1);
+await t('admin saves WhatsApp but leaves it off', true, ADM, `update support_contacts set value='2348012345678' where channel='whatsapp'`, (r) => r.n === 1);
+await t('guests see only the switched-on contact', true, null, `select channel from support_contacts`, (r) => r.rows.length === 1 && r.rows[0].channel === 'email');
+await t('A sees only the switched-on contact', true, A, `select channel from support_contacts`, (r) => r.rows.length === 1);
+await t('admin sees both contacts', true, ADM, `select channel from support_contacts`, (r) => r.rows.length === 2);
