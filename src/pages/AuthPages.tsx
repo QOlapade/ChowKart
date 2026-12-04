@@ -9,6 +9,8 @@ import {
   checkGoogleProviderEnabled,
   formatAuthError,
   isEmailNotConfirmedError,
+  PASSWORD_RULE_HINT,
+  validatePassword,
 } from '../lib/authHelpers';
 
 function useGoogleAuthAvailable(): boolean {
@@ -303,8 +305,9 @@ export const RegisterPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 6) {
-      setError('Please choose a password with at least 6 characters.');
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     setError(null);
@@ -476,13 +479,13 @@ export const RegisterPage: React.FC = () => {
 
                 <div>
                   <label htmlFor="reg-password" className="block text-xs font-semibold mb-1.5">
-                    Password (minimum 6 characters)
+                    Password ({PASSWORD_RULE_HINT})
                   </label>
                   <input
                     id="reg-password"
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Create a secure password"
