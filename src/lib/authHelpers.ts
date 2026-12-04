@@ -105,3 +105,13 @@ export async function checkGoogleProviderEnabled(
   cachedGoogleEnabled = await inflightGoogleCheck;
   return cachedGoogleEnabled;
 }
+
+export const PASSWORD_RULE_HINT = 'At least 8 characters, including letters and a number';
+
+/** Client-side check that matches the intended Auth password policy (letters + digits, min 8). */
+export function validatePassword(password: string): string | null {
+  if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    return `Please choose a password with ${PASSWORD_RULE_HINT.toLowerCase()}.`;
+  }
+  return null;
+}

@@ -61,6 +61,8 @@ export const GroceryListPage: React.FC = () => {
 
   // Replace Item Form
   const [repName, setRepName] = useState('');
+  const [repCatalogId, setRepCatalogId] = useState('');
+  const [repQuery, setRepQuery] = useState('');
   const [repUnit, setRepUnit] = useState('pieces');
   const repQty = useFigureInput({ initial: 1, ...FIGURE_LIMITS.groceryQuantity, noun: 'Quantity' });
   const repMin = useFigureInput({ initial: 500, ...FIGURE_LIMITS.priceNgn, noun: 'Min price' });
@@ -91,6 +93,24 @@ export const GroceryListPage: React.FC = () => {
     }
     return Array.from(map.entries());
   }, [filteredItems]);
+
+  const replacementChoices = useMemo(() => {
+    const q = repQuery.trim().toLowerCase();
+    const currentName = replaceTarget?.name.toLowerCase();
+    const items = FOOD_CATALOG.filter((food) => {
+      if (currentName && food.name.toLowerCase() === currentName) return false;
+      if (!q) return true;
+      return (
+        food.name.toLowerCase().includes(q) ||
+        food.category.toLowerCase().includes(q) ||
+        food.localAliases.some((alias) => alias.toLowerCase().includes(q))
+      );
+    });
+    const category = replaceTarget?.category;
+    const sameCategory = category ? items.filter((food) => food.category === category) : [];
+    const otherItems = category ? items.filter((food) => food.category !== category) : items;
+    return { sameCategory, otherItems };
+  }, [repQuery, replaceTarget]);
 
   if (loadingPlan) {
     return (
@@ -175,19 +195,22 @@ export const GroceryListPage: React.FC = () => {
 
   const handleReplaceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replaceTarget || !repName.trim()) return;
+    const selected = FOOD_CATALOG.find((food) => food.id === repCatalogId);
+    if (!replaceTarget || !selected) return;
     const qtyOk = repQty.submit();
     const minOk = repMin.submit();
     const maxOk = repMax.submit();
     if (!qtyOk || !minOk || !maxOk) return;
     await replaceGroceryItem(replaceTarget.id, {
-      name: repName.trim(),
-      category: replaceTarget.category,
+      name: selected.name,
+      category: selected.category,
       quantity: repQty.value!,
       unit: repUnit,
       unitPriceMin: repMin.value!,
       unitPriceMax: repMax.value!,
     });
+    setRepCatalogId('');
+    setRepQuery('');
     setReplaceTarget(null);
   };
 
@@ -515,7 +538,9 @@ export const GroceryListPage: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setReplaceTarget(item);
-                              setRepName(item.name);
+                              setRepName('');
+                              setRepCatalogId('');
+                              setRepQuery('');
                               repQty.reset(item.quantity);
                               setRepUnit(item.unit);
                               repMin.reset(item.unitPriceMin);
@@ -660,16 +685,59 @@ export const GroceryListPage: React.FC = () => {
           >
             <h3 className="font-editorial text-xl font-bold">Replace {replaceTarget.name}</h3>
 
-            <div>
-              <label className="block text-xs font-semibold mb-1">Replacement Item</label>
+            <div className="space-y-2">
+              <label htmlFor="rep-item-search" className="block text-xs font-semibold">
+                Replacement item
+              </label>
               <input
-                type="text"
-                required
-                value={repName}
-                onChange={(e) => setRepName(e.target.value)}
-                list="nigerian-food-suggestions"
+                id="rep-item-search"
+                type="search"
+                value={repQuery}
+                onChange={(e) => setRepQuery(e.target.value)}
+                placeholder="Search the catalog…"
+                autoComplete="off"
                 className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3.5 py-2.5 text-sm min-h-[44px]"
               />
+              <select
+                id="rep-item"
+                required
+                value={repCatalogId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setRepCatalogId(id);
+                  const food = FOOD_CATALOG.find((item) => item.id === id);
+                  if (food) {
+                    setRepName(food.name);
+                    setRepUnit(food.defaultUnit);
+                  }
+                }}
+                aria-label="Choose a replacement item"
+                className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3.5 py-2.5 text-sm min-h-[44px]"
+              >
+                <option value="">
+                  {replacementChoices.sameCategory.length + replacementChoices.otherItems.length === 0
+                    ? 'No matching items'
+                    : 'Select an item'}
+                </option>
+                {replacementChoices.sameCategory.length > 0 && (
+                  <optgroup label={`Same category · ${replaceTarget.category}`}>
+                    {replacementChoices.sameCategory.map((food) => (
+                      <option key={food.id} value={food.id}>
+                        {food.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {replacementChoices.otherItems.length > 0 && (
+                  <optgroup label={replacementChoices.sameCategory.length ? 'Other items' : 'All items'}>
+                    {replacementChoices.otherItems.map((food) => (
+                      <option key={food.id} value={food.id}>
+                        {food.name} · {food.category}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -683,12 +751,19 @@ export const GroceryListPage: React.FC = () => {
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Unit</label>
-                <input
-                  type="text"
+                <select
                   value={repUnit}
                   onChange={(e) => setRepUnit(e.target.value)}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm min-h-[42px]"
-                />
+                >
+                  {Array.from(new Set([repUnit, ...getSupportedUnitsForItem(repName || replaceTarget.name)])).map(
+                    (unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    )
+                  )}
+                </select>
               </div>
             </div>
 
@@ -714,14 +789,18 @@ export const GroceryListPage: React.FC = () => {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setReplaceTarget(null)}
+                onClick={() => {
+                  setRepCatalogId('');
+                  setRepQuery('');
+                  setReplaceTarget(null);
+                }}
                 className="px-4 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-medium min-h-[42px]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={!repQty.isValid || !repMin.isValid || !repMax.isValid}
+                disabled={!repCatalogId || !repQty.isValid || !repMin.isValid || !repMax.isValid}
                 className="ck-btn-lift px-5 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[42px] disabled:opacity-60"
               >
                 Save replacement
