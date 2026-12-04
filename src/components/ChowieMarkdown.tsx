@@ -51,10 +51,12 @@ const markdownComponents = {
   img: MarkdownImage,
 };
 
-export const ChowieMarkdown: React.FC<{ content: string }> = ({ content }) => (
-  <div className="chowie-md">
-    <Markdown remarkPlugins={remarkPlugins} components={markdownComponents}>
-      {content}
-    </Markdown>
-  </div>
-);
+export const ChowieMarkdown = React.memo(function ChowieMarkdown({ content }: { content: string }) {
+  return (
+    <div className="chowie-md">
+      <Markdown remarkPlugins={remarkPlugins} components={markdownComponents}>
+        {content}
+      </Markdown>
+    </div>
+  );
+});
