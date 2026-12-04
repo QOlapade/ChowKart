@@ -276,7 +276,7 @@ test('#17B & #17C & #17D: empty plan save blocked, pasted decimals sanitized, an
   assert.equal(filterFigureText('0.25', FIGURE_LIMITS.stockQuantity), '0.25');
 
   // #17D: baseline markets are not falsely marked isVerified: true or >5 verified vendors
-  assert.equal(SAMPLE_MARKETS.length, 22);
+  assert.equal(SAMPLE_MARKETS.length, 30);
   for (const m of SAMPLE_MARKETS) {
     if (m.partnerStatus === 'Baseline') {
       assert.equal(m.isVerified, false, `${m.id} baseline market must not be marked isVerified: true`);

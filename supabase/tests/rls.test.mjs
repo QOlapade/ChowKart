@@ -41,7 +41,7 @@ await t('A cannot create profile for B', false, A, `insert into profiles (id) va
 await t('B cannot read A profile', true, B, `select * from profiles where id='${A}'`, (r) => r.rows.length === 0);
 await t('B cannot update A profile', true, B, `update profiles set full_name='x' where id='${A}'`, (r) => r.n === 0);
 await t('A cannot make self admin', false, A, `insert into admins values ('${A}')`);
-await t('anon reads markets', true, null, `select * from markets`, (r) => r.rows.length === 23);
+await t('anon reads markets', true, null, `select * from markets`, (r) => r.rows.length === 31);
 await t('anon cannot call is_admin()', false, null, `select public.is_admin()`, denied);
 await t('signed-in user can still call is_admin()', true, A, `select public.is_admin() as ok`, (r) => r.rows[0]?.ok === false);
 await t('A cannot add market', false, A, `insert into markets (id,name,type,state) values ('m2','X','Supermarket','Lagos')`);

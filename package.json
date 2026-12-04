@@ -30,6 +30,7 @@
     "test:chowietyping": "tsx --test tests/chowieTyping.test.ts",
     "test:variety": "tsx --test tests/planVariety.test.ts",
     "test:listedits": "tsx --test tests/groceryEdits.test.ts",
+    "test:marketsplit": "tsx --test tests/marketSplit.test.ts",
     "test:mealimage": "tsx --test tests/mealImage.test.ts",
     "test:mealorder": "tsx --test tests/mealOrder.test.ts",
     "test:api": "tsx --test tests/apiEsmImports.test.ts",

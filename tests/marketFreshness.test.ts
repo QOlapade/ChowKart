@@ -119,8 +119,8 @@ test('marketLastUpdated and marketFreshnessSummary distinguish real DB prices fr
   assert.equal(staleSummary.isStale, true);
 });
 
-test('all 22 baseline sample markets and prices use BASELINE_PRICE_DATE and stay fresh on Demo Day (2026-12-11)', () => {
-  assert.equal(SAMPLE_MARKETS.length, 22);
+test('all 30 baseline sample markets and prices use BASELINE_PRICE_DATE and stay fresh on Demo Day (2026-12-11)', () => {
+  assert.equal(SAMPLE_MARKETS.length, 30);
   for (const m of SAMPLE_MARKETS) {
     assert.equal(m.lastUpdated, BASELINE_PRICE_DATE, `${m.id} should use BASELINE_PRICE_DATE`);
     const demoSummary = marketFreshnessSummary(m, SAMPLE_MARKET_PRICES, '2026-12-11');

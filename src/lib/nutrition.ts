@@ -59,7 +59,8 @@ export const FOOD_GROUPS: Record<string, FoodGroup[]> = {
   'Seasoning Cubes & Salt Pack': [],
   'Tomato Paste (70g Sachet)': [],
   'Roasted Groundnut & Milk Sachet': ['protein', 'fats'],
-  'Sweet Oranges / Watermelon Slice': ['fruit'],
+  'Sweet Oranges': ['fruit'],
+  'Watermelon Slice': ['fruit'],
 };
 
 /** Crayfish is used in small amounts: it adds protein but doesn't make a meal's protein on its own. */
@@ -134,7 +135,7 @@ const PORTION: Record<string, { qty: number; unit: string; label: string }> = {
   'Fresh Okro': { qty: 0.25, unit: 'heap', label: '¼ heap okro' },
   'Fresh Tomatoes': { qty: 0.1, unit: 'paint rubber', label: 'a few tomatoes' },
   'Tatashe & Rodo (Pepper Mix)': { qty: 0.25, unit: 'heap', label: '¼ heap pepper mix' },
-  'Sweet Oranges / Watermelon Slice': { qty: 0.25, unit: 'heap', label: '2 oranges' },
+  'Sweet Oranges': { qty: 0.25, unit: 'heap', label: '2 oranges' },
   'Ripe Plantain': { qty: 0.2, unit: 'bunch', label: '1 plantain' },
 };
 
