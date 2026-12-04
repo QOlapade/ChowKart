@@ -1,10 +1,40 @@
 import { createClient, type User } from '@supabase/supabase-js';
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const viteEnv = import.meta.env as
+  | { PROD?: boolean; VITE_SUPABASE_URL?: string; VITE_SUPABASE_ANON_KEY?: string }
+  | undefined;
+const url = viteEnv?.VITE_SUPABASE_URL;
+const anonKey = viteEnv?.VITE_SUPABASE_ANON_KEY;
+
+/**
+ * Production builds must not silently talk to localhost when the public
+ * Supabase URL or anon key was left out of the bundle.
+ */
+export function resolveSupabasePublicConfig(
+  rawUrl: string | undefined,
+  rawAnonKey: string | undefined,
+  isProd: boolean
+): { url: string; anonKey: string; configured: boolean } {
+  const resolvedUrl = (rawUrl || '').trim();
+  const resolvedKey = (rawAnonKey || '').trim();
+  if (resolvedUrl && resolvedKey) return { url: resolvedUrl, anonKey: resolvedKey, configured: true };
+  if (isProd) {
+    throw new Error(
+      'Supabase is not configured: VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are required for production builds.'
+    );
+  }
+  return {
+    url: resolvedUrl || 'http://localhost:54321',
+    anonKey: resolvedKey || 'missing-anon-key',
+    configured: false,
+  };
+}
+
+const isProd = Boolean(viteEnv?.PROD);
+const resolvedSupabase = resolveSupabasePublicConfig(url, anonKey, isProd);
 
 /** False when the Supabase env vars are missing: the app still runs in guest mode. */
-export const supabaseConfigured = Boolean(url && anonKey);
+export const supabaseConfigured = resolvedSupabase.configured;
 
 if (!supabaseConfigured) {
   console.error(
@@ -12,7 +42,7 @@ if (!supabaseConfigured) {
   );
 }
 
-export const supabase = createClient(url || 'http://localhost:54321', anonKey || 'missing-anon-key', {
+export const supabase = createClient(resolvedSupabase.url, resolvedSupabase.anonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 });
 
