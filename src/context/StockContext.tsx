@@ -19,6 +19,7 @@ import {
   type StockGroup,
   type StockItem,
 } from '../lib/kitchenStock';
+import { clampStockQuantity } from '../lib/figureInput';
 import type { GroceryItem } from '../types/chowkart';
 
 const GUEST_STOCK_KEY = 'chowkart_guest_stock';
@@ -169,7 +170,7 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         userId: user?.uid || 'guest',
         itemName,
         category: categoryFor(itemName),
-        quantity: Math.max(0, Math.round(input.quantity * 100) / 100),
+        quantity: clampStockQuantity(input.quantity),
         unit: input.unit || defaultUnitFor(itemName),
         purchasedOn,
         expiresOn: input.expiresOn === undefined ? defaultExpiry(itemName, purchasedOn) : input.expiresOn,
@@ -193,6 +194,7 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateStock = useCallback(
     async (id: string, patch: Partial<Omit<StockItem, 'id' | 'userId'>>) => {
       const uid = user?.uid;
+      if (patch.quantity !== undefined) patch = { ...patch, quantity: clampStockQuantity(patch.quantity) };
       const next = stockRef.current.map((s) => (s.id === id ? { ...s, ...patch } : s));
       await commit(next, async () => {
         const q = supabase.from('kitchen_stock').update(toRow(patch, STAMPS)).eq('id', id);

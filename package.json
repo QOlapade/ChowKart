@@ -20,6 +20,7 @@
     "test:db": "node supabase/tests/rls.test.mjs",
     "test:stock": "tsx --test tests/kitchenStock.test.ts",
     "test:nutrition": "tsx --test tests/nutrition.test.ts",
+    "test:stockcap": "tsx --test tests/stockCap.test.ts",
     "test:budget": "tsx --test tests/budget.test.ts",
     "test": "tsx --test tests/*.test.ts && npm run test:db",
     "test:recipes": "tsx --test tests/recipes.test.ts",
