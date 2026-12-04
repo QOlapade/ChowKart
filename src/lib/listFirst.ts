@@ -871,7 +871,7 @@ function varyBasket(
       return bad;
     };
     const variety = (p: CompiledPattern, d: number) => {
-      let v = -OVER_CAP_WEIGHT * overCap(p) - HARD_WEIGHT * hardRules(p, d, chosen);
+      let v = -OVER_CAP_WEIGHT * overCap(p) - HARD_WEIGHT * hardRules(p, d, chosen) - 1000 * (numPeriods - new Set(p.slotFamilyIds).size);
       for (let k = 0; k < numPeriods; k++) {
         const n = p.slotNameIds[k];
         const f = p.slotFamilyIds[k];
@@ -912,7 +912,7 @@ function varyBasket(
               }
             }
           }
-          const total = c + 200 * nearby + 1e6 * overCap(p, slack) + 1e6 * Math.max(0, hardRules(p, d, filled) - slack);
+          const total = c + 200 * nearby + 1e6 * overCap(p, slack) + 1e6 * Math.max(0, hardRules(p, d, filled) - slack) + 1e9 * (numPeriods - new Set(p.slotFamilyIds).size);
           if (total < pickCost) {
             pick = p;
             pickCost = total;
