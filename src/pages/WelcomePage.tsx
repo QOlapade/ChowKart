@@ -19,7 +19,7 @@ export const WelcomePage: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col">
       {/* 3-Zone Architectural Header */}
-      <header className="sticky top-0 z-30 border-b border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl">
+      <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-3 sm:gap-4">
           <Link to="/welcome" aria-label="ChowKart Home" className="shrink-0">
             <ChowKartLogo variant="header" />

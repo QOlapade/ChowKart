@@ -99,7 +99,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
   return (
     <div className="min-h-screen flex flex-col">
       {/* Glossy Top Navigation Bar */}
-      <header className="no-print sticky top-0 z-30 border-b border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl shadow-[0_6px_28px_-16px_rgba(24,18,12,0.18)]">
+      <header className="no-print sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl shadow-[0_6px_28px_-16px_rgba(24,18,12,0.18)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[68px] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 shrink-0">
             <button
@@ -444,7 +444,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         </div>
       )}
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 lg:pb-12">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-12">
         {children ?? <Outlet />}
       </main>
 
@@ -471,7 +471,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
 
       <nav
         aria-label="Mobile quick navigation"
-        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-1 py-1.5 grid grid-cols-7 gap-0.5"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-7 gap-0.5"
       >
         {[
           { to: '/home', label: 'Kitchen', icon: Home },

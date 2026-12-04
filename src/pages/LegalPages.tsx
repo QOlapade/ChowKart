@@ -15,7 +15,7 @@ export const LegalShell: React.FC<{
   children: React.ReactNode;
 }> = ({ badge, title, subtitle, icon, otherLink, dated = true, children }) => (
   <div className="min-h-screen bg-[var(--ck-bg)] text-[var(--ck-text)] flex flex-col">
-    <header className="sticky top-0 z-30 border-b border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl">
+    <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         <Link to="/welcome" aria-label="ChowKart Home">
           <ChowKartLogo variant="header" />
