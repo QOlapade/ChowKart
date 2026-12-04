@@ -7,6 +7,7 @@ import type {
   PlannedMeal,
 } from '../types/chowkart';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
+import { mealFamily } from './mealFamily.js';
 import { describeMissingGroups, mealPlate, planBalance, type PlateGroup } from './nutrition.js';
 import {
   buildGroceryFromMeals,
@@ -283,6 +284,8 @@ interface CompiledPattern {
   templates: MealTemplate[];
   /** Name id of the dish at each meal time, in period order. */
   slotNameIds: number[];
+  /** Base-food family id at each meal time, in period order. */
+  slotFamilyIds: number[];
   key: string;
   keyLen: number;
   slotIds: Int32Array;
@@ -300,6 +303,7 @@ interface CompiledPattern {
 interface PreparedTemplate {
   template: MealTemplate;
   nameId: number;
+  familyId: number;
   slotIds: Int32Array;
   qtys: Float64Array;
   plateMask: number;
@@ -314,6 +318,7 @@ interface PreparedTemplate {
 interface FastSearchContext {
   numSlots: number;
   numNames: number;
+  numFamilies: number;
   stapleByName: Uint8Array;
   unitKindBySlot: Uint8Array;
   priceMaxBySlot: Int32Array;
@@ -400,6 +405,14 @@ function buildFastSearchContext(
     nameToId.set(name, id);
     return id;
   };
+  const familyToId = new Map<string, number>();
+  const getFamilyId = (family: string): number => {
+    const existing = familyToId.get(family);
+    if (existing !== undefined) return existing;
+    const id = familyToId.size;
+    familyToId.set(family, id);
+    return id;
+  };
 
   const preparedByTemplate = new Map<MealTemplate, PreparedTemplate>();
   for (const t of pool) {
@@ -439,6 +452,7 @@ function buildFastSearchContext(
     preparedByTemplate.set(t, {
       template: t,
       nameId: getNameId(t.name),
+      familyId: getFamilyId(mealFamily(t)),
       slotIds,
       qtys,
       plateMask,
@@ -456,6 +470,7 @@ function buildFastSearchContext(
 
   const numSlots = unitKindArr.length;
   const numNames = nameToId.size;
+  const numFamilies = familyToId.size;
   const stapleByName = new Uint8Array(numNames);
   for (const t of pool) if (t.staple) stapleByName[getNameId(t.name)] = 1;
   const unitKindBySlot = new Uint8Array(unitKindArr);
@@ -520,6 +535,7 @@ function buildFastSearchContext(
     const compiled: CompiledPattern = {
       templates: tuple.map((p) => p.template),
       slotNameIds: tuple.map((p) => p.nameId),
+      slotFamilyIds: tuple.map((p) => p.familyId),
       key,
       keyLen: key.length,
       slotIds,
@@ -572,6 +588,7 @@ function buildFastSearchContext(
   return {
     numSlots,
     numNames,
+    numFamilies,
     stapleByName,
     unitKindBySlot,
     priceMaxBySlot,
@@ -782,25 +799,38 @@ function varyBasket(
     const numPeriods = periods.length;
     const periodCounts = new Int32Array(numPeriods * ctx.numNames);
     const dishUse = new Int32Array(ctx.numNames);
+    const familyUse = new Int32Array(ctx.numFamilies);
     const dishCap = (n: number) => Math.ceil((dayLabels.length * (ctx.stapleByName[n] ? 10 : 7)) / 30);
+    const familyCap = days;
+    const overflow = (used: Int32Array, id: number, times: number, cap: number, slack: number) =>
+      Math.max(0, used[id] + times - cap - slack) - Math.max(0, used[id] - cap - slack);
+    const uniqueCounts = (ids: number[]) => {
+      const counts: Array<[number, number]> = [];
+      ids.forEach((id, k) => {
+        if (ids.indexOf(id) !== k) return;
+        counts.push([id, ids.filter((x) => x === id).length]);
+      });
+      return counts;
+    };
     const overCap = (p: CompiledPattern, slack = 0) => {
       let over = 0;
-      p.slotNameIds.forEach((n, k) => {
-        if (p.slotNameIds.indexOf(n) !== k) return;
-        const times = p.slotNameIds.filter((x) => x === n).length;
-        over += Math.max(0, dishUse[n] + times - dishCap(n) - slack) - Math.max(0, dishUse[n] - dishCap(n) - slack);
-      });
+      for (const [n, times] of uniqueCounts(p.slotNameIds)) over += overflow(dishUse, n, times, dishCap(n), slack);
+      for (const [f, times] of uniqueCounts(p.slotFamilyIds)) over += overflow(familyUse, f, times, familyCap, slack);
+      over += Math.max(0, uniqueCounts(p.slotFamilyIds).reduce((s, [, n]) => s + Math.max(0, n - 1), 0) - slack);
       return over;
     };
     const variety = (p: CompiledPattern, d: number) => {
       let v = -OVER_CAP_WEIGHT * overCap(p);
       for (let k = 0; k < numPeriods; k++) {
         const n = p.slotNameIds[k];
+        const f = p.slotFamilyIds[k];
         if (periodCounts[k * ctx.numNames + n] === 0) v += 1;
         for (let gap = 1; gap <= 7; gap++) {
           const weight = (8 - gap) / 10;
-          if (chosen[d - gap]?.slotNameIds[k] === n) v -= weight;
-          if (chosen[d + gap]?.slotNameIds[k] === n) v -= weight;
+          for (const other of [chosen[d - gap], chosen[d + gap]]) {
+            if (!other) continue;
+            if (other.slotNameIds[k] === n || other.slotFamilyIds[k] === f) v -= weight;
+          }
         }
       }
       return v;
@@ -815,6 +845,7 @@ function varyBasket(
     for (let slack = 0; slack <= days; slack++) {
       const filled: CompiledPattern[] = [];
       dishUse.fill(0);
+      familyUse.fill(0);
       for (let d = 0; d < days; d++) {
         let pick = fallback;
         let pickCost = Infinity;
@@ -823,7 +854,11 @@ function varyBasket(
           let nearby = 0;
           for (let k = 0; k < numPeriods; k++) {
             for (let gap = 1; gap <= 7; gap++) {
-              if (filled[d - gap]?.slotNameIds[k] === p.slotNameIds[k]) nearby += (8 - gap) / 10;
+              const prev = filled[d - gap];
+              if (!prev) continue;
+              if (prev.slotNameIds[k] === p.slotNameIds[k] || prev.slotFamilyIds[k] === p.slotFamilyIds[k]) {
+                nearby += (8 - gap) / 10;
+              }
             }
           }
           const total = c + 200 * nearby + 1e6 * overCap(p, slack);
@@ -834,6 +869,7 @@ function varyBasket(
         }
         filled.push(pick);
         pick.slotNameIds.forEach((n) => (dishUse[n] += 1));
+        pick.slotFamilyIds.forEach((f) => (familyUse[f] += 1));
       }
       const filledMax = fastMultiDayMaxTotal(ctx, filled, useStock, includeLogistics);
       if (filledMax <= cap) {
@@ -845,9 +881,14 @@ function varyBasket(
 
     for (let pass = 0; pass < 6; pass++) {
       let changed = false;
-      for (let d = 0; d < days; d++) {
+      const goBack = !input.preferCuisines?.length && pass % 2 === 1;
+      const dayOrder = goBack
+        ? Array.from({ length: days }, (_, i) => days - 1 - i)
+        : Array.from({ length: days }, (_, i) => i);
+      for (const d of dayOrder) {
         baseQty.fill(0);
         dishUse.fill(0);
+        familyUse.fill(0);
         periodCounts.fill(0);
         let baseVariety = 0;
         let baseFav = 0;
@@ -869,6 +910,7 @@ function varyBasket(
             if (periodCounts[at] === 0) baseVariety += 1;
             periodCounts[at] += 1;
             dishUse[p.slotNameIds[k]] += 1;
+            familyUse[p.slotFamilyIds[k]] += 1;
           }
           const sIds = p.slotIds;
           const qs = p.qtys;
@@ -993,35 +1035,38 @@ function applyUseFirst(
   const day0 = patterns[0].slice();
   for (const item of useFirst) {
     if (day0.some((t) => t.ingredients.some((i) => i.itemName === item))) continue;
-    for (let slot = 0; slot < day0.length; slot++) {
-      const period = basket.periods[slot];
-      const alt = pool.find(
-        (t) =>
-          templatesForPeriod(pool, period).includes(t) &&
-          !day0.some((other, i) => i !== slot && other === t) &&
-          t.ingredients.some((i) => i.itemName === item)
-      );
-      if (!alt) continue;
-      const next = day0.slice();
-      next[slot] = alt;
-      const trialPatterns = [next, ...patterns.slice(1)];
-      const trial = costBasket(
-        input,
-        allPrices,
-        planId,
-        dayLabels,
-        basket.periods,
-        trialPatterns,
-        servings,
-        templateByName,
-        includeLogistics
-      );
-      if (trial.maxTotal <= cap) {
-        day0[slot] = alt;
-        patterns[0] = day0;
-        break;
+    const costOf = (pats: MealTemplate[][]) =>
+      costBasket(input, allPrices, planId, dayLabels, basket.periods, pats, servings, templateByName, includeLogistics);
+    const placeOnDay0 = (pats: MealTemplate[][]): MealTemplate[][] | null => {
+      const first = pats[0].slice();
+      for (let slot = 0; slot < first.length; slot++) {
+        const period = basket.periods[slot];
+        const alts = templatesForPeriod(pool, period).filter(
+          (t) =>
+            !first.some((other, i) => i !== slot && other === t) &&
+            t.ingredients.some((i) => i.itemName === item)
+        );
+        for (const alt of alts) {
+          const next = first.slice();
+          next[slot] = alt;
+          const trialPats = [next, ...pats.slice(1)];
+          if (costOf(trialPats).maxTotal <= cap) return trialPats;
+        }
+      }
+      return null;
+    };
+    let placedPats = placeOnDay0(patterns);
+    if (!placedPats) {
+      for (let i = 1; i < patterns.length && !placedPats; i++) {
+        for (let j = 1; j < patterns.length; j++) {
+          if (j === i) continue;
+          const funded = patterns.map((p, d) => (d === i ? patterns[j] : p));
+          placedPats = placeOnDay0(funded);
+          if (placedPats) break;
+        }
       }
     }
+    if (placedPats) placedPats.forEach((p, d) => (patterns[d] = p));
   }
   const next = costBasket(
     input,

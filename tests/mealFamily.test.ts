@@ -1,0 +1,72 @@
+// Run: npx tsx --test tests/mealFamily.test.ts
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
+import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
+import { applyCatalog } from '../src/lib/catalog.ts';
+import { mealFamily } from '../src/lib/mealFamily.ts';
+import { dayLabelsFor } from '../src/lib/planningDays.ts';
+import { generatePlan, type PlannerInput } from '../src/lib/plannerEngine.ts';
+
+const { foods, recipes } = starterCatalogRows();
+applyCatalog(foods, recipes);
+after(() => applyCatalog([], []));
+
+const byName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
+const familyOf = (name: string) => mealFamily(byName.get(name)!);
+
+const BEANS = [
+  'Akara & Agege Bread',
+  'Ewa Agoyin & Agege Bread',
+  'Beans Porridge & Agege Bread',
+  'Ewa Riro (Honey Beans) & Fried Dodo',
+  'Ekuru (Steamed Beans) & Pepper Sauce',
+  'Yam & Beans Porridge (Ewa ati Isu)',
+  'Moin Moin & White Rice',
+  'Rice & Beans with Pepper Stew',
+  'Fried Sweet Potato & Akara',
+  'Eko & Akara',
+  'Stewed Beans & Garri Ijebu',
+];
+
+test('bean dishes share one family even when the side is bread, yam, rice or sweet potato', () => {
+  for (const name of BEANS) assert.equal(familyOf(name), 'beans', name);
+});
+
+test('plain rice and jollof are one rice family; boiled yam without beans stays yam', () => {
+  assert.equal(familyOf('White Rice & Tomato Stew with Egg'), 'rice');
+  assert.equal(familyOf('White Rice & Plain Tomato Stew'), 'rice');
+  assert.equal(familyOf('Plain Jollof Rice'), 'rice');
+  assert.equal(familyOf('Boiled Yam & Pepper Sauce'), 'yam');
+  assert.equal(familyOf('Bread & Tea'), 'bread');
+  assert.equal(familyOf('Soaked Garri, Groundnut & Sugar'), 'garri');
+  assert.equal(familyOf('Pepper-Fried Spaghetti'), 'noodles');
+});
+
+const quadri: PlannerInput = {
+  userId: 'u', totalBudget: 100000, durationDays: 30, selectedDays: dayLabelsFor(30),
+  householdAdults: 2, householdChildren: 0, locationArea: 'Rukpokwu, Rivers',
+  marketId: 'mkt_mile1_ph', marketName: 'Mile 1 / Creek Road Market', dietType: 'halal',
+  allergies: [], dislikes: [], pantryItems: ['Seasoning Cubes & Salt Pack', 'Rice (Local / Long Grain)'],
+  includeLogisticsBuffer: true, preferCuisines: ['Yoruba'],
+};
+
+test("Quadri's ₦100k Yoruba plan: at most one beans meal a day, dish caps still hold, within budget", () => {
+  const r = generatePlan(quadri, undefined, 'p');
+  const staples = new Set(SAMPLE_MEAL_TEMPLATES.filter((t) => t.staple).map((t) => t.name));
+  const uses = new Map<string, number>();
+  const byDay = new Map<number, string[]>();
+  assert.ok(r.plan.estimatedMaxTotal <= 100000, String(r.plan.estimatedMaxTotal));
+  for (const m of r.meals) {
+    uses.set(m.name, (uses.get(m.name) || 0) + 1);
+    const list = byDay.get(m.dayIndex) ?? [];
+    list.push(familyOf(m.name));
+    byDay.set(m.dayIndex, list);
+  }
+  for (const [name, n] of uses) assert.ok(n <= (staples.has(name) ? 10 : 7), `${name}: ${n}`);
+  for (const [day, families] of byDay) {
+    const beans = families.filter((f) => f === 'beans').length;
+    assert.ok(beans <= 1, `day ${day + 1}: ${beans} beans meals`);
+  }
+  assert.ok((r.meals.filter((m) => familyOf(m.name) === 'beans').length) <= 30);
+});
