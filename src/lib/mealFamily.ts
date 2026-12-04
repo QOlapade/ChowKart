@@ -1,0 +1,45 @@
+/** The base food a dish is built around, derived from its ingredients. Beans win over a bread or yam side. */
+
+const FAMILY_ORDER = [
+  'beans',
+  'rice',
+  'yam',
+  'sweet-potato',
+  'plantain',
+  'swallow',
+  'garri',
+  'noodles',
+  'bread',
+  'pap',
+] as const;
+
+export type MealFamily = (typeof FAMILY_ORDER)[number] | 'other';
+
+function foodFamily(itemName: string): MealFamily | null {
+  const n = itemName.toLowerCase();
+  if (/\bbeans\b|oloyin|black-eyed/.test(n)) return 'beans';
+  if (/\brice\b/.test(n)) return 'rice';
+  if (/poundo|amala flour|fufu|akpu|\bstarch\b|semovita|tuwo/.test(n)) return 'swallow';
+  if (/\byam\b/.test(n)) return 'yam';
+  if (/sweet potato/.test(n)) return 'sweet-potato';
+  if (/plantain/.test(n)) return 'plantain';
+  if (/\bgarri\b/.test(n)) return 'garri';
+  if (/spaghetti|noodles/.test(n)) return 'noodles';
+  if (/bread|agege/.test(n)) return 'bread';
+  if (/\bogi\b|akamu|\bpap\b|custard|\boats\b|maize flour/.test(n)) return 'pap';
+  return null;
+}
+
+export function mealFamily(dish: { name?: string; ingredients: Array<{ itemName: string }> }): MealFamily {
+  const present = new Set<MealFamily>();
+  for (const i of dish.ingredients) {
+    const family = foodFamily(i.itemName);
+    if (family) present.add(family);
+  }
+  if (present.has('garri') && /\b(eba|soup)\b/i.test(dish.name ?? '')) {
+    present.add('swallow');
+    present.delete('garri');
+  }
+  for (const family of FAMILY_ORDER) if (present.has(family)) return family;
+  return 'other';
+}
