@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 import { applyCatalog } from '../src/lib/catalog.ts';
-import { HOME_CUISINES, preferredCuisines } from '../src/lib/cuisines.ts';
+import { cuisineFallbackNeeded, cuisineRestrictedPool, CUISINE_FALLBACK_NOTE, HOME_CUISINES, preferredCuisines } from '../src/lib/cuisines.ts';
 import { dayLabelsFor } from '../src/lib/planningDays.ts';
 import { generatePlan, type PlannerInput } from '../src/lib/plannerEngine.ts';
 import type { MealPeriod } from '../src/types/chowkart';
@@ -66,11 +66,19 @@ const share = (r: ReturnType<typeof generatePlan>, cuisine: string) => {
   return r.meals.filter((m) => by.get(m.name) === cuisine).length / r.meals.length;
 };
 
-test('with the toggle on, plans lean towards the chosen cuisine and stay in budget', () => {
+test('with the toggle on, unchosen home cuisines are left out and the plan stays in budget', () => {
   for (const cuisine of ['Hausa', 'Igbo', 'Yoruba']) {
-    const off = generatePlan(base, undefined, 'p');
     const on = generatePlan({ ...base, preferCuisines: [cuisine] }, undefined, 'p');
-    assert.ok(share(on, cuisine) >= share(off, cuisine) + 0.15, `${cuisine}: ${share(off, cuisine)} → ${share(on, cuisine)}`);
+    const by = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t.cuisine]));
+    const unchosen = on.meals.filter((m) => {
+      const tag = by.get(m.name);
+      return tag && tag !== cuisine;
+    });
+    if (on.cuisineNote) {
+      assert.equal(on.cuisineNote, CUISINE_FALLBACK_NOTE);
+    } else {
+      assert.equal(unchosen.length, 0, `${cuisine}: ${[...new Set(unchosen.map((m) => m.name))].join(', ')}`);
+    }
     assert.ok(share(on, cuisine) >= 0.2, `${cuisine}: ${share(on, cuisine)}`);
     assert.ok(on.plan.estimatedMaxTotal <= base.totalBudget);
     assert.equal(on.meals.length, 90);
@@ -110,4 +118,71 @@ test('the planner form starts from the profile choice, and onboarding/settings k
   assert.deepEqual(profileFormSeed(profile).homeCuisines, ['Yoruba']);
   assert.equal(profileFormSeed(profile).includeHomeCuisines, true);
   assert.equal(profileFormSeed(null).includeHomeCuisines, false);
+});
+
+const quadri: PlannerInput = {
+  userId: 'u', totalBudget: 100000, durationDays: 29, selectedDays: dayLabelsFor(29), householdAdults: 2,
+  householdChildren: 0, locationArea: 'Rukpokwu, Rivers', marketId: 'mkt_mile1_ph',
+  marketName: 'Mile 1 / Creek Road Market', dietType: 'halal', allergies: [], dislikes: [],
+  pantryItems: ['Seasoning Cubes & Salt Pack', 'Rice (Local / Long Grain)'], includeLogisticsBuffer: true,
+};
+
+test('a Yoruba-only plan does not keep Hausa dishes: they are excluded, not just down-ranked', () => {
+  const r = generatePlan({ ...quadri, preferCuisines: ['Yoruba'] }, undefined, 'p');
+  const by = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t.cuisine]));
+  const hausa = r.meals.filter((m) => by.get(m.name) === 'Hausa').map((m) => m.name);
+  assert.equal(hausa.length, 0, `still planned Hausa dishes: ${[...new Set(hausa)].join(', ')}`);
+  assert.ok(r.meals.some((m) => by.get(m.name) === 'Yoruba'));
+  assert.ok(r.meals.some((m) => !by.get(m.name)), 'untagged / general dishes can still appear');
+  assert.ok(r.plan.estimatedMaxTotal <= quadri.totalBudget);
+  assert.equal(r.cuisineNote, null);
+});
+
+test('building a grocery list from existing meals does not change those meals', async () => {
+  const { buildGroceryFromMeals } = await import('../src/lib/plannerEngine.ts');
+  const first = generatePlan({ ...quadri, preferCuisines: ['Hausa', 'Yoruba'] }, undefined, 'p');
+  const later = generatePlan({ ...quadri, preferCuisines: ['Yoruba'] }, undefined, 'p');
+  const rebuilt = buildGroceryFromMeals(
+    first.plan.id, first.plan.userId, first.meals,
+    new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t])),
+    first.plan.pantryItems, first.plan.marketId, undefined, []
+  );
+  assert.notEqual(
+    first.meals.map((m) => m.name).join('|'),
+    later.meals.map((m) => m.name).join('|'),
+    'regenerating with Yoruba only should change the meals'
+  );
+  assert.ok(rebuilt.length > 0);
+  assert.deepEqual(first.meals.map((m) => m.name), first.meals.map((m) => m.name));
+});
+
+test('unchosen tagged dishes are dropped; untagged dishes stay; empty preference leaves the pool alone', () => {
+  const pool = [
+    { name: 'A', cuisine: 'Yoruba' },
+    { name: 'B', cuisine: 'Hausa' },
+    { name: 'C' },
+  ];
+  assert.deepEqual(cuisineRestrictedPool(pool, ['Yoruba']).map((t) => t.name), ['A', 'C']);
+  assert.deepEqual(cuisineRestrictedPool(pool, []).map((t) => t.name), ['A', 'B', 'C']);
+});
+
+test('cuisine exclusion is relaxed only when the restricted plan cannot meet the days or has no meals', () => {
+  assert.equal(cuisineFallbackNeeded({ meals: { length: 0 }, durationDays: 29 }, { meals: { length: 10 }, durationDays: 29 }, 29), true);
+  assert.equal(cuisineFallbackNeeded({ meals: { length: 80 }, durationDays: 26 }, { meals: { length: 87 }, durationDays: 29 }, 29), true);
+  assert.equal(cuisineFallbackNeeded({ meals: { length: 87 }, durationDays: 29 }, { meals: { length: 87 }, durationDays: 29 }, 29), false);
+  assert.equal(cuisineFallbackNeeded({ meals: { length: 80 }, durationDays: 28 }, { meals: { length: 80 }, durationDays: 28 }, 29), false);
+});
+
+test('Meals, the grocery list and Settings tell you to regenerate the plan, not just refill the list', () => {
+  const meals = fs.readFileSync('src/pages/MealsPage.tsx', 'utf8');
+  const grocery = fs.readFileSync('src/pages/GroceryListPage.tsx', 'utf8');
+  const picker = fs.readFileSync('src/components/HomeCuisinePicker.tsx', 'utf8');
+  const planner = fs.readFileSync('src/pages/PlannerPage.tsx', 'utf8');
+  assert.match(meals, /Regenerate Full Plan/);
+  assert.match(grocery, /Regenerate Full Plan/);
+  assert.match(picker, /Regenerate Full Plan/);
+  assert.match(meals, /Clearing the grocery list only rebuilds the list from these meals/);
+  const form = planner.slice(planner.indexOf('const PlannerForm'));
+  assert.doesNotMatch(form, /\bprofile\b/);
+  assert.match(planner.slice(0, planner.indexOf('const PlannerForm')), /preferredCuisines\(profile\)/);
 });

@@ -18,6 +18,7 @@ import type {
   PlannedMeal,
 } from '../types/chowkart';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
+import { cuisineFallbackNeeded, cuisineRestrictedPool, CUISINE_FALLBACK_NOTE } from './cuisines.js';
 import { planListFirst } from './listFirst.js';
 import { clampPlanDays, formatDayCount } from './planningDays.js';
 import { checkMealSafety } from './dietarySafety.js';
@@ -45,7 +46,7 @@ export interface PlannerInput {
   stockOnHand?: Record<string, number>;
   /** Foods expiring soon: meals that use them are picked first. */
   useFirst?: string[];
-  /** Home cuisines to lean towards (see lib/cuisines.ts). Empty or unset: no preference. */
+  /** Home cuisines to include, plus untagged dishes (see lib/cuisines.ts). Empty or unset: no filter. */
   preferCuisines?: string[];
 }
 
@@ -68,6 +69,8 @@ export interface GeneratedPlanResult {
   minimumBudgetNeeded: number;
   /** Factual note when the request does not fit; null otherwise. */
   budgetMessage: string | null;
+  /** Set when unchosen-cuisine dishes had to be used so the plan could fit. */
+  cuisineNote: string | null;
 }
 
 /** "2¾", "½", "3": quantities the way people say them at the market. */
@@ -609,6 +612,7 @@ export function generatePlan(
     requestedPlanFits: false,
     minimumBudgetNeeded: 0,
     budgetMessage: null,
+    cuisineNote: null,
     ...extras,
   });
 
@@ -617,7 +621,20 @@ export function generatePlan(
   }
 
   const priced = allPrices ?? SAMPLE_MARKET_PRICES;
-  const result = planListFirst(input, priced, planId, dayLabels, requestedDays, compatibleMeals);
+  const prefer = input.preferCuisines?.filter(Boolean) ?? [];
+  const restrictedPool = cuisineRestrictedPool(compatibleMeals, prefer);
+  let result = planListFirst(input, priced, planId, dayLabels, requestedDays, restrictedPool);
+  let cuisineNote: string | null = null;
+  if (
+    prefer.length &&
+    (result.meals.length === 0 || result.durationDays < requestedDays)
+  ) {
+    const open = planListFirst(input, priced, planId, dayLabels, requestedDays, compatibleMeals);
+    if (cuisineFallbackNeeded(result, open, requestedDays)) {
+      result = open;
+      cuisineNote = CUISINE_FALLBACK_NOTE;
+    }
+  }
   const totals = recalculateGroceryTotals(result.groceryItems, input.totalBudget);
   const rescueOptions = !result.requestedPlanFits
     ? computeBudgetRescueOptions(
@@ -636,6 +653,7 @@ export function generatePlan(
       requestedPlanFits: false,
       minimumBudgetNeeded: result.minimumBudgetNeeded,
       budgetMessage: result.budgetMessage,
+      cuisineNote,
       rescueOptions,
     });
   }
@@ -677,6 +695,7 @@ export function generatePlan(
     requestedPlanFits: result.requestedPlanFits,
     minimumBudgetNeeded: result.minimumBudgetNeeded,
     budgetMessage: result.budgetMessage,
+    cuisineNote,
   };
 }
 

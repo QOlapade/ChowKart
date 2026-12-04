@@ -148,6 +148,7 @@ interface PlanContextValue {
   pendingSyncCount: number;
   canUndo: boolean;
   undoLabel: string | null;
+  planNotice: string | null;
   setActivePlanId: (planId: string) => void;
   createAndActivatePlan: (input: Omit<PlannerInput, 'userId'>) => Promise<{
     plan: Plan;
@@ -206,6 +207,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setGroceryItems(next);
   }, []);
   const [meals, setMeals] = useState<PlannedMeal[]>([]);
+  const [planNotice, setPlanNotice] = useState<string | null>(null);
   const [markets, setMarkets] = useState<Market[]>(SAMPLE_MARKETS);
   const [marketPrices, setMarketPrices] = useState<MarketPrice[]>(SAMPLE_MARKET_PRICES);
   const [loadingPlan, setLoadingPlan] = useState(true);
@@ -612,6 +614,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const uid = user?.uid || 'guest';
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
       const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), ...input, userId: uid }, marketPrices);
+      setPlanNotice(generated.cuisineNote);
       if (generated.noCompatibleMeals) {
         throw new Error(
           'No meals match your allergies, diet and dislikes yet. Please adjust your selections and try again.'
@@ -1320,6 +1323,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pendingSyncCount,
         canUndo: undoStack.length > 0,
         undoLabel: undoStack[undoStack.length - 1]?.label || null,
+        planNotice,
         setActivePlanId,
         createAndActivatePlan,
         updateGroceryItem,

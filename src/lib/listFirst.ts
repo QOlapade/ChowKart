@@ -1352,6 +1352,7 @@ export function planListFirst(
     requestedPlanFits,
     minimumBudgetNeeded,
     budgetMessage,
+    cuisineNote: null,
     durationDays: chosen.days > 0 ? chosen.days : requestedDays,
     selectedDays: selectedDays.length > 0 ? selectedDays : requestedDayLabels,
   };

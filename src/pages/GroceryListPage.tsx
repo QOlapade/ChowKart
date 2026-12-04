@@ -43,6 +43,8 @@ export const GroceryListPage: React.FC = () => {
     replaceGroceryItem,
     undoLastGroceryAction,
     toggleMarketPurchase,
+    meals,
+    planNotice,
   } = usePlan();
 
   const [search, setSearch] = useState('');
@@ -219,6 +221,12 @@ export const GroceryListPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Atelier Header */}
+      {planNotice && (
+        <p role="status" className="rounded-2xl border border-[var(--ck-border)] p-3 text-xs font-medium text-[var(--ck-text)]">
+          {planNotice}
+        </p>
+      )}
+
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <p className="text-xs font-medium text-[var(--ck-text-muted)]">
@@ -391,8 +399,29 @@ export const GroceryListPage: React.FC = () => {
       {/* Grouped Market Ledger */}
       <div className="space-y-6">
         {groupedItems.length === 0 ? (
-          <div className="ck-panel rounded-3xl p-8 text-center text-sm text-[var(--ck-text-muted)]">
-            No items match your current filter.
+          <div className="ck-panel rounded-3xl p-8 text-center text-sm text-[var(--ck-text-muted)] space-y-3">
+            {groceryItems.length === 0 && meals.length > 0 ? (
+              <>
+                <p>Your grocery list is empty. Filling it again uses the meals already in your timetable — it does not change those meals.</p>
+                <p>
+                  To apply a new home cuisine choice, open{' '}
+                  <Link to="/meals" className="font-semibold text-[var(--ck-primary)] underline">
+                    Meals
+                  </Link>{' '}
+                  and tap Regenerate Full Plan, or make a new plan in the Planner.
+                </p>
+              </>
+            ) : groceryItems.length === 0 ? (
+              <p>
+                No grocery items yet.{' '}
+                <Link to="/planner" className="font-semibold text-[var(--ck-primary)] underline">
+                  Start a budget plan
+                </Link>
+                .
+              </p>
+            ) : (
+              <p>No items match your current filter.</p>
+            )}
           </div>
         ) : (
           groupedItems.map(([category, items]) => (
