@@ -43,3 +43,21 @@ export function mealFamily(dish: { name?: string; ingredients: Array<{ itemName:
   for (const family of FAMILY_ORDER) if (present.has(family)) return family;
   return 'other';
 }
+
+export type MealProtein = 'poultry' | 'meat' | 'fish' | 'legume' | 'egg' | 'wara' | 'dairy-nut' | 'none';
+
+/** The main protein, from the ingredients. Crayfish, locust beans, green beans and groundnut oil are flavour, not protein. */
+export function mealProtein(dish: { ingredients: Array<{ itemName: string }> }): MealProtein {
+  const items = dish.ingredients
+    .map((i) => i.itemName.toLowerCase())
+    .filter((i) => !/crayfish|locust|green beans|oil|stock cube|seasoning/.test(i));
+  const has = (re: RegExp) => items.some((i) => re.test(i));
+  if (has(/chicken|turkey|guinea fowl/)) return 'poultry';
+  if (has(/beef|goat|ponmo|cow skin|meat|shaki|kpomo|offal|suya/)) return 'meat';
+  if (has(/fish|titus|mackerel|sardine|stockfish|okporoko|periwinkle|prawn|shrimp|snail/)) return 'fish';
+  if (has(/beans|oloyin|black-eyed|cowpea|moin|akara|soya/)) return 'legume';
+  if (has(/\begg/)) return 'egg';
+  if (has(/wara|cheese/)) return 'wara';
+  if (has(/groundnut|milk|nono|yoghurt/)) return 'dairy-nut';
+  return 'none';
+}

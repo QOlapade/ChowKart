@@ -792,13 +792,13 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[] }> = (
                 </div>
               )}
 
-              {!preview.noCompatibleMeals && preview.cuisineNote && (
+              {!preview.noCompatibleMeals && (preview.cuisineNote || preview.varietyNote) && (
                 <div
                   role="status"
                   className="rounded-xl border border-[var(--ck-border)] p-4"
                   style={{ backgroundColor: 'var(--ck-warn-bg)', color: 'var(--ck-warn-text)' }}
                 >
-                  <p className="text-xs leading-relaxed">{preview.cuisineNote}</p>
+                  <p className="text-xs leading-relaxed">{[preview.cuisineNote, preview.varietyNote].filter(Boolean).join(' ')}</p>
                 </div>
               )}
 

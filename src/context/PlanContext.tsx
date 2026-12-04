@@ -615,7 +615,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const uid = user?.uid || 'guest';
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
       const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), ...input, userId: uid }, marketPrices);
-      setPlanNotice(generated.cuisineNote);
+      setPlanNotice([generated.cuisineNote, generated.varietyNote].filter(Boolean).join(' ') || null);
       if (generated.noCompatibleMeals) {
         throw new Error(
           'No meals match your allergies, diet and dislikes yet. Please adjust your selections and try again.'

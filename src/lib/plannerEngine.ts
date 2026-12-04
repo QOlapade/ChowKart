@@ -19,7 +19,7 @@ import type {
 } from '../types/chowkart';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
 import { cuisineFallbackNeeded, cuisineRestrictedPool, CUISINE_FALLBACK_NOTE } from './cuisines.js';
-import { planListFirst } from './listFirst.js';
+import { planListFirst, type RelaxedRule } from './listFirst.js';
 import { clampPlanDays, formatDayCount } from './planningDays.js';
 import { checkMealSafety } from './dietarySafety.js';
 import { findBestMarketPrice, normalizeFoodKey } from './marketPrices.js';
@@ -71,6 +71,10 @@ export interface GeneratedPlanResult {
   budgetMessage: string | null;
   /** Set when unchosen-cuisine dishes had to be used so the plan could fit. */
   cuisineNote: string | null;
+  /** Repetition rules loosened to stay within budget, in the order they were loosened. */
+  relaxedRules: RelaxedRule[];
+  /** Plain-English notice for relaxedRules; null when every rule held. */
+  varietyNote: string | null;
 }
 
 /** "2¾", "½", "3": quantities the way people say them at the market. */
@@ -614,6 +618,8 @@ export function generatePlan(
     minimumBudgetNeeded: 0,
     budgetMessage: null,
     cuisineNote: null,
+    relaxedRules: [],
+    varietyNote: null,
     ...extras,
   });
 
@@ -697,6 +703,8 @@ export function generatePlan(
     minimumBudgetNeeded: result.minimumBudgetNeeded,
     budgetMessage: result.budgetMessage,
     cuisineNote,
+    relaxedRules: result.relaxedRules,
+    varietyNote: result.varietyNote,
   };
 }
 

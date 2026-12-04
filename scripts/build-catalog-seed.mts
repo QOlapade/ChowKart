@@ -9,7 +9,8 @@ const BATCHES = [
   { file: '20261201000500_starter_catalog.sql', foods: [0, 49], recipes: [0, 36] },
   { file: '20261204001000_more_dishes.sql', foods: [49, 50], recipes: [36, 60] },
   { file: '20261204001200_home_cuisine_dishes.sql', foods: [50, 53], recipes: [60, 84], cuisine: true },
-  { file: '20261204001400_cheap_everyday_dishes.sql', foods: [53, foods.length], recipes: [84, recipes.length], cuisine: true, staple: true },
+  { file: '20261204001400_cheap_everyday_dishes.sql', foods: [53, 53], recipes: [84, 94], cuisine: true, staple: true },
+  { file: '20261204002100_protein_main_dishes.sql', foods: [53, foods.length], recipes: [94, recipes.length], cuisine: true, staple: true },
 ] as const;
 const json = (o: unknown) => `$json$${JSON.stringify(o)}$json$::jsonb`;
 

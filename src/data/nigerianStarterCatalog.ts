@@ -934,6 +934,77 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Blend tomatoes and pepper; fry with onions in oil until the oil floats, then add crayfish and seasoning.',
     'Serve the rice and beans with the stew.',
   ], true),
+  // Cheap lunch and dinner dishes with a real protein (DR7), for 2 people at Mile 1 prices.
+  r('Sardine Stew & White Rice', 'Nationwide', LD, 'budget', 35, [
+    [RICE, 110], ['Sardines (Tin)', 60], [TOMATO, 80], [PEPPER, 20], [ONION, 15], [VEG_OIL, 15], [CUBE, 0.5],
+  ], [
+    'Boil the rice with a pinch of salt until fluffy.',
+    'Fry onions, blended tomatoes and pepper in oil until the oil floats; season.',
+    'Flake in the sardines with their oil, simmer 3 minutes and serve over the rice.',
+  ], true),
+  r('Beans & Fried Titus (Ewa ati Eja)', 'South-West', LD, 'budget', 60, [
+    [OLOYIN, 90], [TITUS, 50], [PALM, 15], [PEPPER, 25], [ONION, 15], [VEG_OIL, 10], [CUBE, 0.5],
+  ], [
+    'Boil the beans until soft and mash a little.',
+    'Fry onions and pepper in palm oil, stir into the beans and season.',
+    'Season and fry the titus until crisp; serve on the beans.',
+  ], true),
+  r('Chicken Stew & White Rice', 'Nationwide', LD, 'budget', 50, [
+    [RICE, 110], [CHICKEN, 80], [TOMATO, 80], [PEPPER, 25], [ONION, 20], [VEG_OIL, 20], [CURRY, 0.1], [CUBE, 0.5],
+  ], [
+    'Season and boil the chicken with onion, curry and thyme; keep the stock.',
+    'Fry the chicken briefly, then fry blended tomatoes and pepper in the oil until it floats; add the stock.',
+    'Simmer the chicken in the stew and serve with boiled rice.',
+  ], true),
+  r('Ofada Rice & Ofada Stew with Boiled Egg', 'South-West', LD, 'budget', 55, [
+    ['Ofada Rice (Local)', 110], [EGG, 1], [PEPPER, 40], [ONION, 20], [PALM, 20], ['Locust Beans (Iru / Dawadawa)', 5], [CUBE, 0.5],
+  ], [
+    'Wash and boil the ofada rice until soft.',
+    'Bleach the palm oil briefly, fry onions, blended pepper and iru, and season.',
+    'Boil the eggs, peel and add to the stew; serve with the rice.',
+  ]),
+  r('Egg Stew & Boiled Plantain', 'Nationwide', LD, 'budget', 30, [
+    ['Unripe Plantain', 1], [EGG, 1.5], [TOMATO, 70], [PEPPER, 15], [ONION, 15], [VEG_OIL, 15], [CUBE, 0.3],
+  ], [
+    'Peel and boil the plantain until soft.',
+    'Fry onions, tomatoes and pepper in oil until thick; season.',
+    'Stir in the beaten eggs until just set and serve with the plantain.',
+  ]),
+  r('Sardine Jollof Rice', 'Nationwide', LD, 'budget', 45, [
+    [RICE, 110], ['Sardines (Tin)', 50], [TOMATO, 60], [PASTE, 10], [PEPPER, 20], [ONION, 15], [VEG_OIL, 15], [CURRY, 0.1], [CUBE, 0.5],
+  ], [
+    'Fry onions, tomato paste, blended tomatoes and pepper in oil until the oil floats.',
+    'Add water, curry, thyme, seasoning and the washed rice; cook covered on low heat.',
+    'Fold in the flaked sardines when the rice is nearly done.',
+  ], true),
+  r('Boiled Yam & Titus Pepper Sauce', 'South-West', LD, 'budget', 35, [
+    [YAM, 200], [TITUS, 50], [PEPPER, 30], [ONION, 15], [PALM, 15], [CUBE, 0.5],
+  ], [
+    'Peel, slice and boil the yam with salt until soft.',
+    'Fry the titus pieces, then fry onions and pepper in palm oil and season.',
+    'Stir the fish into the sauce and serve over the yam.',
+  ]),
+  r('Jollof Spaghetti & Boiled Egg', 'Nationwide', LD, 'budget', 30, [
+    [SPAG, 100], [EGG, 1], [TOMATO, 50], [PASTE, 5], [PEPPER, 20], [ONION, 15], [VEG_OIL, 15], [CUBE, 0.5],
+  ], [
+    'Fry onions, tomato paste, tomatoes and pepper in oil until the oil floats; add water and season.',
+    'Break in the spaghetti and cook in the sauce until soft and dry.',
+    'Serve with a boiled egg.',
+  ]),
+  r('Moin Moin & Boiled Yam', 'South-West', LD, 'budget', 70, [
+    [BEANS_DRUM, 80], [YAM, 150], [PEPPER, 25], [ONION, 15], [VEG_OIL, 15], [CUBE, 0.5],
+  ], [
+    'Soak and peel the beans, blend smooth with pepper and onions, then mix in oil and seasoning.',
+    'Steam in wraps or tins for 45 minutes until firm.',
+    'Boil the yam with salt and serve with the moin moin.',
+  ], true),
+  r('Egg Fried Rice', 'Nationwide', LD, 'budget', 35, [
+    [RICE, 110], [EGG, 1.5], ['Carrots', 30], ['Green Beans', 20], [ONION, 15], [VEG_OIL, 20], [CURRY, 0.1], [CUBE, 0.5],
+  ], [
+    'Parboil the rice with curry and seasoning until just done.',
+    'Scramble the eggs in oil, then fry the onions, carrots and green beans.',
+    'Toss in the rice and fry together for 5 minutes.',
+  ]),
 ];
 
 /** Which home cuisine a dish belongs to; dishes eaten everywhere are left out. Stored in catalog_recipes.cuisine. */
@@ -957,6 +1028,8 @@ export const CUISINE_OF: Record<string, string> = {
   'Banga Rice with Catfish': 'Niger Delta', 'Onunu (Mashed Yam & Plantain) with Fish Sauce': 'Niger Delta',
   'Fisherman Soup & Boiled Plantain': 'Niger Delta',
   'Eko & Akara': 'Yoruba', 'Moin Moin & White Rice': 'Yoruba', 'Boiled Yam & Pepper Sauce': 'Yoruba',
+  'Beans & Fried Titus (Ewa ati Eja)': 'Yoruba', 'Ofada Rice & Ofada Stew with Boiled Egg': 'Yoruba',
+  'Boiled Yam & Titus Pepper Sauce': 'Yoruba', 'Moin Moin & Boiled Yam': 'Yoruba',
   'Afang Soup & Fufu': 'Efik / Ibibio', 'Edikang Ikong & Poundo Yam': 'Efik / Ibibio',
   'Ekpang Nkukwo-Style Cocoyam & Ugu': 'Efik / Ibibio', 'Afia Efere (Efik White Soup) & Poundo Yam': 'Efik / Ibibio',
 };
