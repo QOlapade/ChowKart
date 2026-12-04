@@ -16,19 +16,8 @@ import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { StockAlerts } from '../components/StockAlerts';
 import { formatNaira, recalculateGroceryTotals } from '../lib/plannerEngine';
+import { mealImagePath } from '../lib/mealImage';
 import { formatDayCount } from '../lib/planningDays.js';
-
-function getMealThumbnail(name: string): string {
-  const lower = name.toLowerCase();
-  if (lower.includes('jollof')) return '/src/assets/images/meal_jollof_plantain_1795900704846.jpg';
-  if (lower.includes('egusi') || lower.includes('okro')) {
-    return '/src/assets/images/meal_egusi_swallow_1795900705324.jpg';
-  }
-  if (lower.includes('beans') || lower.includes('ewa') || lower.includes('plantain')) {
-    return '/src/assets/images/meal_beans_plantain_1795900705708.jpg';
-  }
-  return '/src/assets/images/atelier_nigerian_table_1795903312032.jpg';
-}
 
 export const HomePage: React.FC = () => {
   const { profile, isGuest, saveUserProfile } = useAuth();
@@ -416,7 +405,7 @@ export const HomePage: React.FC = () => {
               >
                 <div className="h-36 overflow-hidden">
                   <img
-                    src={getMealThumbnail(meal.name)}
+                    src={mealImagePath(meal.name)}
                     alt={meal.name}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"

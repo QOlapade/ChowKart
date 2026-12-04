@@ -6,25 +6,9 @@ import { useCatalog } from '../context/CatalogContext';
 import { usePlan } from '../context/PlanContext';
 import { DayBalanceStrip } from '../components/BalancedEating';
 import { fitsSlot, formatNaira, getAlternativeMealsForSlot, isMealCompatible, isSwallowMeal } from '../lib/plannerEngine';
+import { mealImagePath } from '../lib/mealImage';
 import { clampDayIndex, formatDayOrdinal } from '../lib/planningDays';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
-
-function getMealImage(name: string, period: MealPeriod): string {
-  const lower = name.toLowerCase();
-  if (lower.includes('jollof') || lower.includes('rice') || lower.includes('stew')) {
-    return '/src/assets/images/meal_jollof_plantain_1795900704846.jpg';
-  }
-  if (lower.includes('egusi') || lower.includes('okro') || lower.includes('efo') || lower.includes('swallow') || lower.includes('semo') || lower.includes('garri') || lower.includes('amala')) {
-    return '/src/assets/images/meal_egusi_swallow_1795900705324.jpg';
-  }
-  if (lower.includes('beans') || lower.includes('ewa') || lower.includes('plantain') || lower.includes('yam') || lower.includes('egg')) {
-    return '/src/assets/images/meal_beans_plantain_1795900705708.jpg';
-  }
-  if (period === 'Breakfast') {
-    return '/src/assets/images/culinary_vessel_craft_1795903313744.jpg';
-  }
-  return '/src/assets/images/atelier_nigerian_table_1795903312032.jpg';
-}
 
 export const MealsPage: React.FC = () => {
   const {
@@ -163,7 +147,7 @@ export const MealsPage: React.FC = () => {
       );
     }
 
-    const imgPath = getMealImage(meal.name, meal.period);
+    const imgPath = mealImagePath(meal.name);
 
     return (
       <article
