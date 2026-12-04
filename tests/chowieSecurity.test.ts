@@ -1,8 +1,10 @@
 // Run: npm run test:chowie
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { POST as vercelPost } from '../api/chowie/chat.js';
-import { handleChowieChat, type ChowieDeps } from '../server/chowie.js';
+import { chowieHealth, handleChowieChat, type ChowieDeps } from '../server/chowie.js';
 import {
   consumeSharedRateLimit,
   extractBearerJwt,
@@ -20,8 +22,7 @@ const FAKE_JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEifQ.c2lnbmF0dXJl';
 function baseEnv(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   return {
     NODE_ENV: 'production',
-    OPENAI_API_KEY: 'sk-test-key',
-    OPENAI_MODEL: 'gpt-4o-mini',
+    ANTHROPIC_API_KEY: 'sk-ant-test',
     SUPABASE_URL: 'https://example.supabase.co',
     SUPABASE_ANON_KEY: 'anon-key',
     ...overrides,
@@ -40,7 +41,7 @@ function makeDeps(overrides: Partial<ChowieDeps> = {}): ChowieDeps {
       recentConversation: [],
       safety: { dietType: 'none', allergies: [], dislikes: [] },
     }),
-    callAi: async () => ({ ok: true, data: { output_text: 'Hello from Chowie!' } }),
+    callAi: async () => ({ ok: true, data: { content: [{ type: 'text', text: 'Hello from Chowie!' }] } }),
     ...overrides,
   };
 }
@@ -214,26 +215,43 @@ test('consumeSharedRateLimit fails closed in production when Postgres RPC errors
   assert.equal(prodDecision.reason, 'store_unavailable');
 });
 
-test('OpenAI calls set store:false and missing OPENAI_API_KEY does not leak env var name', async () => {
+test('missing ANTHROPIC_API_KEY reports Chowie off and chat returns CHOWIE_DISABLED', async () => {
+  const health = chowieHealth({ NODE_ENV: 'test' });
+  assert.equal(health.chowieConfigured, false);
+  assert.equal(health.chowieModel, 'claude-sonnet-5-5');
+  assert.equal(Object.keys(health).some((key) => key.startsWith('OPENAI')), false);
+
   const missingKey = await handleChowieChat(
     { authorization: `Bearer ${FAKE_JWT}`, ip: '127.0.0.1', body: { messages: [{ role: 'user', content: 'hi' }] } },
-    makeDeps({ env: baseEnv({ OPENAI_API_KEY: '' }) })
+    makeDeps({ env: baseEnv({ ANTHROPIC_API_KEY: '' }) })
   );
   assert.equal(missingKey.status, 503);
-  assert.ok(!String(missingKey.json.message).includes('OPENAI_API_KEY'));
+  assert.equal(missingKey.json.error, 'CHOWIE_DISABLED');
+  assert.ok(!String(missingKey.json.message).includes('ANTHROPIC_API_KEY'));
+  assert.ok(!String(missingKey.json.message).includes('OPENAI'));
 
-  let capturedPayload: Record<string, unknown> | null = null;
+  const captured: { payload: Record<string, unknown> | null } = { payload: null };
   const okRes = await handleChowieChat(
     { authorization: `Bearer ${FAKE_JWT}`, ip: '127.0.0.1', body: { messages: [{ role: 'user', content: 'hi' }] } },
     makeDeps({
       callAi: async (payload) => {
-        capturedPayload = payload;
-        return { ok: true, data: { output_text: 'Safe reply' } };
+        captured.payload = payload;
+        return { ok: true, data: { content: [{ type: 'text', text: 'Safe reply' }] } };
       },
     })
   );
   assert.equal(okRes.status, 200);
-  assert.equal(capturedPayload?.['store'], false);
+  assert.equal(okRes.json.model, 'claude-sonnet-5-5');
+  assert.equal(captured.payload?.model, 'claude-sonnet-5-5');
+  assert.equal(captured.payload?.temperature, undefined);
+  assert.equal(captured.payload?.max_tokens, 4096);
+  assert.deepEqual(captured.payload?.thinking, { type: 'between_tools' });
+  assert.equal(captured.payload?.store, undefined);
+
+  const pageSrc = fs.readFileSync(path.join(import.meta.dirname, '../src/pages/ChowiePage.tsx'), 'utf8');
+  assert.match(pageSrc, /Chowie is off/);
+  assert.match(pageSrc, /\/api\/health/);
+  assert.match(pageSrc, /CHOWIE_DISABLED/);
 });
 
 test('sanitizeProposedActions blocks allergen/diet violations and invalid numeric bounds', () => {

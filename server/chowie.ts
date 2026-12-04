@@ -43,12 +43,17 @@ export interface ChowieDeps {
     opts: { userId: string; ipKey: string; config: RateLimitConfig }
   ) => Promise<RateLimitDecision>;
   loadContext?: typeof loadChowieContext;
-  callAi?: typeof callOpenAi;
+  callAi?: typeof callAnthropic;
   env?: NodeJS.ProcessEnv;
 }
 
 const AUTH_TIMEOUT_MS = 8000;
-const OPENAI_TIMEOUT_MS = 15000;
+const ANTHROPIC_TIMEOUT_MS = 15000;
+const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
+const ANTHROPIC_VERSION = '2026-10-21';
+const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
+/** Sonnet 5.5 counts thinking toward this ceiling. Up-front thinking is turned off. */
+const CHOWIE_MAX_TOKENS = 4096;
 
 /** Checks a Supabase access token with Supabase Auth; distinguishes unconfigured server vs invalid token. */
 async function verifySupabaseToken(
@@ -316,46 +321,48 @@ const fail = (
   headers: extraHeaders ? { ...BASE_HEADERS, ...extraHeaders } : { ...BASE_HEADERS },
 });
 
-export interface OpenAiOutput {
+export interface AnthropicContentBlock {
+  type: string;
+  text?: string;
   id?: string;
-  output_text?: string;
-  output?: Array<{
-    type: string;
-    content?: Array<{ type: string; text?: string }>;
-    name?: string;
-    arguments?: string;
-    call_id?: string;
-  }>;
+  name?: string;
+  input?: unknown;
+  thinking?: string;
+  signature?: string;
 }
 
-type OpenAiCallResult =
-  | { ok: true; data: OpenAiOutput }
+export interface AnthropicMessage {
+  content?: AnthropicContentBlock[];
+  stop_reason?: string;
+}
+
+type AnthropicCallResult =
+  | { ok: true; data: AnthropicMessage }
   | { ok: false; kind: 'timeout' | 'rate_limited' | 'upstream' };
 
-async function callOpenAi(
-  payload: Record<string, unknown>,
-  key: string,
-  env: NodeJS.ProcessEnv = process.env
-): Promise<OpenAiCallResult> {
-  const base = (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+async function callAnthropic(payload: Record<string, unknown>, key: string): Promise<AnthropicCallResult> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), OPENAI_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), ANTHROPIC_TIMEOUT_MS);
   try {
-    const res = await fetch(`${base}/responses`, {
+    const res = await fetch(ANTHROPIC_MESSAGES_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': ANTHROPIC_VERSION,
+      },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
     if (!res.ok) {
-      console.error('OpenAI Responses API error:', res.status, (await res.text()).slice(0, 500));
+      console.error('Anthropic Messages API error:', res.status, (await res.text()).slice(0, 500));
       return { ok: false, kind: res.status === 429 ? 'rate_limited' : 'upstream' };
     }
-    return { ok: true, data: (await res.json()) as OpenAiOutput };
+    return { ok: true, data: (await res.json()) as AnthropicMessage };
   } catch (err) {
     const isTimeout = err instanceof Error && err.name === 'AbortError';
     console.error(
-      isTimeout ? 'OpenAI Responses API timed out' : 'OpenAI Responses API request failed:',
+      isTimeout ? 'Anthropic Messages API timed out' : 'Anthropic Messages API request failed:',
       err instanceof Error ? err.message : err
     );
     return { ok: false, kind: isTimeout ? 'timeout' : 'upstream' };
@@ -364,39 +371,31 @@ async function callOpenAi(
   }
 }
 
-function readOutput(data: OpenAiOutput) {
-  let text = data.output_text || '';
-  const calls: Array<{ callId: string; name: string; args: Record<string, unknown>; rawArguments: string }> = [];
-  for (const item of data.output || []) {
-    if (item.type === 'message' && Array.isArray(item.content) && !data.output_text) {
-      for (const c of item.content) if (c.type === 'output_text' && c.text) text += c.text;
+function readAnthropicMessage(data: AnthropicMessage) {
+  const blocks = Array.isArray(data.content) ? data.content : [];
+  let text = '';
+  const calls: Array<{ callId: string; name: string; args: Record<string, unknown> }> = [];
+  for (const block of blocks) {
+    if (block.type === 'text' && block.text) text += block.text;
+    if (block.type !== 'tool_use' || !block.name || !block.input || typeof block.input !== 'object' || Array.isArray(block.input)) {
+      continue;
     }
-    if (item.type === 'function_call' && item.name && item.arguments) {
-      try {
-        const parsed = JSON.parse(item.arguments);
-        if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-          calls.push({
-            callId: item.call_id || `call_${Date.now()}_${calls.length}`,
-            name: item.name,
-            args: parsed as Record<string, unknown>,
-            rawArguments: item.arguments,
-          });
-        }
-      } catch {
-        // ignore malformed tool arguments
-      }
-    }
+    calls.push({
+      callId: block.id || `toolu_${calls.length}`,
+      name: block.name,
+      args: block.input as Record<string, unknown>,
+    });
   }
-  return { text: text.trim(), calls };
+  return { text: text.trim(), calls, blocks };
 }
 
 export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): Promise<ChowieResult> {
   const env = deps?.env ?? process.env;
-  const openAiKey = env.OPENAI_API_KEY;
-  const model = env.OPENAI_MODEL || 'gpt-4o-mini';
+  const apiKey = env.ANTHROPIC_API_KEY;
+  const model = env.ANTHROPIC_MODEL || DEFAULT_ANTHROPIC_MODEL;
 
-  if (!openAiKey) {
-    return fail(503, 'OPENAI_API_KEY_MISSING', 'Chowie is temporarily unavailable right now. Please try again later.');
+  if (!apiKey) {
+    return fail(503, 'CHOWIE_DISABLED', 'Chowie is off right now. Please try again later.');
   }
 
   const ipKey = hashIpKey(req.ip || 'unknown', env);
@@ -505,23 +504,26 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
   }
 
   const instructions = buildChowieSystemPrompt(ctx);
-  const tools = [...CHOWIE_TOOLS, ...MEMORY_TOOLS];
-  const invokeAi = deps?.callAi ?? ((payload: Record<string, unknown>, key: string) => callOpenAi(payload, key, env));
+  const tools = [...CHOWIE_TOOLS, ...MEMORY_TOOLS].map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    input_schema: tool.parameters,
+    strict: true,
+  }));
+  const invokeAi = deps?.callAi ?? callAnthropic;
+  const anthropicBody = (messages: unknown[], toolChoice: 'auto' | 'none') => ({
+    model,
+    max_tokens: CHOWIE_MAX_TOKENS,
+    system: instructions,
+    messages,
+    tools,
+    tool_choice: { type: toolChoice },
+    // Sonnet 5.5 rejects temperature, and thinking.type "disabled". between_tools turns off up-front thinking.
+    thinking: { type: 'between_tools' as const },
+  });
 
   try {
-    const first = await invokeAi(
-      {
-        model,
-        instructions,
-        input: sanitizedMessages,
-        temperature: 0.6,
-        max_output_tokens: 900,
-        tools,
-        tool_choice: 'auto',
-        store: false,
-      },
-      openAiKey
-    );
+    const first = await invokeAi(anthropicBody(sanitizedMessages, 'auto'), apiKey);
     if (!first.ok) {
       if (first.kind === 'timeout') {
         return fail(504, 'CHOWIE_TIMEOUT', 'Chowie took too long to respond. Please try again in a moment.');
@@ -531,15 +533,15 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
           'Retry-After': '30',
         });
       }
-      return fail(502, 'OPENAI_UPSTREAM_ERROR', 'Chowie had trouble reaching the AI service right now. Please try again in a moment.');
+      return fail(502, 'CHOWIE_UPSTREAM_ERROR', 'Chowie had trouble reaching the AI service right now. Please try again in a moment.');
     }
 
-    const parsedFirst = readOutput(first.data);
+    const parsedFirst = readAnthropicMessage(first.data);
     let replyText = parsedFirst.text;
-    const { calls } = parsedFirst;
+    const { calls, blocks } = parsedFirst;
     const memoriesSaved: string[] = [];
     const memoriesForgotten: string[] = [];
-    const toolOutputs: Array<{ type: 'function_call_output'; call_id: string; output: string }> = [];
+    const toolResults: Array<{ type: 'tool_result'; tool_use_id: string; content: string }> = [];
 
     // 6. Validate & allergen-filter proposed actions BEFORE building tool outputs (SRS FR-44).
     const rawProposalCalls = calls.filter((c) => !MEMORY_TOOL_NAMES.has(c.name));
@@ -570,7 +572,7 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
             console.error('Could not save memory', error.message);
           }
         }
-        toolOutputs.push({ type: 'function_call_output', call_id: call.callId, output: result });
+        toolResults.push({ type: 'tool_result', tool_use_id: call.callId, content: result });
       } else if (call.name === 'forget_about_user' && db) {
         const id = String(call.args.memoryId || '').trim();
         const known = isValidUuid(id) ? ctx.memories.find((m) => m.id === id) : undefined;
@@ -590,13 +592,13 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
             console.warn('Chowie memory delete matched 0 rows for id:', id);
           }
         }
-        toolOutputs.push({ type: 'function_call_output', call_id: call.callId, output: result });
+        toolResults.push({ type: 'tool_result', tool_use_id: call.callId, content: result });
       } else {
         const blocked = blockedById.get(call.callId);
-        toolOutputs.push({
-          type: 'function_call_output',
-          call_id: call.callId,
-          output: blocked
+        toolResults.push({
+          type: 'tool_result',
+          tool_use_id: call.callId,
+          content: blocked
             ? `BLOCKED by ChowKart safety filter: ${blocked.reason} Do NOT suggest this food or meal, and do NOT say a confirmation card was prepared for it. Suggest a safe alternative from availableSafeMeals or explain the restriction.`
             : 'Shown to the user as a confirmation card; not applied yet.',
         });
@@ -607,26 +609,17 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
     // so turn-1 prose never claims a blocked unsafe card is ready to apply.
     if (calls.length > 0 && (!replyText || blockedCount > 0)) {
       if (blockedCount > 0) replyText = '';
-      const functionCallItems = calls.map((c) => ({
-        type: 'function_call',
-        call_id: c.callId,
-        name: c.name,
-        arguments: c.rawArguments,
-      }));
+      const assistantContent = blocks.some((block) => block.type === 'tool_use' && block.id)
+        ? blocks
+        : calls.map((call) => ({ type: 'tool_use', id: call.callId, name: call.name, input: call.args }));
       const second = await invokeAi(
-        {
-          model,
-          instructions,
-          input: [...sanitizedMessages, ...functionCallItems, ...toolOutputs],
-          temperature: 0.6,
-          max_output_tokens: 600,
-          tools,
-          tool_choice: 'none',
-          store: false,
-        },
-        openAiKey
+        anthropicBody(
+          [...sanitizedMessages, { role: 'assistant', content: assistantContent }, { role: 'user', content: toolResults }],
+          'none'
+        ),
+        apiKey
       );
-      if (second.ok) replyText = readOutput(second.data).text;
+      if (second.ok) replyText = readAnthropicMessage(second.data).text;
     }
 
     if (!replyText) {
@@ -651,11 +644,11 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
   }
 }
 
-export function chowieHealth(): Record<string, unknown> {
+export function chowieHealth(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> {
   return {
     ok: true,
     service: 'chowkart-api',
-    chowieConfigured: Boolean(process.env.OPENAI_API_KEY),
-    chowieModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+    chowieConfigured: Boolean(env.ANTHROPIC_API_KEY),
+    chowieModel: env.ANTHROPIC_MODEL || DEFAULT_ANTHROPIC_MODEL,
   };
 }

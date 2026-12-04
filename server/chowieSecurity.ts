@@ -109,7 +109,7 @@ export function extractClientIp(getHeader: HeaderGetter, fallbackIp?: string | n
 export function hashIpKey(ip: string, env: NodeJS.ProcessEnv = process.env): string {
   const secret =
     env.CHOWIE_RATE_LIMIT_SECRET ||
-    env.OPENAI_API_KEY ||
+    env.ANTHROPIC_API_KEY ||
     env.SUPABASE_URL ||
     env.VITE_SUPABASE_URL ||
     'chowkart-ip-bucket-salt';

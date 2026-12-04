@@ -63,9 +63,8 @@ The grocery page leftover figure uses the top of the range (`remainingAtMaxEstim
 
 ### 1.7 Chowie
 
-- Provider in code: OpenAI Responses API, default model `gpt-4o-mini` (`server/chowie.ts`; `README.md`; `.env.example`).
-- `chowieHealth()` reports `chowieConfigured: Boolean(process.env.OPENAI_API_KEY)` and `chowieModel: process.env.OPENAI_MODEL || 'gpt-4o-mini'`. If the key is missing, `handleChowieChat` returns 503 `OPENAI_API_KEY_MISSING`.
-- `OPENAI_BASE_URL` may be set (default `https://api.openai.com/v1`) (`server/chowie.ts`). PR #7’s commit message says this can point Chowie at a test server.
+- Provider in code: Anthropic Messages API, default model `claude-sonnet-5-5` (`server/chowie.ts`; `README.md`; `.env.example`). Optional `ANTHROPIC_MODEL` overrides it.
+- `chowieHealth()` reports `chowieConfigured: Boolean(process.env.ANTHROPIC_API_KEY)` and `chowieModel: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5'`. If the key is missing, `handleChowieChat` returns 503 `CHOWIE_DISABLED`.
 - Chat requires a verified Supabase bearer token; missing token → 401 `SIGN_IN_REQUIRED` (`server/chowie.ts`). The Chowie page also blocks guests in the UI (`src/pages/ChowiePage.tsx`).
 - After `ad4e87d`, the browser POST body is only `messages`, `activePlanId` and `threadId`. The server loads profile, plans, grocery items, meals, kitchen stock, memories and recent messages with the user’s token (`server/chowieContext.ts`).
 - New table `public.chowie_memories` (owner-only RLS, max 100 rows, categories constrained) is defined in `supabase/migrations/20261201000300_chowie_memories.sql`. Tools `remember_about_user` / `forget_about_user` run on the server (`server/chowie.ts`). Profile shows “What Chowie remembers” (`src/components/ChowieMemoryPanel.tsx`).
@@ -109,14 +108,14 @@ The shopper planner still prices lists from generated `SAMPLE_MARKET_PRICES` lab
 
 SRS FR-40 is a Version 1 Must: a plain-language grocery assistant. SRS §6.2 leaves open “Which features use Claude for the showcase…?”. SRS §6.4 dates a “Claude student showcase demo” at 11 December 2026. The SRS does not name OpenAI.
 
-In this branch, Chowie is implemented against OpenAI `gpt-4o-mini` and is unconfigured unless `OPENAI_API_KEY` is set (`server/chowie.ts`, `.env.example`). This job did not call the live host, did not set that key, and did not spend on a provider. Live `/api/health` / `POST /api/chowie/chat` behaviour was therefore not re-measured here. The 1 December 2026 progress audit reported `chowieConfigured: false` and `OPENAI_API_KEY_MISSING` on `https://chowkart-chi.vercel.app` while `main` was at `fe5ee91`; that is the audit’s measurement, not a new probe.
+In this branch, Chowie calls the Anthropic Messages API. The default model is `claude-sonnet-5-5` unless `ANTHROPIC_MODEL` is set, and chat stays off unless `ANTHROPIC_API_KEY` is set (`server/chowie.ts`, `.env.example`). This job did not call the live host, did not set that key, and did not spend on a provider. Live `/api/health` / `POST /api/chowie/chat` behaviour was therefore not re-measured here. The 1 December 2026 progress audit reported `chowieConfigured: false` and `OPENAI_API_KEY_MISSING` on `https://chowkart-chi.vercel.app` while `main` was at `fe5ee91`; that is the audit’s measurement, not a new probe.
 
 ## 3. Risks if this branch is landed later (not fixed here)
 
 - `supabase/migrations/20261201000300_chowie_memories.sql` must be applied to the real project before memory features can work. This job did not apply it. Landing the app code without the table is a runtime risk for remember/forget and the profile memory panel.
 - Landing PR #8 changes grocery quantities and plan totals versus the live `main` engine, which still used demo-scale `baseServings: 2` templates at `fe5ee91` (stated in `089a6a5` and in the 1 December 2026 progress audit). That is an intentional behaviour change, not a budget-cap fix.
-- Chowie now depends on server-side Supabase URL and anon key (`SUPABASE_URL` / `VITE_SUPABASE_URL` and `SUPABASE_ANON_KEY` / `VITE_SUPABASE_ANON_KEY` in `server/chowieContext.ts`). If those are missing, `userScopedClient` returns null and context is empty; chat can still be attempted if `OPENAI_API_KEY` is set.
-- Enabling Chowie requires `OPENAI_API_KEY` and is a spend decision. This job did not enable it.
+- Chowie now depends on server-side Supabase URL and anon key (`SUPABASE_URL` / `VITE_SUPABASE_URL` and `SUPABASE_ANON_KEY` / `VITE_SUPABASE_ANON_KEY` in `server/chowieContext.ts`). If those are missing, `userScopedClient` returns null and context is empty; chat can still be attempted if `ANTHROPIC_API_KEY` is set.
+- Enabling Chowie requires `ANTHROPIC_API_KEY` in Vercel and a redeploy. Removing that variable and redeploying turns Chowie off. This job did not enable it.
 - CK-SHOW-02 added `tests/budget.test.ts` for FR-21 (list max ≤ budget) and list-first invariants. That risk as recorded on `daba673` is addressed on `feat/ck-show-02-budget`.
 
 ## 4. Not verified

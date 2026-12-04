@@ -68,12 +68,26 @@ export const ChowiePage: React.FC = () => {
   const [lastError, setLastError] = useState<string | null>(null);
   const [lastFailedTurn, setLastFailedTurn] = useState<FailedChowieTurn | null>(null);
   const [applyingActionMsgId, setApplyingActionMsgId] = useState<string | null>(null);
+  const [chowieOff, setChowieOff] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const q = searchParams.get('q');
     if (q) setInput(q);
   }, [searchParams]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(apiUrl('/api/health'))
+      .then(async (res) => (res.ok ? ((await res.json()) as { chowieConfigured?: boolean }) : null))
+      .then((data) => {
+        if (!cancelled && data?.chowieConfigured === false) setChowieOff(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // One-shot skip for a thread just created in this tab; cleared immediately on first read.
   const locallyCreatedThreadRef = useRef<string | null>(null);
@@ -192,7 +206,7 @@ export const ChowiePage: React.FC = () => {
   const sendMessage = useCallback(
     async (textOverride?: string, options?: { isRetry?: boolean }) => {
       const content = (textOverride ?? input).trim();
-      if (!content || sending) return;
+      if (!content || sending || chowieOff) return;
       if (!isOnline) {
         setLastError('Chowie requires an internet connection. Your saved grocery list works offline.');
         return;
@@ -289,6 +303,11 @@ export const ChowiePage: React.FC = () => {
         };
 
         if (!res.ok) {
+          if (data.error === 'CHOWIE_DISABLED') {
+            setChowieOff(true);
+            setSending(false);
+            return;
+          }
           setLastError(data.message || 'Chowie could not respond right now.');
           setLastFailedTurn({ prompt: content, userMessageSaved, threadId });
           setSending(false);
@@ -354,6 +373,7 @@ export const ChowiePage: React.FC = () => {
       sending,
       touchThread,
       user,
+      chowieOff,
     ]
   );
 
@@ -620,7 +640,16 @@ export const ChowiePage: React.FC = () => {
       {/* Main Chat Canvas */}
       <section className="lg:col-span-8 ck-panel rounded-3xl flex flex-col min-h-[560px] max-h-[76vh] overflow-hidden">
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
-          {messages.length === 0 && (
+          {chowieOff && (
+            <div className="space-y-2 max-w-xl py-4">
+              <h2 className="font-editorial text-2xl font-bold leading-snug">Chowie is off</h2>
+              <p className="text-sm text-[var(--ck-text-muted)] leading-relaxed">
+                Chat is turned off on this server. Your meal plan, grocery list, and kitchen stock still work.
+              </p>
+            </div>
+          )}
+
+          {!chowieOff && messages.length === 0 && (
             <div className="space-y-5 py-4">
               <div className="space-y-2 max-w-xl">
                 <h2 className="font-editorial text-2xl font-bold leading-snug">
@@ -764,7 +793,7 @@ export const ChowiePage: React.FC = () => {
           <div ref={bottomRef} />
         </div>
 
-        {/* Input Composer */}
+        {!chowieOff && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -789,6 +818,7 @@ export const ChowiePage: React.FC = () => {
             <span className="hidden sm:inline">Send</span>
           </button>
         </form>
+        )}
       </section>
     </div>
   );

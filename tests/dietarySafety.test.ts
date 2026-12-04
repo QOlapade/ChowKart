@@ -243,8 +243,7 @@ test('handleChowieChat feeds blocked safety feedback back to AI and discards uns
   const deps: ChowieDeps = {
     env: {
       NODE_ENV: 'production',
-      OPENAI_API_KEY: 'sk-test-key',
-      OPENAI_MODEL: 'gpt-4o-mini',
+      ANTHROPIC_API_KEY: 'sk-ant-test',
       SUPABASE_URL: 'https://example.supabase.co',
       SUPABASE_ANON_KEY: 'anon-key',
     },
@@ -264,18 +263,18 @@ test('handleChowieChat feeds blocked safety feedback back to AI and discards uns
         return {
           ok: true,
           data: {
-            output_text: 'I prepared a swap to Jollof Rice with Fish — tap Confirm below!',
-            output: [
+            content: [
+              { type: 'text', text: 'I prepared a swap to Jollof Rice with Fish — tap Confirm below!' },
               {
-                type: 'function_call',
-                call_id: 'call_unsafe_fish',
+                type: 'tool_use',
+                id: 'toolu_unsafe_fish',
                 name: 'propose_swap_meal',
-                arguments: JSON.stringify({
+                input: {
                   dayLabel: 'Mon',
                   period: 'Lunch',
                   newMealName: 'Party-Style Jollof Rice & Fried Plantain',
                   reason: 'Swap lunch',
-                }),
+                },
               },
             ],
           },
@@ -285,7 +284,12 @@ test('handleChowieChat feeds blocked safety feedback back to AI and discards uns
       return {
         ok: true,
         data: {
-          output_text: 'Because of your fish allergy, I skipped Jollof with Titus fish. Would you prefer Steamed Okpa instead?',
+          content: [
+            {
+              type: 'text',
+              text: 'Because of your fish allergy, I skipped Jollof with Titus fish. Would you prefer Steamed Okpa instead?',
+            },
+          ],
         },
       };
     },
@@ -307,9 +311,13 @@ test('handleChowieChat feeds blocked safety feedback back to AI and discards uns
   assert.doesNotMatch(String(res.json.reply), /tap Confirm below/i);
 
   const secondTurnPayload = capturedPayloads[0];
-  const inputItems = (secondTurnPayload?.input as Array<{ type?: string; output?: string }>) || [];
-  const blockedOutput = inputItems.find((i) => i.type === 'function_call_output');
-  assert.ok(blockedOutput?.output?.includes('BLOCKED by ChowKart safety filter'));
+  const followupMessages =
+    (secondTurnPayload?.messages as Array<{ role?: string; content?: Array<{ type?: string; content?: string }> }>) || [];
+  const toolMessage = followupMessages.find((item) => item.role === 'user' && Array.isArray(item.content));
+  const blockedOutput = toolMessage?.content?.find((item) => item.type === 'tool_result');
+  assert.ok(blockedOutput?.content?.includes('BLOCKED by ChowKart safety filter'));
+  assert.equal(secondTurnPayload?.temperature, undefined);
+  assert.deepEqual(secondTurnPayload?.thinking, { type: 'between_tools' });
 });
 
 test('loadChowieContext merges profile + plan allergies/dislikes/pantry, live DB prices, and DB catalog recipes', async () => {
