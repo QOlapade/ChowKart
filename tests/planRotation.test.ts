@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 import { applyCatalog } from '../src/lib/catalog.ts';
 import { dayLabelsFor } from '../src/lib/planningDays.ts';
+import { SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { generatePlan, type PlannerInput } from '../src/lib/plannerEngine.ts';
 import type { MealPeriod } from '../src/types/chowkart';
 
@@ -20,49 +21,53 @@ const quadri: PlannerInput = {
   preferCuisines: ['Yoruba'],
 };
 const PERIODS: MealPeriod[] = ['Breakfast', 'Lunch', 'Dinner'];
-const slot = (r: ReturnType<typeof generatePlan>, p: MealPeriod) =>
+type Result = ReturnType<typeof generatePlan>;
+const slot = (r: Result, p: MealPeriod) =>
   r.meals.filter((m) => m.period === p).sort((a, b) => a.dayIndex - b.dayIndex).map((m) => m.name);
 const consecutive = (seq: string[]) => seq.filter((n, i) => i > 0 && n === seq[i - 1]).length;
-const busiestWeek = (seq: string[]) => {
-  let most = 0;
-  for (let w = 0; w < seq.length; w += 7) {
-    const c = new Map<string, number>();
-    for (const n of seq.slice(w, w + 7)) c.set(n, (c.get(n) || 0) + 1);
-    most = Math.max(most, ...c.values());
-  }
-  return most;
-};
-const week = (r: ReturnType<typeof generatePlan>, w: number) =>
+const week = (r: Result, w: number) =>
   r.meals.filter((m) => m.dayIndex >= 7 * w && m.dayIndex < 7 * w + 7).map((m) => `${m.dayIndex - 7 * w}${m.period}${m.name}`).join('|');
+const staples = () => new Set(SAMPLE_MEAL_TEMPLATES.filter((t) => t.staple).map((t) => t.name));
+const uses = (r: Result) => {
+  const count = new Map<string, number>();
+  for (const m of r.meals) count.set(m.name, (count.get(m.name) || 0) + 1);
+  return count;
+};
 
-test("Quadri's ₦100k Yoruba plan: weeks are not copies of each other", () => {
-  const r = generatePlan(quadri, undefined, 'p');
-  for (let w = 1; w < 4; w++) assert.notEqual(week(r, w), week(r, w - 1), `week ${w + 1} repeats week ${w}`);
+test('plain rice-and-stew dishes carry the staple flag in the catalogue', () => {
+  const flagged = staples();
+  for (const name of ['White Rice & Tomato Stew with Egg', 'White Rice & Plain Tomato Stew', 'Jollof Rice & Boiled Egg']) {
+    assert.ok(flagged.has(name), name);
+  }
+  assert.ok(!flagged.has('Ekuru (Steamed Beans) & Pepper Sauce'));
 });
 
-test("Quadri's ₦100k Yoruba plan: lunch and dinner rotate their three cheap dishes, breakfast is not one dish all month", () => {
+test("Quadri's ₦100k Yoruba plan: a staple at most 10 times, any other dish at most 7, within budget", () => {
   const r = generatePlan(quadri, undefined, 'p');
+  const flagged = staples();
   assert.equal(r.plan.durationDays, 30);
   assert.ok(r.plan.estimatedMaxTotal <= quadri.totalBudget, String(r.plan.estimatedMaxTotal));
-  for (const p of ['Lunch', 'Dinner'] as const) {
-    const seq = slot(r, p);
-    assert.ok(new Set(seq).size >= 3, `${p}: ${new Set(seq).size} distinct`);
-    assert.ok(busiestWeek(seq) <= 3, `${p}: ${busiestWeek(seq)} in one week`);
-    assert.ok(consecutive(seq) <= 3, `${p}: ${consecutive(seq)} back-to-back repeats`);
-  }
-  const breakfast = slot(r, 'Breakfast');
-  assert.ok(new Set(breakfast).size >= 4, `Breakfast: ${new Set(breakfast).size} distinct`);
-  assert.ok(Math.max(...[...new Set(breakfast)].map((n) => breakfast.filter((b) => b === n).length)) <= 15);
-  assert.ok(PERIODS.reduce((sum, p) => sum + consecutive(slot(r, p)), 0) <= 8);
+  for (const [name, n] of uses(r)) assert.ok(n <= (flagged.has(name) ? 10 : 7), `${name}: ${n}`);
 });
 
-test('with a little more room (₦115k), no dish repeats on consecutive days or more than twice a week, 5+ per meal time', () => {
+test("Quadri's ₦100k Yoruba plan: weeks differ, meal times rotate, few back-to-back repeats", () => {
+  const r = generatePlan(quadri, undefined, 'p');
+  for (let w = 1; w < 4; w++) assert.notEqual(week(r, w), week(r, w - 1), `week ${w + 1} repeats week ${w}`);
+  for (const p of PERIODS) assert.ok(new Set(slot(r, p)).size >= 6, `${p}: ${new Set(slot(r, p)).size} distinct`);
+  assert.ok(PERIODS.reduce((sum, p) => sum + consecutive(slot(r, p)), 0) <= 4);
+});
+
+test('the caps scale with the plan length: a 7-day plan repeats nothing more than 3 times', () => {
+  const r = generatePlan({ ...quadri, totalBudget: 30000, durationDays: 7, selectedDays: dayLabelsFor(7) }, undefined, 'p');
+  assert.ok(r.plan.estimatedMaxTotal <= 30000);
+  const flagged = staples();
+  for (const [name, n] of uses(r)) assert.ok(n <= (flagged.has(name) ? 3 : 2), `${name}: ${n}`);
+});
+
+test('with more room (₦115k) there are no back-to-back repeats and the caps still hold', () => {
   const r = generatePlan({ ...quadri, totalBudget: 115000 }, undefined, 'p');
+  const flagged = staples();
   assert.ok(r.plan.estimatedMaxTotal <= 115000);
-  for (const p of PERIODS) {
-    const seq = slot(r, p);
-    assert.equal(consecutive(seq), 0, `${p}: ${seq.join(', ')}`);
-    assert.ok(busiestWeek(seq) <= 2, `${p}: ${busiestWeek(seq)}`);
-    assert.ok(new Set(seq).size >= 5, `${p}: ${new Set(seq).size}`);
-  }
+  for (const p of PERIODS) assert.equal(consecutive(slot(r, p)), 0, p);
+  for (const [name, n] of uses(r)) assert.ok(n <= (flagged.has(name) ? 10 : 7), `${name}: ${n}`);
 });

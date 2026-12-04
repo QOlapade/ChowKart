@@ -79,8 +79,8 @@ test('with the toggle on, unchosen home cuisines are left out and the plan stays
     } else {
       assert.equal(unchosen.length, 0, `${cuisine}: ${[...new Set(unchosen.map((m) => m.name))].join(', ')}`);
     }
-    // Igbo soups are the priciest, so at ₦150k they fill a smaller share; spreading meals across the week costs a little of it.
-    assert.ok(share(on, cuisine) >= 0.15, `${cuisine}: ${share(on, cuisine)}`);
+    // More general cheap dishes now compete, so Igbo's share at ₦150k sits just under a fifth.
+    assert.ok(share(on, cuisine) >= 0.18, `${cuisine}: ${share(on, cuisine)}`);
     assert.ok(on.plan.estimatedMaxTotal <= base.totalBudget);
     assert.equal(on.meals.length, 90);
   }

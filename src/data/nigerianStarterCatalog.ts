@@ -865,6 +865,75 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Add the periwinkle, crayfish and pepper and simmer 10 minutes; finish with scent leaf.',
     'Stir poundo flour into boiling water until smooth and serve with the soup.',
   ]),
+  // Cheap everyday dishes so a small budget can stay under the repeat caps
+  r('Eko & Akara', 'South-West', B, 'budget', 40, [
+    [MAIZE_FLOUR, 60], [SUGAR, 5], [BEANS_DRUM, 60], [PEPPER, 15], [ONION, 15], [VEG_OIL, 25], [CUBE, 0.5],
+  ], [
+    'Cook the maize flour into a thick pap with a little sugar, scoop into wraps and leave to set (eko).',
+    'Soak and peel the beans, blend thick with pepper and onions and whisk until light; add salt.',
+    'Fry spoonfuls in hot oil until golden and serve with the eko.',
+  ]),
+  r('Bread & Tea', 'Nationwide', B, 'budget', 10, [
+    [BREAD, 120], ['Tea Bags (Lipton, 25-Pack)', 1], [SUGAR, 10], [MILK, 20],
+  ], [
+    'Brew the tea and add the milk and sugar.',
+    'Serve with sliced Agege bread.',
+  ]),
+  r('Boiled Yam & Pepper Sauce', 'South-West', ANYTIME, 'budget', 35, [
+    [YAM, 200], [PEPPER, 30], [ONION, 15], [PALM, 20], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Peel the yam, cut into slices and boil with salt until soft.',
+    'Fry onions and ground pepper in palm oil with crayfish and seasoning until the oil floats.',
+    'Serve the sauce over the yam.',
+  ]),
+  r('Boiled Sweet Potato & Pepper Sauce', 'Nationwide', ANYTIME, 'budget', 30, [
+    ['Sweet Potatoes', 250], [PEPPER, 30], [ONION, 15], [PALM, 20], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Peel the sweet potatoes, cut into chunks and boil with a pinch of salt until soft.',
+    'Fry onions and ground pepper in palm oil with crayfish and seasoning until the oil floats.',
+    'Serve the sauce with the sweet potato.',
+  ]),
+  r('Soaked Garri, Groundnut & Sugar', 'Nationwide', B, 'budget', 5, [
+    [GARRI, 80], [GNUT, 30], [SUGAR, 10], [MILK, 15],
+  ], [
+    'Put the garri in a bowl and cover with cold water, then drain a little.',
+    'Stir in sugar and milk and serve with the groundnuts.',
+  ]),
+  r('White Rice & Plain Tomato Stew', 'Nationwide', LD, 'budget', 35, [
+    [RICE, 120], [TOMATO, 120], [ONION, 25], [VEG_OIL, 20], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the rice with a pinch of salt until fluffy.',
+    'Simmer blended tomatoes, pepper and onions in oil until the oil floats; season with crayfish and seasoning.',
+    'Serve the rice with the stew.',
+  ], true),
+  r('Moin Moin & White Rice', 'South-West', LD, 'budget', 70, [
+    [BEANS_DRUM, 80], [RICE, 100], [PEPPER, 25], [ONION, 15], [VEG_OIL, 15], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Soak and peel the beans, then blend smooth with pepper and onions; mix in oil, crayfish and seasoning.',
+    'Pour into wraps or tins and steam for 45 minutes until firm.',
+    'Boil the rice until fluffy and serve with the moin moin.',
+  ], true),
+  r('Pepper-Fried Spaghetti', 'Nationwide', ANYTIME, 'budget', 20, [
+    [SPAG, 100], [TOMATO, 50], [PEPPER, 20], [ONION, 15], [VEG_OIL, 20], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the spaghetti until just soft and drain.',
+    'Fry onions, tomatoes and pepper in oil until the water dries; add crayfish and seasoning.',
+    'Toss in the spaghetti and fry 3 minutes.',
+  ]),
+  r('Plain Jollof Rice', 'Nationwide', LD, 'budget', 45, [
+    [RICE, 120], [TOMATO, 80], [PASTE, 10], [PEPPER, 25], [ONION, 20], [VEG_OIL, 20], [CURRY, 0.1], [CUBE, 0.5],
+  ], [
+    'Blend the tomatoes and pepper; fry with onions, tomato paste and oil until the oil floats.',
+    'Add water, curry, thyme and seasoning, then the washed rice.',
+    'Cover and cook on low heat until the rice is soft.',
+  ], true),
+  r('Rice & Beans with Pepper Stew', 'Nationwide', LD, 'budget', 50, [
+    [RICE, 80], [OLOYIN, 50], [TOMATO, 60], [PEPPER, 30], [ONION, 20], [VEG_OIL, 20], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the beans until half done, add the washed rice and cook together until soft.',
+    'Blend tomatoes and pepper; fry with onions in oil until the oil floats, then add crayfish and seasoning.',
+    'Serve the rice and beans with the stew.',
+  ], true),
 ];
 
 /** Which home cuisine a dish belongs to; dishes eaten everywhere are left out. Stored in catalog_recipes.cuisine. */
@@ -887,9 +956,15 @@ export const CUISINE_OF: Record<string, string> = {
   'Banga Soup & Starch with Catfish': 'Niger Delta', 'Ukodo (Yam & Goat Meat Pepper Soup)': 'Niger Delta',
   'Banga Rice with Catfish': 'Niger Delta', 'Onunu (Mashed Yam & Plantain) with Fish Sauce': 'Niger Delta',
   'Fisherman Soup & Boiled Plantain': 'Niger Delta',
+  'Eko & Akara': 'Yoruba', 'Moin Moin & White Rice': 'Yoruba', 'Boiled Yam & Pepper Sauce': 'Yoruba',
   'Afang Soup & Fufu': 'Efik / Ibibio', 'Edikang Ikong & Poundo Yam': 'Efik / Ibibio',
   'Ekpang Nkukwo-Style Cocoyam & Ugu': 'Efik / Ibibio', 'Afia Efere (Efik White Soup) & Poundo Yam': 'Efik / Ibibio',
 };
+
+/** Plain rice-and-stew dishes (catalog_recipes.staple): the planner allows these up to 10 times in 30 days. */
+export const STAPLE_DISHES = new Set([
+  'White Rice & Tomato Stew with Fried Titus', 'Jollof Rice & Boiled Egg', 'White Rice & Plain Tomato Stew', 'Plain Jollof Rice',
+]);
 
 /**
  * The starter set as database rows (what the seed migration inserts, and what
@@ -945,6 +1020,7 @@ export function starterCatalogRows(): { foods: CatalogFoodRow[]; recipes: Catalo
       batchFriendly: x.batchFriendly,
       region: x.region,
       cuisine: CUISINE_OF[x.name] ?? null,
+      staple: STAPLE_DISHES.has(x.name),
       notes: null,
       reviewNote: null,
       reviewedAt: stamp,

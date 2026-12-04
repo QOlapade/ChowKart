@@ -1054,6 +1054,7 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     allergenTags: ['eggs'],
     dislikeTags: ['eggs'],
     budgetTier: 'budget',
+    staple: true,
   },
   {
     id: 'meal_beans_garri',

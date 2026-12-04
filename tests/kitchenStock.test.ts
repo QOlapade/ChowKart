@@ -107,7 +107,7 @@ test('planner cooks food that is about to expire on the first possible day', () 
     const firstUse = (r: ReturnType<typeof generatePlan>) => r.meals.findIndex((m) => m.ingredients.includes(item));
     const before = firstUse(generatePlan(input, undefined, 'p'));
     const after = firstUse(generatePlan({ ...input, useFirst: [item] }, undefined, 'p'));
-    assert.ok(after >= 0 && after <= before, `${item}: first used at slot ${before} → ${after}`);
+    assert.ok(after >= 0 && (before < 0 || after <= before), `${item}: first used at slot ${before} → ${after}`);
     assert.ok(after <= 2, `${item} is used on day 1 (slot ${after})`);
   }
 });
