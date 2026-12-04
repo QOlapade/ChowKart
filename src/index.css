@@ -435,3 +435,13 @@ h1, h2, h3, h4, .font-display {
     bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* Dialogs and sheets keep clear of the notch, status bar and home indicator. On Android,
+   Capacitor's adjustMarginsForEdgeToEdge already insets the WebView, so env() is 0 there. */
+.fixed.inset-0.p-4 {
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+.fixed.inset-0.p-0 {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

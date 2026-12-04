@@ -17,5 +17,8 @@
       "style": "DARK",
       "backgroundColor": "#416B45"
     }
+  },
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto"
   }
 }
