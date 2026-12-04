@@ -14,7 +14,7 @@ applyCatalog(foods, recipes);
 after(() => applyCatalog([], []));
 
 const PERIODS: MealPeriod[] = ['Breakfast', 'Lunch', 'Dinner'];
-const LIVE_BEFORE: Record<MealPeriod, number> = { Breakfast: 20, Lunch: 38, Dinner: 23 };
+const LIVE_BEFORE: Record<MealPeriod, number> = { Breakfast: 20, Lunch: 38, Dinner: 25 };
 
 test('every meal time has at least 8 more dishes than the live catalogue had', () => {
   for (const p of PERIODS) {
