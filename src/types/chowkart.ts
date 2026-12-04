@@ -163,6 +163,8 @@ export interface MealTemplate {
   imagePath?: string;
   /** The home cuisine this dish belongs to (see lib/cuisines.ts); unset for everyday dishes eaten everywhere. */
   cuisine?: string;
+  /** Plain rice-and-stew staple: the planner allows these more often than other dishes (10 vs 7 in 30 days). */
+  staple?: boolean;
   /** The signed-in user's own (unpublished) recipe: the planner tries these first. */
   ownRecipe?: boolean;
 }

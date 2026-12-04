@@ -52,11 +52,11 @@ test('swallows stay at lunch, so a day never has two heavy meals', () => {
 });
 
 test('every dish is in the database seed exactly once', () => {
-  const sql = fs.readdirSync('supabase/migrations').filter((f) => /starter_catalog|more_dishes|home_cuisine_dishes/.test(f))
+  const sql = fs.readdirSync('supabase/migrations').filter((f) => /starter_catalog|more_dishes|home_cuisine_dishes|cheap_everyday_dishes/.test(f))
     .map((f) => fs.readFileSync(`supabase/migrations/${f}`, 'utf8')).join('\n');
   for (const r of recipes) assert.equal(sql.split(`"id":"${r.id}"`).length - 1, 1, r.name);
   for (const f of foods) assert.equal(sql.split(`"id":"${f.id}"`).length - 1, 1, f.name);
-  assert.equal(sql.split('on conflict (id) do nothing').length - 1, 6);
+  assert.equal(sql.split('on conflict (id) do nothing').length - 1, 7);
 });
 
 const base: PlannerInput = {

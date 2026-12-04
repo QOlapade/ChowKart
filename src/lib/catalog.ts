@@ -98,6 +98,7 @@ export interface CatalogRecipeRow {
   batchFriendly: boolean;
   region: string | null;
   cuisine?: string | null;
+  staple?: boolean;
   notes: string | null;
   reviewNote: string | null;
   reviewedAt: string | null;
@@ -136,6 +137,7 @@ export function recipeFromRow(row: CatalogRecipeRow): MealTemplate {
     prepMinutes: row.prepMinutes ?? undefined,
     batchFriendly: row.batchFriendly,
     cuisine: row.cuisine ?? undefined,
+    staple: row.staple || undefined,
   };
 }
 
