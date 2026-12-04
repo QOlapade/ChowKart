@@ -31,6 +31,7 @@ const AdminCatalogPage = lazyNamed(() => import('./pages/AdminCatalogPage'), 'Ad
 const MyFoodsPage = lazyNamed(() => import('./pages/MyFoodsPage'), 'MyFoodsPage');
 const PrivacyPolicyPage = lazyNamed(() => import('./pages/LegalPages'), 'PrivacyPolicyPage');
 const TermsOfServicePage = lazyNamed(() => import('./pages/LegalPages'), 'TermsOfServicePage');
+const SupportWidget = lazyNamed(() => import('./components/SupportWidget'), 'SupportWidget');
 const AboutPage = lazyNamed(() => import('./pages/SupportPages'), 'AboutPage');
 const ContactPage = lazyNamed(() => import('./pages/SupportPages'), 'ContactPage');
 const AdminSupportPage = lazyNamed(() => import('./pages/AdminSupportPage'), 'AdminSupportPage');
@@ -317,6 +318,7 @@ export default function App() {
                       />
                       <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
+                    <SupportWidget />
                   </Suspense>
                 </BrowserRouter>
               </PlanProvider>

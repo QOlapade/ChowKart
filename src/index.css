@@ -425,3 +425,13 @@ h1, h2, h3, h4, .font-display {
     color: #000000 !important;
   }
 }
+
+/* Help bubble sits above the mobile bottom nav and the iOS safe area. */
+.ck-support-fab {
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 1023px) {
+  html.ck-has-bottom-nav .ck-support-fab {
+    bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+  }
+}

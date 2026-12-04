@@ -49,6 +49,11 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    document.documentElement.classList.add('ck-has-bottom-nav');
+    return () => document.documentElement.classList.remove('ck-has-bottom-nav');
+  }, []);
+
+  useEffect(() => {
     if (!accountMenuOpen) return;
     const handlePointerDown = (e: MouseEvent | TouchEvent) => {
       if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
