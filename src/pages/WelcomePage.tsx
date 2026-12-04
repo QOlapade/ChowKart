@@ -293,7 +293,15 @@ export const WelcomePage: React.FC = () => {
             <ChowKartLogo variant="compact" />
             <span>Structure makes good food effortless.</span>
           </div>
-          <p>Sample baselines are starting references; Partner Store feeds expand nationwide.</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link to="/privacy" className="font-semibold text-[var(--ck-primary)] hover:underline">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" className="font-semibold text-[var(--ck-primary)] hover:underline">
+              Terms of Service
+            </Link>
+            <span>Sample baselines are starting references; Partner Store feeds expand nationwide.</span>
+          </div>
         </div>
       </footer>
     </div>

@@ -29,6 +29,8 @@ const ProfileSettingsPage = lazyNamed(() => import('./pages/ProfileSettingsPage'
 const AdminPricesPage = lazyNamed(() => import('./pages/AdminPricesPage'), 'AdminPricesPage');
 const AdminCatalogPage = lazyNamed(() => import('./pages/AdminCatalogPage'), 'AdminCatalogPage');
 const MyFoodsPage = lazyNamed(() => import('./pages/MyFoodsPage'), 'MyFoodsPage');
+const PrivacyPolicyPage = lazyNamed(() => import('./pages/LegalPages'), 'PrivacyPolicyPage');
+const TermsOfServicePage = lazyNamed(() => import('./pages/LegalPages'), 'TermsOfServicePage');
 
 const FullScreenLoader: React.FC = () => (
   <div className="min-h-screen bg-[var(--ck-bg)] text-[var(--ck-text)] flex flex-col items-center justify-center p-6 gap-4">
@@ -153,6 +155,8 @@ export default function App() {
                     <Routes>
                       <Route path="/" element={<RootRedirect />} />
                       <Route path="/reset-password" element={<ResetPasswordPage />} />
+                      <Route path="/privacy" element={<PrivacyPolicyPage />} />
+                      <Route path="/terms" element={<TermsOfServicePage />} />
                       <Route
                         path="/welcome"
                         element={
