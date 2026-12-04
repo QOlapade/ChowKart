@@ -25,6 +25,7 @@ import {
   RHYTHM_OPTIONS,
 } from '../lib/planningDays.js';
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
+import { preferredCuisines } from '../lib/cuisines.js';
 import { nextPlannerSeed, type PlannerSeed } from '../lib/plannerSeed.js';
 import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
 import type { BudgetRescueOption, CookingStyle, DietType } from '../types/chowkart';
@@ -47,10 +48,16 @@ export const PlannerPage: React.FC = () => {
       </p>
     );
   }
-  return <PlannerForm key={seedRef.current.uid ?? 'fallback'} seed={seedRef.current} />;
+  return (
+    <PlannerForm
+      key={seedRef.current.uid ?? 'fallback'}
+      seed={seedRef.current}
+      preferCuisines={preferredCuisines(profile)}
+    />
+  );
 };
 
-const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
+const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[] }> = ({ seed, preferCuisines }) => {
   const { user, isGuest } = useAuth();
   const { markets, marketPrices, createAndActivatePlan } = usePlan();
   const { plannerStock, stock } = useStock();
@@ -167,7 +174,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
     return generatePlan(
       {
         ...plannerStock(),
-        preferCuisines: seed.preferCuisines,
+        preferCuisines,
         ...deferredPreviewArgs,
         locationArea: '',
         marketName: '',
@@ -181,7 +188,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
     marketPrices,
     markets,
     plannerStock,
-    seed.preferCuisines,
+    preferCuisines,
     stock, // re-estimate when kitchen stock changes
   ]);
 
@@ -292,6 +299,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
         focusMode,
         cookingStyle,
         includeLogisticsBuffer,
+        preferCuisines,
       });
       navigate('/grocery-list');
     } catch (err) {
@@ -781,6 +789,16 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
                       dislike or changing the diet type.
                     </p>
                   </div>
+                </div>
+              )}
+
+              {!preview.noCompatibleMeals && preview.cuisineNote && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-[var(--ck-border)] p-4"
+                  style={{ backgroundColor: 'var(--ck-warn-bg)', color: 'var(--ck-warn-text)' }}
+                >
+                  <p className="text-xs leading-relaxed">{preview.cuisineNote}</p>
                 </div>
               )}
 

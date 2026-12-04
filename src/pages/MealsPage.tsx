@@ -23,6 +23,7 @@ export const MealsPage: React.FC = () => {
     regenerateEntirePlan,
     markMealCooked,
     markMealNotCooked,
+    planNotice,
   } = usePlan();
   const { version: catalogVersion } = useCatalog();
   const [cookNotice, setCookNotice] = useState<string | null>(null);
@@ -258,7 +259,7 @@ export const MealsPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-[var(--ck-text-muted)]">
-            Every swap updates your grocery ledger automatically while keeping shared staples balanced.
+            Every swap updates your grocery ledger automatically while keeping shared staples balanced. Changing home cuisines in Settings takes effect the next time you tap Regenerate Full Plan or make a new plan. Clearing the grocery list only rebuilds the list from these meals.
           </p>
           <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">Culinary Timetable</h1>
         </div>
@@ -280,6 +281,12 @@ export const MealsPage: React.FC = () => {
           <span>Regenerate Full Plan</span>
         </button>
       </div>
+
+      {planNotice && (
+        <p role="status" className="rounded-2xl border border-[var(--ck-border)] p-3 text-xs font-medium text-[var(--ck-text)]">
+          {planNotice}
+        </p>
+      )}
 
       {cookNotice && (
         <p role="status" className="rounded-2xl border border-[var(--ck-primary)] p-3 text-xs font-medium text-[var(--ck-primary)]">

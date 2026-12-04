@@ -8,7 +8,7 @@ interface HomeCuisinePickerProps {
   onIncludeChange: (next: boolean) => void;
 }
 
-/** Optional: pick the home cuisines you grew up with, and choose whether the meal plan leans towards them. */
+/** Optional: pick the home cuisines you grew up with, and choose whether the meal plan should use them. */
 export const HomeCuisinePicker: React.FC<HomeCuisinePickerProps> = ({ value, include, onChange, onIncludeChange }) => {
   const toggle = (c: string) => onChange(value.includes(c) ? value.filter((v) => v !== c) : [...value, c]);
   return (
@@ -41,7 +41,7 @@ export const HomeCuisinePicker: React.FC<HomeCuisinePickerProps> = ({ value, inc
         <span className={value.length === 0 ? 'text-[var(--ck-text-muted)]' : ''}>
           Include these in my meal plan
           <span className="block text-[var(--ck-text-muted)]">
-            Your plans lean towards these dishes while staying in budget. Skip this and nothing changes.
+            Your plans use these dishes plus general Nigerian meals, and leave out other home cuisines unless the budget cannot be met. Already have a plan? Open Meals and tap Regenerate Full Plan — clearing the grocery list only rebuilds the list from the meals you already have.
           </span>
         </span>
       </label>
