@@ -756,14 +756,15 @@ function varyBasket(
 
   // Upgrade a repeating week (up to 7 days). Longer plans tile that week so a
   // 30-day preview stays instant without changing the budget cap or meal rules.
+  // Each week is costed as the whole tiled plan: stock is used once, and amounts
+  // are rounded to market units once, not every week.
   const weekLen = Math.min(7, dayLabels.length);
-  const prefixCap =
-    dayLabels.length === weekLen ? cap : Math.max(0, Math.floor((cap * weekLen) / dayLabels.length));
+  const repeats = Array.from({ length: weekLen }, (_, i) => Math.floor((dayLabels.length - 1 - i) / weekLen) + 1);
   const weekChosen: CompiledPattern[] = Array.from({ length: weekLen }, () => fallback);
 
-  let weekCurrentMax = fastConstantMaxTotal(ctx, fallback, weekLen, useStock, includeLogistics, prefixCap);
+  let weekCurrentMax = fastConstantMaxTotal(ctx, fallback, dayLabels.length, useStock, includeLogistics, cap);
 
-  if (weekCurrentMax <= prefixCap) {
+  if (weekCurrentMax <= cap) {
     const numSlots = ctx.numSlots;
     const baseQty = new Float64Array(numSlots);
     const baseLineMax = new Int32Array(numSlots);
@@ -793,7 +794,7 @@ function varyBasket(
         for (let k = 0; k < nIds.length; k++) baseNameCounts[nIds[k]] += 1;
         const sIds = p.slotIds;
         const qs = p.qtys;
-        for (let k = 0; k < sIds.length; k++) baseQty[sIds[k]] += qs[k];
+        for (let k = 0; k < sIds.length; k++) baseQty[sIds[k]] += qs[k] * repeats[i];
       }
 
       let baseUnique = 0;
@@ -847,7 +848,7 @@ function varyBasket(
           const s = sIds[i];
           const oldLine = baseLineMax[s];
           const newLine = slotLineMaxFast(
-            baseQty[s] + qs[i],
+            baseQty[s] + qs[i] * repeats[d],
             useStock ? stockBySlot[s] : 0,
             unitKind[s],
             priceMax[s]
@@ -863,7 +864,7 @@ function varyBasket(
           includeLogistics && itemCount > 0
             ? foodMax + Math.max(500, Math.round((foodMax * 0.09) / 50) * 50)
             : foodMax;
-        if (trialMax > prefixCap) continue;
+        if (trialMax > cap) continue;
 
         let extraUnique = 0;
         const nIds = cand.uniqueNameIds;
@@ -891,7 +892,7 @@ function varyBasket(
       if (bestPattern.key !== cur.key) {
         weekChosen[d] = bestPattern;
         weekCurrentMax = bestMax;
-        if (weekCurrentMax > prefixCap) break;
+        if (weekCurrentMax > cap) break;
       }
     }
   }
