@@ -16,6 +16,7 @@ import {
 } from '../lib/accountScope';
 import { planCooking, restoreCooking } from '../lib/kitchenStock';
 import { annotateStockPantry } from '../lib/listFirst';
+import { compareMeals } from '../lib/mealOrder';
 import { removeGroceryLine, replaceGroceryLine, updateGroceryLine } from '../lib/groceryEdits';
 import { mergeMarketPrices } from '../lib/marketPrices';
 import { useStock } from './StockContext';
@@ -124,7 +125,7 @@ async function fetchPlanChildren(
   throwDbError(mealsRes.error, 'read', 'meals');
   return {
     items: (itemsRes.data || []).map((r) => fromRow<GroceryItem>(r)),
-    meals: (mealsRes.data || []).map((r) => fromRow<PlannedMeal>(r)),
+    meals: (mealsRes.data || []).map((r) => fromRow<PlannedMeal>(r)).sort(compareMeals),
   };
 }
 
@@ -1235,7 +1236,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...mealFieldsFromTemplate(template, servings, activePlan.pantryItems || [], activePlan.marketId, marketPrices),
       };
       const filtered = meals.filter((m) => !(m.dayIndex === dayIndex && m.period === period));
-      const nextMeals = [...filtered, newMeal].sort((a, b) => a.dayIndex - b.dayIndex);
+      const nextMeals = [...filtered, newMeal].sort(compareMeals);
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
     [activePlan, marketPrices, meals, syncMealsAndGroceries]
@@ -1275,7 +1276,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dayLabel,
       }));
       const remaining = meals.filter((m) => m.dayIndex !== dayIndex);
-      const nextMeals = [...remaining, ...rotatedMeals].sort((a, b) => a.dayIndex - b.dayIndex);
+      const nextMeals = [...remaining, ...rotatedMeals].sort(compareMeals);
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
     [activePlan, marketPrices, meals, plannerStock, syncMealsAndGroceries]
