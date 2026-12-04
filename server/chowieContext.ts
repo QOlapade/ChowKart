@@ -10,6 +10,7 @@ import {
   type SafetyProfile,
 } from '../src/lib/dietarySafety.js';
 import { groupStock, todayISO, type StockItem } from '../src/lib/kitchenStock.js';
+import { lineNeeds, mealCounts } from '../src/lib/listNeeds.js';
 import {
   findBestMarketPrice,
   mergeMarketPrices,
@@ -242,12 +243,18 @@ export async function loadChowieContext(
   const today = todayISO();
   const stockGroups = groupStock(stock, today).filter((g) => g.status !== 'empty');
 
+  // The active plan's total comes from its grocery lines: the stored plan row can lag behind list edits.
+  const listMin = items.reduce((sum, g) => sum + Number(g.line_total_min), 0);
+  const listMax = items.reduce((sum, g) => sum + Number(g.line_total_max), 0);
   const spentOrPlanned = (p: Row) => ({
     title: p.title,
     status: p.status,
     created: day(p.created_at),
     budget: naira(p.total_budget),
-    estimatedTotal: `${naira(p.estimated_min_total)}–${naira(p.estimated_max_total)}`,
+    estimatedTotal:
+      p.id === activePlan?.id
+        ? `${naira(listMin)}–${naira(listMax)}`
+        : `${naira(p.estimated_min_total)}–${naira(p.estimated_max_total)}`,
     actuallySpent: Number(p.actual_spent_total) > 0 ? naira(p.actual_spent_total) : 'not recorded',
     itemsBought: `${p.purchased_count}/${p.item_count}`,
   });
@@ -309,6 +316,13 @@ export async function loadChowieContext(
   };
 
   // Balanced eating: the same check and swap list the app shows, using full DB food groups.
+  const needs = lineNeeds(
+    items.map((g) => ({ name: g.name, quantity: Number(g.quantity), unit: g.unit })),
+    meals.map((m) => ({ name: m.name, servings: Number(m.servings) })),
+    catalogRecipes,
+    stock,
+    today
+  );
   const days = planBalance(
     meals.map((m) => ({ dayIndex: m.day_index, dayLabel: m.day_label, ingredients: (m.ingredients as string[]) || [] })),
     foodGroups
@@ -354,12 +368,16 @@ export async function loadChowieContext(
           days: activePlan.selected_days,
           market: activePlan.market_name,
           area: activePlan.location_area,
-          remainingAtMaxEstimate: naira(Number(activePlan.total_budget) - Number(activePlan.estimated_max_total)),
+          remainingAtMaxEstimate: naira(Number(activePlan.total_budget) - listMax),
+          groceryListNote:
+            'qty is what is still to BUY: the list is already net of kitchenStock. needed is what all the plan meals use, inKitchen is stock at home, shortBy is what the list still lacks (0 = covered). Never cut an item below needed minus inKitchen.',
           groceryList: items.slice(0, 60).map((g) => {
+            const need = needs.get(g.name);
             const livePrice = findBestMarketPrice(String(g.name || ''), marketId, String(g.unit || ''), prices);
             return {
               item: g.name,
               qty: `${g.quantity} ${g.unit}`,
+              ...(need ? { needed: `${need.needed} ${g.unit}`, inKitchen: `${need.inKitchen} ${g.unit}`, shortBy: need.shortBy } : {}),
               unitPrice: `${naira(g.unit_price_min)}–${naira(g.unit_price_max)}`,
               price: `${naira(g.line_total_min)}–${naira(g.line_total_max)}`,
               priceSource: livePrice?.verificationStatus || 'Sample Price',
@@ -367,6 +385,9 @@ export async function loadChowieContext(
               bought: g.is_purchased ? (g.actual_paid != null ? `yes, paid ${naira(g.actual_paid)}` : 'yes') : 'no',
             };
           }),
+          mealsInPlan: meals.length,
+          mealCounts: mealCounts(meals.map((m) => ({ name: m.name }))),
+          mealsListedDays: 'first 14 days below; mealCounts covers every day',
           meals: meals.slice(0, 42).map((m) => ({
             when: `${m.day_label} ${m.period}`,
             meal: m.name,

@@ -16,6 +16,7 @@ import {
 } from '../lib/accountScope';
 import { planCooking, restoreCooking } from '../lib/kitchenStock';
 import { annotateStockPantry } from '../lib/listFirst';
+import { removeGroceryLine, replaceGroceryLine, updateGroceryLine } from '../lib/groceryEdits';
 import { mergeMarketPrices } from '../lib/marketPrices';
 import { useStock } from './StockContext';
 import {
@@ -195,6 +196,13 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [plans, setPlans] = useState<Plan[]>([]);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [groceryItems, setGroceryItems] = useState<GroceryItem[]>([]);
+  // The latest list, so edits applied one after another (e.g. several Chowie cards) each start from the previous result.
+  const itemsRef = useRef<GroceryItem[]>(groceryItems);
+  itemsRef.current = groceryItems;
+  const setItems = useCallback((next: GroceryItem[]) => {
+    itemsRef.current = next;
+    setGroceryItems(next);
+  }, []);
   const [meals, setMeals] = useState<PlannedMeal[]>([]);
   const [markets, setMarkets] = useState<Market[]>(SAMPLE_MARKETS);
   const [marketPrices, setMarketPrices] = useState<MarketPrice[]>(SAMPLE_MARKET_PRICES);
@@ -685,45 +693,21 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const pushUndo = useCallback(
     (label: string) => {
-      setUndoStack((prev) => [...prev.slice(-9), { label, groceryItems, meals }]);
+      setUndoStack((prev) => [...prev.slice(-9), { label, groceryItems: itemsRef.current, meals }]);
     },
-    [groceryItems, meals]
+    [meals]
   );
 
   const updateGroceryItem = useCallback(
     async (itemId: string, patch: Partial<GroceryItem>, undoDesc?: string) => {
       if (!activePlan) return;
       const acctTicket = planGuardRef.current.captureAccount();
-      const previousItems = groceryItems;
+      const previousItems = itemsRef.current;
       if (undoDesc) pushUndo(undoDesc);
 
-      const nextItems = groceryItems.map((item) => {
-        if (item.id !== itemId) return item;
-        const nextUnit = patch.unit ?? item.unit;
-        const nextQty = patch.quantity ?? item.quantity;
-        const pricing =
-          patch.unit && patch.unit !== item.unit
-            ? lookupItemPrice(item.name, activePlan.marketId, nextUnit, marketPrices)
-            : {
-                unitPriceMin: patch.unitPriceMin ?? item.unitPriceMin,
-                unitPriceMax: patch.unitPriceMax ?? item.unitPriceMax,
-                priceSource: item.priceSource,
-                priceUpdatedAt: item.priceUpdatedAt,
-              };
+      const nextItems = updateGroceryLine(itemsRef.current, itemId, patch, activePlan.marketId, marketPrices);
 
-        return {
-          ...item,
-          ...patch,
-          unit: nextUnit,
-          quantity: nextQty,
-          unitPriceMin: pricing.unitPriceMin,
-          unitPriceMax: pricing.unitPriceMax,
-          lineTotalMin: Math.round(nextQty * pricing.unitPriceMin),
-          lineTotalMax: Math.round(nextQty * pricing.unitPriceMax),
-        };
-      });
-
-      setGroceryItems(nextItems);
+      setItems(nextItems);
       const updatedTarget = nextItems.find((i) => i.id === itemId);
 
       try {
@@ -758,12 +742,12 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await persistPlanTotals(activePlan, nextItems);
       } catch (err) {
         if (planGuardRef.current.isSameAccount(acctTicket)) {
-          setGroceryItems(previousItems);
+          setItems(previousItems);
         }
         throw err;
       }
     },
-    [activePlan, groceryItems, isGuest, isOnline, marketPrices, persistPlanTotals, pushUndo, queueOfflineEdit, user]
+    [activePlan, isGuest, isOnline, marketPrices, persistPlanTotals, pushUndo, queueOfflineEdit, setItems, user]
   );
 
   const addCustomGroceryItem = useCallback(
@@ -777,7 +761,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }) => {
       if (!activePlan) return;
       const acctTicket = planGuardRef.current.captureAccount();
-      const previousItems = groceryItems;
+      const previousItems = itemsRef.current;
       pushUndo(`Added ${item.name}`);
 
       const newItem: GroceryItem = {
@@ -800,8 +784,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isCustom: true,
       };
 
-      const nextItems = [...groceryItems, newItem];
-      setGroceryItems(nextItems);
+      const nextItems = [...itemsRef.current, newItem];
+      setItems(nextItems);
 
       try {
         if (!isGuest && user) {
@@ -824,25 +808,25 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await persistPlanTotals(activePlan, nextItems);
       } catch (err) {
         if (planGuardRef.current.isSameAccount(acctTicket)) {
-          setGroceryItems(previousItems);
+          setItems(previousItems);
         }
         throw err;
       }
     },
-    [activePlan, groceryItems, isGuest, isOnline, persistPlanTotals, pushUndo, queueOfflineEdit, user]
+    [activePlan, isGuest, isOnline, persistPlanTotals, pushUndo, queueOfflineEdit, setItems, user]
   );
 
   const removeGroceryItem = useCallback(
     async (itemId: string) => {
       if (!activePlan) return;
-      const target = groceryItems.find((i) => i.id === itemId);
+      const target = itemsRef.current.find((i) => i.id === itemId);
       if (!target) return;
       const acctTicket = planGuardRef.current.captureAccount();
-      const previousItems = groceryItems;
+      const previousItems = itemsRef.current;
       pushUndo(`Removed ${target.name}`);
 
-      const nextItems = groceryItems.filter((i) => i.id !== itemId);
-      setGroceryItems(nextItems);
+      const nextItems = removeGroceryLine(itemsRef.current, itemId);
+      setItems(nextItems);
 
       try {
         if (!isGuest && user) {
@@ -864,12 +848,12 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await persistPlanTotals(activePlan, nextItems);
       } catch (err) {
         if (planGuardRef.current.isSameAccount(acctTicket)) {
-          setGroceryItems(previousItems);
+          setItems(previousItems);
         }
         throw err;
       }
     },
-    [activePlan, groceryItems, isGuest, isOnline, persistPlanTotals, pushUndo, queueOfflineEdit, user]
+    [activePlan, isGuest, isOnline, persistPlanTotals, pushUndo, queueOfflineEdit, setItems, user]
   );
 
   const replaceGroceryItem = useCallback(
@@ -885,29 +869,14 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     ) => {
       if (!activePlan) return;
-      const target = groceryItems.find((i) => i.id === itemId);
+      const target = itemsRef.current.find((i) => i.id === itemId);
       if (!target) return;
       const acctTicket = planGuardRef.current.captureAccount();
-      const previousItems = groceryItems;
+      const previousItems = itemsRef.current;
       pushUndo(`Replaced ${target.name} with ${replacement.name}`);
 
-      const nextItems = groceryItems.map((i) => {
-        if (i.id !== itemId) return i;
-        return {
-          ...i,
-          name: replacement.name,
-          category: replacement.category,
-          quantity: replacement.quantity,
-          unit: replacement.unit,
-          unitPriceMin: replacement.unitPriceMin,
-          unitPriceMax: Math.max(replacement.unitPriceMin, replacement.unitPriceMax),
-          lineTotalMin: Math.round(replacement.quantity * replacement.unitPriceMin),
-          lineTotalMax: Math.round(
-            replacement.quantity * Math.max(replacement.unitPriceMin, replacement.unitPriceMax)
-          ),
-        };
-      });
-      setGroceryItems(nextItems);
+      const nextItems = replaceGroceryLine(itemsRef.current, itemId, replacement);
+      setItems(nextItems);
       const updated = nextItems.find((i) => i.id === itemId);
 
       try {
@@ -940,12 +909,12 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await persistPlanTotals(activePlan, nextItems);
       } catch (err) {
         if (planGuardRef.current.isSameAccount(acctTicket)) {
-          setGroceryItems(previousItems);
+          setItems(previousItems);
         }
         throw err;
       }
     },
-    [activePlan, groceryItems, isGuest, isOnline, persistPlanTotals, pushUndo, queueOfflineEdit, user]
+    [activePlan, isGuest, isOnline, persistPlanTotals, pushUndo, queueOfflineEdit, setItems, user]
   );
 
   const undoLastGroceryAction = useCallback(async () => {
@@ -954,7 +923,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const previousItems = groceryItems;
     const last = undoStack[undoStack.length - 1];
     setUndoStack((prev) => prev.slice(0, -1));
-    setGroceryItems(last.groceryItems);
+    setItems(last.groceryItems);
 
     try {
       if (!isGuest && user) {
@@ -1000,7 +969,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       throw err;
     }
-  }, [activePlan, groceryItems, isGuest, isOnline, persistPlanTotals, queueOfflineEdit, undoStack, user]);
+  }, [activePlan, groceryItems, isGuest, isOnline, persistPlanTotals, queueOfflineEdit, setItems, undoStack, user]);
 
   const toggleMarketPurchase = useCallback(
     async (itemId: string, isPurchased: boolean, actualPaid?: number | null) => {

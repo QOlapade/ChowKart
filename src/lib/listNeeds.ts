@@ -1,0 +1,62 @@
+import type { MealTemplate } from '../types/chowkart';
+import { availableQty, convertQty, type StockItem } from './kitchenStock.js';
+
+export interface ListLine {
+  name: string;
+  quantity: number;
+  unit: string;
+}
+
+export interface LineNeed {
+  /** What all the plan's meals use, in the line's unit. */
+  needed: number;
+  /** Usable kitchen stock of this food, in the line's unit. */
+  inKitchen: number;
+  /** Still missing after buying what the line says: 0 means the line covers the meals. */
+  shortBy: number;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * For each grocery line: what the meals need, what is in the kitchen, and how
+ * far the line falls short. Lists are built net of stock, so `quantity` is what
+ * to buy, not what the meals use. Lines in a unit we can't convert are skipped.
+ */
+export function lineNeeds(
+  lines: ListLine[],
+  meals: { name: string; servings: number }[],
+  recipes: MealTemplate[],
+  stock: StockItem[],
+  today: string
+): Map<string, LineNeed> {
+  const byName = new Map(recipes.map((r) => [r.name, r]));
+  const out = new Map<string, LineNeed>();
+  for (const line of lines) {
+    let needed = 0;
+    let convertible = true;
+    for (const m of meals) {
+      const recipe = byName.get(m.name);
+      const ing = recipe?.ingredients.find((i) => i.itemName === line.name);
+      if (!recipe || !ing) continue;
+      const q = convertQty(line.name, (ing.baseQty * m.servings) / Math.max(1, recipe.baseServings), ing.unit, line.unit);
+      if (q === null) convertible = false;
+      else needed += q;
+    }
+    if (!convertible || needed <= 0) continue;
+    const inKitchen = availableQty(stock, line.name, line.unit, today);
+    out.set(line.name, {
+      needed: round2(needed),
+      inKitchen,
+      shortBy: round2(Math.max(0, needed - inKitchen - line.quantity)),
+    });
+  }
+  return out;
+}
+
+/** The plan's meals as "dish × count", so Chowie sees every day without one row per meal. */
+export function mealCounts(meals: { name: string }[]): { meal: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const m of meals) counts.set(m.name, (counts.get(m.name) || 0) + 1);
+  return [...counts].map(([meal, count]) => ({ meal, count })).sort((a, b) => b.count - a.count);
+}
