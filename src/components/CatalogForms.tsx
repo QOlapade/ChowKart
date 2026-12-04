@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { DEFAULT_MARKET_ID, FOOD_CATALOG } from '../data/nigerianCatalog';
 import {
   ALLERGEN_TAGS,
@@ -21,6 +21,9 @@ import {
   sanitizeCatalogNotes,
   sanitizeDecimalInput,
 } from '../lib/catalogFormHelpers';
+import { HOME_CUISINES } from '../lib/cuisines';
+import { MEAL_PHOTO_BUCKET, NEUTRAL_MEAL_IMAGE, mealPhotoError, mealPhotoPath } from '../lib/mealImage';
+import { supabase } from '../lib/supabase';
 import { mealPlate, PLATE_LABEL, type FoodGroup, type PlateGroup } from '../lib/nutrition';
 import { formatNaira, lookupItemPrice } from '../lib/plannerEngine';
 import type { FoodDraft, RecipeDraft } from '../context/CatalogContext';
@@ -250,12 +253,14 @@ export function tierForCost(perPerson: number): 'budget' | 'moderate' | 'rich' {
 export const RecipeForm: React.FC<{
   initial?: CatalogRecipeRow | null;
   marketId?: string;
+  /** Admins also set the photo and home cuisine. */
+  admin?: boolean;
   actions: SaveAction[];
   onSave: (draft: RecipeDraft) => Promise<void>;
   onCancel: () => void;
   /** Ask the page to open the "add a food" form for a name that isn't in the list yet. */
   onAddFood?: (name: string) => void;
-}> = ({ initial, marketId = DEFAULT_MARKET_ID, actions, onSave, onCancel, onAddFood }) => {
+}> = ({ initial, marketId = DEFAULT_MARKET_ID, admin = false, actions, onSave, onCancel, onAddFood }) => {
   const [name, setName] = useState(initial?.name ?? '');
   const [periods, setPeriods] = useState<MealPeriod[]>(initial?.periods ?? ['Lunch', 'Dinner']);
   const [serves, setServes] = useState(String(initial?.baseServings ?? 4));
@@ -268,8 +273,28 @@ export const RecipeForm: React.FC<{
   const [region, setRegion] = useState(initial?.region ?? '');
   const [dislikeTagsText, setDislikeTagsText] = useState((initial?.dislikeTags ?? []).join(', '));
   const [notes, setNotes] = useState(initial?.notes ?? '');
+  const [cuisine, setCuisine] = useState(initial?.cuisine ?? '');
+  const [imageUrl, setImageUrl] = useState(initial?.imageUrl ?? '');
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const uploadPhoto = async (file: File) => {
+    setError(null);
+    const problem = mealPhotoError(file);
+    if (problem) return setError(problem);
+    setUploading(true);
+    try {
+      const path = mealPhotoPath(file);
+      const { error: upErr } = await supabase.storage.from(MEAL_PHOTO_BUCKET).upload(path, file, { contentType: file.type });
+      if (upErr) throw upErr;
+      setImageUrl(supabase.storage.from(MEAL_PHOTO_BUCKET).getPublicUrl(path).data.publicUrl);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not upload the photo.');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const foodNames = FOOD_CATALOG.map((f) => f.name);
   const findFood = (n: string) => {
@@ -333,6 +358,8 @@ export const RecipeForm: React.FC<{
         batchFriendly: batch,
         region: region.trim() || null,
         notes: sanitizeCatalogNotes(notes),
+        staple: Boolean(initial?.staple),
+        ...(admin ? { cuisine: cuisine || null, imageUrl: imageUrl || null } : {}),
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save the recipe.');
@@ -497,8 +524,44 @@ export const RecipeForm: React.FC<{
         </div>
       </div>
 
+      {admin && (
+        <div className="grid sm:grid-cols-[auto_1fr] gap-4 items-start">
+          <img src={imageUrl || NEUTRAL_MEAL_IMAGE} alt="" className="w-40 h-28 rounded-xl object-cover border border-[var(--ck-border)]" />
+          <div className="space-y-3">
+            <div>
+              <span className={labelCls}>Photo</span>
+              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[44px] cursor-pointer">
+                <ImagePlus className="w-4 h-4" /> {uploading ? 'Uploading…' : imageUrl ? 'Replace photo' : 'Upload photo'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  disabled={uploading}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void uploadPhoto(file);
+                  }}
+                />
+              </label>
+              {imageUrl && (
+                <button type="button" className="ml-3 text-sm font-semibold text-[var(--ck-text-muted)] min-h-[44px]" onClick={() => setImageUrl('')}>Remove</button>
+              )}
+              <p className="text-xs text-[var(--ck-text-muted)] mt-1">JPG, PNG or WebP, up to 5 MB. Shows on the meal cards once you save.</p>
+            </div>
+            <div className="max-w-xs">
+              <label className={labelCls} htmlFor="recipe-cuisine">Home cuisine</label>
+              <select id="recipe-cuisine" className={inputCls} value={cuisine} onChange={(e) => setCuisine(e.target.value)}>
+                <option value="">Everyday dish (any cuisine)</option>
+                {HOME_CUISINES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
+
       {error && <p role="alert" className="text-sm text-[var(--ck-danger)]">{error}</p>}
-      <FormButtons actions={actions} busy={busy} onSubmit={submit} onCancel={onCancel} />
+      <FormButtons actions={actions} busy={busy || uploading} onSubmit={submit} onCancel={onCancel} />
     </div>
   );
 };

@@ -99,6 +99,7 @@ export interface CatalogRecipeRow {
   region: string | null;
   cuisine?: string | null;
   staple?: boolean;
+  imageUrl?: string | null;
   notes: string | null;
   reviewNote: string | null;
   reviewedAt: string | null;
@@ -138,6 +139,7 @@ export function recipeFromRow(row: CatalogRecipeRow): MealTemplate {
     batchFriendly: row.batchFriendly,
     cuisine: row.cuisine ?? undefined,
     staple: row.staple || undefined,
+    imagePath: row.imageUrl ?? undefined,
   };
 }
 
@@ -237,7 +239,7 @@ export function applyCatalog(foodRows: CatalogFoodRow[], recipeRows: CatalogReci
     const at = recipes.findIndex((r) => r.name.toLowerCase() === row.name.toLowerCase());
     if (at >= 0) {
       if (row.status !== 'approved' || !isCoreRecipe(row.name)) continue;
-      recipes[at] = item;
+      recipes[at] = { ...item, imagePath: item.imagePath ?? recipes[at].imagePath };
     } else {
       recipes.push(item);
     }

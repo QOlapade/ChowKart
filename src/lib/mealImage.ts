@@ -7,3 +7,19 @@ export const NEUTRAL_MEAL_IMAGE = '/src/assets/images/atelier_nigerian_table_179
 export function mealImagePath(mealName: string): string {
   return SAMPLE_MEAL_TEMPLATES.find((t) => t.name === mealName)?.imagePath || NEUTRAL_MEAL_IMAGE;
 }
+
+export const MEAL_PHOTO_BUCKET = 'meal-images';
+const PHOTO_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+
+/** Why this file can't be a meal photo, or null when it can. Mirrors the bucket's own limits. */
+export function mealPhotoError(file: { type: string; size: number }): string | null {
+  if (!PHOTO_TYPES[file.type]) return 'Use a JPG, PNG or WebP photo.';
+  if (file.size > MAX_PHOTO_BYTES) return 'The photo is over 5 MB. Pick a smaller one.';
+  return null;
+}
+
+/** A fresh storage path for a photo, so a new upload never replaces one that other dishes may still show. */
+export function mealPhotoPath(file: { type: string }, id: string = crypto.randomUUID()): string {
+  return `${id}.${PHOTO_TYPES[file.type] ?? 'jpg'}`;
+}

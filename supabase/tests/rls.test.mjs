@@ -9,6 +9,12 @@ await db.exec(`
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema public, auth to anon, authenticated;
   grant execute on function auth.uid() to anon, authenticated;
+  create schema storage;
+  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+  create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets (id), name text);
+  alter table storage.objects enable row level security;
+  grant usage on schema storage to anon, authenticated;
+  grant select, insert, update, delete on storage.objects to anon, authenticated;
 `);
 // Run: npm run test:db  (applies every migration to an in-memory Postgres and
 // checks who can read and write what)
@@ -210,3 +216,10 @@ await t('admin saves WhatsApp but leaves it off', true, ADM, `update support_con
 await t('guests see only the switched-on contact', true, null, `select channel from support_contacts`, (r) => r.rows.length === 1 && r.rows[0].channel === 'email');
 await t('A sees only the switched-on contact', true, A, `select channel from support_contacts`, (r) => r.rows.length === 1);
 await t('admin sees both contacts', true, ADM, `select channel from support_contacts`, (r) => r.rows.length === 2);
+await t('the meal photo bucket is public and capped at 5 MB', true, null, `select public, file_size_limit from storage.buckets where id='meal-images'`, (r) => r.rows[0]?.public === true && Number(r.rows[0]?.file_size_limit) === 5242880, 'owner');
+await t('A cannot upload a meal photo', false, A, `insert into storage.objects (bucket_id, name) values ('meal-images', 'a.jpg')`);
+await t('guests cannot upload a meal photo', false, null, `insert into storage.objects (bucket_id, name) values ('meal-images', 'a.jpg')`);
+await t('admin uploads a meal photo', true, ADM, `insert into storage.objects (bucket_id, name) values ('meal-images', 'a.jpg')`, (r) => r.n === 1);
+await t('A cannot replace a meal photo', true, A, `update storage.objects set name='b.jpg' where bucket_id='meal-images'`, (r) => r.n === 0);
+await t('A cannot remove a meal photo', true, A, `delete from storage.objects where bucket_id='meal-images'`, (r) => r.n === 0);
+await t('admin saves a photo and cuisine on a recipe', true, ADM, `update catalog_recipes set image_url='https://x.supabase.co/storage/v1/object/public/meal-images/a.jpg', cuisine='Yoruba' where name='Ugba Salad' returning image_url`, (r) => r.rows[0]?.image_url?.endsWith('/a.jpg'));

@@ -12,6 +12,7 @@ import {
   type CatalogStatus,
 } from '../lib/catalog';
 import { isVisibleInAdminCatalogTab } from '../lib/catalogFormHelpers';
+import { NEUTRAL_MEAL_IMAGE } from '../lib/mealImage';
 import { FOOD_GROUPS } from '../lib/nutrition';
 import { formatQtyUnit } from '../lib/plannerEngine';
 import { DEFAULT_MARKET_ID, SAMPLE_MARKET_PRICES } from '../data/nigerianCatalog';
@@ -43,7 +44,7 @@ function coreAsRow(t: MealTemplate): CatalogRecipeRow {
     id: '', ownerId: null, status: 'approved', name: t.name, periods: t.periods, baseServings: t.baseServings,
     ingredients: t.ingredients, cookingSteps: t.cookingSteps, dietTags: t.dietTags, allergenTags: t.allergenTags,
     dislikeTags: t.dislikeTags, budgetTier: t.budgetTier, prepMinutes: t.prepMinutes ?? null, batchFriendly: Boolean(t.batchFriendly),
-    region: null, notes: null, reviewNote: null, reviewedAt: null, createdAt: '', updatedAt: '',
+    region: null, cuisine: t.cuisine ?? null, staple: Boolean(t.staple), imageUrl: t.imagePath ?? null, notes: null, reviewNote: null, reviewedAt: null, createdAt: '', updatedAt: '',
   };
 }
 
@@ -75,6 +76,10 @@ function coreFoodAsRow(f: FoodCatalogItem): CatalogFoodRow {
     updatedAt: '',
   };
 }
+
+const MealThumb: React.FC<{ src?: string | null }> = ({ src }) => (
+  <img src={src || NEUTRAL_MEAL_IMAGE} alt="" loading="lazy" className={`w-full h-24 rounded-xl object-cover ${src ? '' : 'opacity-50'}`} />
+);
 
 export const AdminCatalogPage: React.FC = () => {
   const { user, isAdmin } = useAuth();
@@ -215,10 +220,11 @@ export const AdminCatalogPage: React.FC = () => {
         <div>
           <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--ck-text-muted)]">{kind === 'food' ? 'Food' : 'Recipe'}</p>
           <h3 className="font-semibold">{row.name}</h3>
-          <p className="text-xs text-[var(--ck-text-muted)]">Added by {who(row.ownerId)}</p>
+          <p className="text-xs text-[var(--ck-text-muted)]">Added by {who(row.ownerId)}{kind === 'recipe' && (row as CatalogRecipeRow).cuisine ? ` · ${(row as CatalogRecipeRow).cuisine}` : ''}</p>
         </div>
         <StatusBadge status={row.status} />
       </div>
+      {kind === 'recipe' && <MealThumb src={(row as CatalogRecipeRow).imageUrl} />}
       {kind === 'food' ? (
         <p className="text-xs text-[var(--ck-text-muted)]">
           {(row as CatalogFoodRow).category} · sold by the {(row as CatalogFoodRow).defaultUnit}
@@ -312,6 +318,7 @@ export const AdminCatalogPage: React.FC = () => {
               <p className="text-xs text-[var(--ck-text-muted)]">This is a built-in recipe. Publishing saves your version, which replaces it for everyone.</p>
             )}
             <RecipeForm
+              admin
               key={editRecipe === 'new' ? 'new-recipe' : editRecipe.id || `core:${editRecipe.name}`}
               initial={editRecipe === 'new' ? null : editRecipe}
               actions={adminEditActions(editRecipe)}
@@ -334,6 +341,7 @@ export const AdminCatalogPage: React.FC = () => {
                 <li key={t.id} className="ck-panel rounded-2xl p-4 space-y-2">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--ck-text-muted)]">Built-in recipe</p>
                   <h3 className="font-semibold">{t.name}</h3>
+                  <MealThumb src={t.imagePath} />
                   <p className="text-xs text-[var(--ck-text-muted)]">{t.periods.join(' · ')} · {t.ingredients.length} ingredients</p>
                   <button type="button" onClick={() => setEditRecipe(coreAsRow(t))} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]">
                     <Pencil className="w-3.5 h-3.5" /> Edit
