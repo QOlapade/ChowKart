@@ -194,6 +194,19 @@ export function affordableChoices(
   return out.sort((a, b) => a.costPerPortion - b.costPerPortion);
 }
 
+/** Tomatoes and pepper go into the pot as the base of a stew, so they are never swapped for a side vegetable. */
+const COOKING_BASES = new Set(['Fresh Tomatoes', 'Tatashe & Rodo (Pepper Mix)']);
+
+/** What a food may be swapped with: protein for protein, fruit for fruit, side vegetable for side vegetable. */
+function swapKind(itemName: string): 'protein' | 'fruit' | 'veg' | null {
+  if (COOKING_BASES.has(itemName)) return null;
+  const groups = groupsOf(itemName);
+  if (groups.includes('protein')) return 'protein';
+  if (groups.includes('energy')) return null;
+  if (groups.includes('fruit')) return 'fruit';
+  return groups.includes('vegetables') ? 'veg' : null;
+}
+
 export interface SwapSuggestion {
   fromItem: string;
   toItem: string;
@@ -209,8 +222,8 @@ export interface SwapSuggestion {
 }
 
 /**
- * For each pricey protein or vegetable on a grocery list, the cheapest food
- * from the same group that gives the same number of portions and saves money.
+ * For each pricey protein, fruit or side vegetable on a grocery list, the
+ * cheapest food of the same kind that gives the same number of portions and saves money.
  */
 export function cheaperSwaps(
   items: Pick<GroceryItem, 'name' | 'quantity' | 'unit' | 'lineTotalMin' | 'lineTotalMax' | 'isPurchased'>[],
@@ -227,13 +240,14 @@ export function cheaperSwaps(
   for (const item of items) {
     if (item.isPurchased) continue;
     const from = PORTION[item.name];
-    if (!from || item.unit !== from.unit) continue;
-    const group = groupsOf(item.name).includes('protein') ? 'protein' : 'vegFruit';
+    const kind = swapKind(item.name);
+    if (!from || !kind || item.unit !== from.unit) continue;
+    const group = kind === 'protein' ? 'protein' : 'vegFruit';
     const portions = item.quantity / from.qty;
     const currentPerPortion = (item.lineTotalMin + item.lineTotalMax) / 2 / Math.max(portions, 0.01);
 
     const best = choices.find(
-      (c) => c.group === group && c.itemName !== item.name && !onList.has(c.itemName) && c.costPerPortion < currentPerPortion * 0.8
+      (c) => swapKind(c.itemName) === kind && c.itemName !== item.name && !onList.has(c.itemName) && c.costPerPortion < currentPerPortion * 0.8
     );
     if (!best) continue;
     const to = PORTION[best.itemName];
@@ -255,10 +269,7 @@ export function cheaperSwaps(
       unitPriceMax: price.unitPriceMax,
       saveMin,
       saveMax,
-      why:
-        group === 'protein'
-          ? `Same number of protein portions (${Math.round(portions)}) for less money.`
-          : `Same number of vegetable portions (${Math.round(portions)}) for less money.`,
+      why: `Same number of ${kind === 'veg' ? 'vegetable' : kind} portions (${Math.round(portions)}) for less money.`,
     });
   }
   return out.sort((a, b) => b.saveMax - a.saveMax);
