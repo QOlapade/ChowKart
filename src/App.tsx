@@ -31,6 +31,9 @@ const AdminCatalogPage = lazyNamed(() => import('./pages/AdminCatalogPage'), 'Ad
 const MyFoodsPage = lazyNamed(() => import('./pages/MyFoodsPage'), 'MyFoodsPage');
 const PrivacyPolicyPage = lazyNamed(() => import('./pages/LegalPages'), 'PrivacyPolicyPage');
 const TermsOfServicePage = lazyNamed(() => import('./pages/LegalPages'), 'TermsOfServicePage');
+const AboutPage = lazyNamed(() => import('./pages/SupportPages'), 'AboutPage');
+const ContactPage = lazyNamed(() => import('./pages/SupportPages'), 'ContactPage');
+const AdminSupportPage = lazyNamed(() => import('./pages/AdminSupportPage'), 'AdminSupportPage');
 
 const FullScreenLoader: React.FC = () => (
   <div className="min-h-screen bg-[var(--ck-bg)] text-[var(--ck-text)] flex flex-col items-center justify-center p-6 gap-4">
@@ -157,6 +160,8 @@ export default function App() {
                       <Route path="/reset-password" element={<ResetPasswordPage />} />
                       <Route path="/privacy" element={<PrivacyPolicyPage />} />
                       <Route path="/terms" element={<TermsOfServicePage />} />
+                      <Route path="/about" element={<AboutPage />} />
+                      <Route path="/contact" element={<ContactPage />} />
                       <Route
                         path="/welcome"
                         element={
@@ -291,6 +296,14 @@ export default function App() {
                         element={
                           <ProtectedRoute>
                             <AdminCatalogPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/admin/support"
+                        element={
+                          <ProtectedRoute>
+                            <AdminSupportPage />
                           </ProtectedRoute>
                         }
                       />

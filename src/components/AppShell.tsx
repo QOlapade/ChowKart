@@ -4,6 +4,7 @@ import {
   CalendarDays,
   ChevronDown,
   Home,
+  LifeBuoy,
   LogOut,
   Menu,
   MessageCircleHeart,
@@ -267,6 +268,24 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
                         <span>Food & Recipe Catalogue</span>
                       </Link>
                     )}
+                    {isAdmin && (
+                      <Link
+                        to="/admin/support"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
+                      >
+                        <LifeBuoy className="w-4 h-4 text-[var(--ck-depth)]" />
+                        <span>Support Inbox</span>
+                      </Link>
+                    )}
+                    <Link
+                      to="/contact"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
+                    >
+                      <LifeBuoy className="w-4 h-4 text-[var(--ck-primary)]" />
+                      <span>Help & support</span>
+                    </Link>
                     <button
                       type="button"
                       onClick={() => {
@@ -347,6 +366,16 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
                 <span>Food & Recipe Catalogue</span>
               </NavLink>
             )}
+            {isAdmin && (
+              <NavLink
+                to="/admin/support"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
+              >
+                <LifeBuoy className="w-4 h-4" />
+                <span>Support Inbox</span>
+              </NavLink>
+            )}
             {!isGuest && (
               <NavLink
                 to="/my-foods"
@@ -417,13 +446,21 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
       <footer className="no-print hidden lg:block border-t border-[var(--ck-border)] py-4 px-6 text-xs text-[var(--ck-text-muted)]">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <span>ChowKart — Structure makes good food effortless.</span>
-          <button
-            type="button"
-            onClick={() => setPrivacyOpen(true)}
-            className="font-semibold text-[var(--ck-primary)] hover:underline"
-          >
-            NDPA 2023 Privacy Notice
-          </button>
+          <div className="flex items-center gap-4">
+            <Link to="/about" className="font-semibold text-[var(--ck-primary)] hover:underline">
+              About us
+            </Link>
+            <Link to="/contact" className="font-semibold text-[var(--ck-primary)] hover:underline">
+              Contact us
+            </Link>
+            <button
+              type="button"
+              onClick={() => setPrivacyOpen(true)}
+              className="font-semibold text-[var(--ck-primary)] hover:underline"
+            >
+              NDPA 2023 Privacy Notice
+            </button>
+          </div>
         </div>
       </footer>
 
