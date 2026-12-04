@@ -147,6 +147,8 @@ interface Basket {
   periods: MealPeriod[];
   patternsByDay: MealTemplate[][];
   missingFoodGroups: PlateGroup[];
+  /** Repetition rules loosened to stay within budget (empty when all held). */
+  relaxed?: RelaxedRule[];
 }
 
 function costBasket(
@@ -749,9 +751,16 @@ function fastWeekScore(
   );
 }
 
-const OVER_CAP_WEIGHT = 4;
+const OVER_CAP_WEIGHT = 12;
 const HARD_WEIGHT = 8;
-const PROTEINS = ['none', 'poultry', 'meat', 'fish', 'legume', 'egg', 'dairy-nut'] as const;
+/** Loosening order: recipe rotation, then per-dish caps, then lunch/dinner protein, then runs, then daily rules. */
+const RELAX = { wr1: 1, caps: 2, protein: 3, runs: 4, daily: 5 } as const;
+export interface RelaxedRule {
+  rule: 'recipe-rotation' | 'dish-caps' | 'main-protein' | 'staple-protein-runs' | 'daily-repeats';
+  count: number;
+}
+const PROTEINS = ['none', 'poultry', 'meat', 'fish', 'legume', 'egg', 'wara', 'dairy-nut'] as const;
+const MAIN_PROTEIN_IDS = new Set(['poultry', 'meat', 'fish', 'legume', 'egg', 'wara'].map((x) => PROTEINS.indexOf(x as (typeof PROTEINS)[number])));
 
 function varyBasket(
   ctx: FastSearchContext,
@@ -829,7 +838,7 @@ function varyBasket(
     // Quadri's hard rules, counted as violations. Main meals are lunch and dinner, in time order across days.
     const mains = periods.map((x, k) => (/lunch|dinner/i.test(x) ? k : -1)).filter((k) => k >= 0);
     const hardRules = (p: CompiledPattern, d: number, plan: Array<CompiledPattern | undefined>) => {
-      let bad = 0;
+      const t = { daily: 0, runs: 0, wr1: 0, protein: 0 };
       const n = p.slotNameIds;
       const st = p.slotFamilyIds;
       const pr = p.slotProteinIds;
@@ -837,22 +846,22 @@ function varyBasket(
       for (let a = 0; a < n.length; a++) {
         for (let b = a + 1; b < n.length; b++) {
           // DR2 widened: one staple per day (also keeps beans to one meal a day, as #55 did).
-          if (n[a] === n[b] || st[a] === st[b]) bad++;
+          if (n[a] === n[b] || st[a] === st[b]) t.daily++;
         }
       }
       // DR3 lunch and dinner differ in protein.
       if (mains.length === 2) {
         const [l, dn] = mains;
-        if (pr[l] && pr[l] === pr[dn]) bad++;
+        if (pr[l] && pr[l] === pr[dn]) t.daily++;
       }
       // WR1 a dish at most once in 7 days.
       for (let gap = 1; gap < 7; gap++) {
-        for (const o of [plan[d - gap], plan[d + gap]]) if (o) bad += n.filter((x) => o.slotNameIds.includes(x)).length;
+        for (const o of [plan[d - gap], plan[d + gap]]) if (o) t.wr1 += n.filter((x) => o.slotNameIds.includes(x)).length;
       }
       // And no staple three days running at the same meal time.
       for (let k = 0; k < n.length; k++) {
         const same = (o: number) => plan[d + o]?.slotFamilyIds[k] === st[k];
-        if ((same(-2) && same(-1)) || (same(-1) && same(1)) || (same(1) && same(2))) bad++;
+        if ((same(-2) && same(-1)) || (same(-1) && same(1)) || (same(1) && same(2))) t.runs++;
       }
       // WR2/WR3 no staple or protein in more than 2 consecutive main meals.
       const seq: Array<[number, number]> = [];
@@ -865,13 +874,23 @@ function varyBasket(
         if (!touches) continue;
         for (const j of [0, 1]) {
           const x = seq[i][j];
-          if (x > (j === 1 ? 0 : -1) && seq[i - 1][j] === x && seq[i - 2][j] === x) bad++;
+          if (x > (j === 1 ? 0 : -1) && seq[i - 1][j] === x && seq[i - 2][j] === x) t.runs++;
         }
       }
-      return bad;
+      // DR7 lunch and dinner each have a protein source.
+      for (const k of mains) if (!MAIN_PROTEIN_IDS.has(pr[k])) t.protein++;
+      return t;
+    };
+    // Rules loosen in reverse of Quadri's priority order, only as far as the budget needs.
+    let level = 0;
+    const capsRelaxed = () => level >= RELAX.caps;
+    const ruleCost = (p: CompiledPattern, d: number, plan: Array<CompiledPattern | undefined>, strict: number, soft: number) => {
+      const t = hardRules(p, d, plan);
+      const w = (on: boolean) => (on ? soft : strict);
+      return w(level >= RELAX.wr1) * t.wr1 + w(level >= RELAX.protein) * t.protein + w(level >= RELAX.runs) * t.runs + w(level >= RELAX.daily) * t.daily;
     };
     const variety = (p: CompiledPattern, d: number) => {
-      let v = -OVER_CAP_WEIGHT * overCap(p) - HARD_WEIGHT * hardRules(p, d, chosen) - 1000 * (numPeriods - new Set(p.slotFamilyIds).size);
+      let v = -(capsRelaxed() ? OVER_CAP_WEIGHT : 1000) * overCap(p) - ruleCost(p, d, chosen, 1000, HARD_WEIGHT);
       for (let k = 0; k < numPeriods; k++) {
         const n = p.slotNameIds[k];
         const f = p.slotFamilyIds[k];
@@ -893,7 +912,12 @@ function varyBasket(
       return c;
     };
     const cheapestFirst = candidates.map((p) => ({ p, c: unitCost(p) })).sort((a, b) => a.c - b.c);
-    for (let slack = 0; slack <= days; slack++) {
+    const stages: Array<[number, number]> = [[0, 0], [RELAX.wr1, 0]];
+    for (let slack = 1; slack <= days; slack++) stages.push([RELAX.caps, slack]);
+    stages.push([RELAX.protein, days], [RELAX.runs, days], [RELAX.daily, days]);
+    let fitted = false;
+    for (const [stageLevel, slack] of stages) {
+      level = stageLevel;
       const filled: CompiledPattern[] = [];
       dishUse.fill(0);
       familyUse.fill(0);
@@ -912,7 +936,7 @@ function varyBasket(
               }
             }
           }
-          const total = c + 200 * nearby + 1e6 * overCap(p, slack) + 1e6 * Math.max(0, hardRules(p, d, filled) - slack) + 1e9 * (numPeriods - new Set(p.slotFamilyIds).size);
+          const total = c + 200 * nearby + 1e6 * overCap(p, slack) + ruleCost(p, d, filled, 1e9, 50);
           if (total < pickCost) {
             pick = p;
             pickCost = total;
@@ -926,9 +950,11 @@ function varyBasket(
       if (filledMax <= cap) {
         filled.forEach((p, i) => (chosen[i] = p));
         currentMax = filledMax;
+        fitted = true;
         break;
       }
     }
+    if (!fitted) level = RELAX.daily;
 
     for (let pass = 0; pass < 6; pass++) {
       let changed = false;
@@ -1053,13 +1079,34 @@ function varyBasket(
       }
       if (!changed) break;
     }
+
+    if (fastMultiDayMaxTotal(ctx, chosen, useStock, includeLogistics) <= cap) {
+      const basket = costFull(chosen);
+      if (basket.maxTotal <= cap) {
+        // Report what was loosened, counted on the final plan.
+        const counts = { wr1: 0, caps: 0, protein: 0, runs: 0, daily: 0 };
+        chosen.forEach((p, d) => {
+          const t = hardRules(p, d, chosen.slice(0, d));
+          counts.wr1 += t.wr1;
+          counts.protein += t.protein;
+          counts.runs += t.runs;
+          counts.daily += t.daily;
+        });
+        const uses = new Map<number, number>();
+        chosen.forEach((p) => p.slotNameIds.forEach((n) => uses.set(n, (uses.get(n) || 0) + 1)));
+        for (const [n, u] of uses) if (u > dishCap(n)) counts.caps += 1;
+        const relaxed: RelaxedRule[] = [];
+        if (level >= RELAX.wr1 && counts.wr1) relaxed.push({ rule: 'recipe-rotation', count: counts.wr1 });
+        if (level >= RELAX.caps && counts.caps) relaxed.push({ rule: 'dish-caps', count: counts.caps });
+        if (level >= RELAX.protein && counts.protein) relaxed.push({ rule: 'main-protein', count: counts.protein });
+        if (level >= RELAX.runs && counts.runs) relaxed.push({ rule: 'staple-protein-runs', count: counts.runs });
+        if (level >= RELAX.daily && counts.daily) relaxed.push({ rule: 'daily-repeats', count: counts.daily });
+        return { ...basket, relaxed };
+      }
+    }
   }
 
-  if (fastMultiDayMaxTotal(ctx, chosen, useStock, includeLogistics) <= cap) {
-    const basket = costFull(chosen);
-    if (basket.maxTotal <= cap) return basket;
-  }
-
+  // Safety net: even the fully loosened plan did not fit, so repeat the cheapest day.
   return costFull(dayLabels.map(() => fallback));
 }
 
@@ -1393,6 +1440,7 @@ export function planListFirst(
   }
 
   let chosen: Basket;
+  let relaxed: RelaxedRule[] = [];
   if (!chosenMatch) {
     chosen = cheapestAllowedPartialList(input, allPrices, planId, compatibleMeals, templateByName, servings);
   } else {
@@ -1411,6 +1459,7 @@ export function planListFirst(
       chosenUseStock,
       cap
     );
+    relaxed = chosen.relaxed ?? [];
     chosen = applyUseFirst(
       input,
       allPrices,
@@ -1503,7 +1552,23 @@ export function planListFirst(
     minimumBudgetNeeded,
     budgetMessage,
     cuisineNote: null,
+    relaxedRules: chosen.meals.length ? relaxed : [],
+    varietyNote: chosen.meals.length ? relaxedRulesNote(input.totalBudget, relaxed) : null,
     durationDays: chosen.days > 0 ? chosen.days : requestedDays,
     selectedDays: selectedDays.length > 0 ? selectedDays : requestedDayLabels,
   };
+}
+
+/** One plain sentence naming the repetition rules loosened to stay within budget; null when every rule held. */
+export function relaxedRulesNote(budget: number, relaxed: RelaxedRule[]): string | null {
+  if (!relaxed.length) return null;
+  const has = (r: RelaxedRule['rule']) => relaxed.find((x) => x.rule === r);
+  const parts: string[] = [];
+  if (has('recipe-rotation') || has('dish-caps')) parts.push('some dishes repeat more than usual');
+  const protein = has('main-protein');
+  if (protein) parts.push(`${protein.count} ${protein.count === 1 ? 'lunch or dinner has' : 'lunches/dinners have'} no meat, fish, egg or beans`);
+  if (has('staple-protein-runs')) parts.push('the same staple or protein sometimes comes three meals in a row');
+  if (has('daily-repeats')) parts.push('some days repeat a staple or protein');
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+  return `To stay within ₦${Math.round(budget).toLocaleString('en-NG')}, ${list}. A higher budget gives more variety.`;
 }

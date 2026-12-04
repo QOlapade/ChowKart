@@ -51,7 +51,7 @@ const quadri: PlannerInput = {
   includeLogisticsBuffer: true, preferCuisines: ['Yoruba'],
 };
 
-test("Quadri's ₦100k Yoruba plan: at most one beans meal a day, dish caps still hold, within budget", () => {
+test("Quadri's ₦100k Yoruba plan: at most one beans meal a day, within budget, any loosened caps named", () => {
   const r = generatePlan(quadri, undefined, 'p');
   const staples = new Set(SAMPLE_MEAL_TEMPLATES.filter((t) => t.staple).map((t) => t.name));
   const uses = new Map<string, number>();
@@ -63,7 +63,8 @@ test("Quadri's ₦100k Yoruba plan: at most one beans meal a day, dish caps stil
     list.push(familyOf(m.name));
     byDay.set(m.dayIndex, list);
   }
-  for (const [name, n] of uses) assert.ok(n <= (staples.has(name) ? 10 : 7), `${name}: ${n}`);
+  const over = [...uses].filter(([name, n]) => n > (staples.has(name) ? 10 : 7));
+  assert.ok(over.length === 0 || r.relaxedRules.some((x) => x.rule === 'dish-caps') && /repeat more than usual/.test(r.varietyNote ?? ''), over.map(([n, k]) => `${n}: ${k}`).join(', '));
   for (const [day, families] of byDay) {
     const beans = families.filter((f) => f === 'beans').length;
     assert.ok(beans <= 1, `day ${day + 1}: ${beans} beans meals`);
@@ -85,4 +86,14 @@ test("Quadri's ₦100k plan: no staple three days running at a meal time, and lu
     if (l && n && mealProtein(byName.get(l.name)!) !== 'none' && mealProtein(byName.get(l.name)!) === mealProtein(byName.get(n.name)!)) shared++;
   }
   assert.ok(shared <= 3, `lunch and dinner share a protein on ${shared} days`);
+});
+
+test("the plan names the rules it loosened at ₦100k, and none where they all fit", () => {
+  const tight = generatePlan(quadri, undefined, 'p');
+  assert.ok(tight.plan.estimatedMaxTotal <= 100000);
+  assert.ok(tight.relaxedRules.length > 0);
+  assert.match(tight.varietyNote ?? '', /^To stay within ₦100,000, .*A higher budget gives more variety\.$/);
+  const roomy = generatePlan({ ...quadri, totalBudget: 150000 }, undefined, 'p');
+  assert.deepEqual(roomy.relaxedRules, []);
+  assert.equal(roomy.varietyNote, null);
 });
