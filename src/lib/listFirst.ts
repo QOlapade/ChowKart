@@ -281,7 +281,8 @@ interface ScopeSearch {
 
 interface CompiledPattern {
   templates: MealTemplate[];
-  uniqueNameIds: number[];
+  /** Name id of the dish at each meal time, in period order. */
+  slotNameIds: number[];
   key: string;
   keyLen: number;
   slotIds: Int32Array;
@@ -479,7 +480,6 @@ function buildFastSearchContext(
     let protScore = 0;
     let quickHits = 0;
     let batchHits = 0;
-    const uniqueNameIds: number[] = [];
 
     for (let m = 0; m < tuple.length; m++) {
       const pt = tuple[m];
@@ -489,7 +489,6 @@ function buildFastSearchContext(
       protScore += pt.protScore;
       quickHits += pt.isQuick;
       batchHits += pt.isBatch;
-      if (!uniqueNameIds.includes(pt.nameId)) uniqueNameIds.push(pt.nameId);
 
       const sIds = pt.slotIds;
       const qs = pt.qtys;
@@ -517,7 +516,7 @@ function buildFastSearchContext(
 
     const compiled: CompiledPattern = {
       templates: tuple.map((p) => p.template),
-      uniqueNameIds,
+      slotNameIds: tuple.map((p) => p.nameId),
       key,
       keyLen: key.length,
       slotIds,
@@ -763,7 +762,10 @@ function varyBasket(
   // Each week is costed as the whole tiled plan: stock is used once, and amounts
   // are rounded to market units once, not every week.
   const weekLen = Math.min(7, dayLabels.length);
-  const repeats = Array.from({ length: weekLen }, (_, i) => Math.floor((dayLabels.length - 1 - i) / weekLen) + 1);
+  // Each later week starts one day further into the cycle, so week 2 is not a copy of week 1.
+  const cycleDay = (i: number) => (i + Math.floor(i / weekLen)) % weekLen;
+  const repeats = Array.from({ length: weekLen }, () => 0);
+  dayLabels.forEach((_, i) => (repeats[cycleDay(i)] += 1));
   const weekChosen: CompiledPattern[] = Array.from({ length: weekLen }, () => fallback);
 
   let weekCurrentMax = fastConstantMaxTotal(ctx, fallback, dayLabels.length, useStock, includeLogistics, cap);
@@ -772,136 +774,174 @@ function varyBasket(
     const numSlots = ctx.numSlots;
     const baseQty = new Float64Array(numSlots);
     const baseLineMax = new Int32Array(numSlots);
-    const baseNameCounts = new Int32Array(ctx.numNames);
     const unitKind = ctx.unitKindBySlot;
     const priceMax = ctx.priceMaxBySlot;
     const stockBySlot = ctx.stockBySlot;
 
-    for (let d = 0; d < weekLen; d++) {
-      baseQty.fill(0);
-      baseNameCounts.fill(0);
-      let baseFav = 0;
-      let baseUseFirst = 0;
-      let baseProt = 0;
-      let baseQuick = 0;
-      let baseBatch = 0;
-
-      for (let i = 0; i < weekLen; i++) {
-        if (i === d) continue;
-        const p = weekChosen[i];
-        baseFav += p.favHits;
-        baseUseFirst += p.useFirstHits;
-        baseProt += p.protScore;
-        baseQuick += p.quickHits;
-        baseBatch += p.batchHits;
-        const nIds = p.uniqueNameIds;
-        for (let k = 0; k < nIds.length; k++) baseNameCounts[nIds[k]] += 1;
-        const sIds = p.slotIds;
-        const qs = p.qtys;
-        for (let k = 0; k < sIds.length; k++) baseQty[sIds[k]] += qs[k] * repeats[i];
-      }
-
-      let baseUnique = 0;
-      for (let n = 0; n < ctx.numNames; n++) {
-        if (baseNameCounts[n] > 0) baseUnique += 1;
-      }
-
-      let baseFoodMax = 0;
-      let baseItemCount = 0;
-      for (let s = 0; s < numSlots; s++) {
-        const line = slotLineMaxFast(
-          baseQty[s],
-          useStock ? stockBySlot[s] : 0,
-          unitKind[s],
-          priceMax[s]
-        );
-        baseLineMax[s] = line;
-        if (line > 0) {
-          baseFoodMax += line;
-          baseItemCount += 1;
+    // Variety is counted per meal time: distinct dishes at each meal time this week, less a penalty for the
+    // same dish at the same meal time on neighbouring days. A few passes let later days reshuffle earlier ones.
+    const numPeriods = periods.length;
+    const periodCounts = new Int32Array(numPeriods * ctx.numNames);
+    const variety = (p: CompiledPattern, d: number) => {
+      let v = 0;
+      for (let k = 0; k < numPeriods; k++) {
+        const n = p.slotNameIds[k];
+        if (periodCounts[k * ctx.numNames + n] === 0) v += 1;
+        for (const [gap, weight] of [[1, 0.6], [2, 0.25]] as const) {
+          if (weekLen <= gap) continue;
+          const prev = weekChosen[(d - gap + weekLen) % weekLen];
+          const next = weekChosen[(d + gap) % weekLen];
+          if (prev.slotNameIds[k] === n) v -= weight;
+          if (next !== prev && next.slotNameIds[k] === n) v -= weight;
         }
       }
+      return v;
+    };
 
-      const cur = weekChosen[d];
-      let curExtraUnique = 0;
-      for (let k = 0; k < cur.uniqueNameIds.length; k++) {
-        if (baseNameCounts[cur.uniqueNameIds[k]] === 0) curExtraUnique += 1;
-      }
-      let bestPattern = cur;
-      let bestScore = fastWeekScore(
-        ctx,
-        baseUnique + curExtraUnique,
-        baseFav + cur.favHits,
-        baseUseFirst + cur.useFirstHits,
-        baseProt + cur.protScore,
-        baseQuick + cur.quickHits,
-        baseBatch + cur.batchHits,
-        weekCurrentMax
-      );
-      let bestMax = weekCurrentMax;
+    for (let pass = 0; pass < 3; pass++) {
+      let changed = false;
+      for (let d = 0; d < weekLen; d++) {
+        baseQty.fill(0);
+        periodCounts.fill(0);
+        let baseFav = 0;
+        let baseUseFirst = 0;
+        let baseProt = 0;
+        let baseQuick = 0;
+        let baseBatch = 0;
+        let baseVariety = 0;
 
-      for (let c = 0; c < candidates.length; c++) {
-        const cand = candidates[c];
-        if (cand.key === cur.key) continue;
+        for (let i = 0; i < weekLen; i++) {
+          if (i === d) continue;
+          const p = weekChosen[i];
+          baseFav += p.favHits;
+          baseUseFirst += p.useFirstHits;
+          baseProt += p.protScore;
+          baseQuick += p.quickHits;
+          baseBatch += p.batchHits;
+          for (let k = 0; k < numPeriods; k++) {
+            const at = k * ctx.numNames + p.slotNameIds[k];
+            if (periodCounts[at] === 0) baseVariety += 1;
+            periodCounts[at] += 1;
+          }
+          const sIds = p.slotIds;
+          const qs = p.qtys;
+          for (let k = 0; k < sIds.length; k++) baseQty[sIds[k]] += qs[k] * repeats[i];
+        }
 
-        let foodMax = baseFoodMax;
-        let itemCount = baseItemCount;
-        const sIds = cand.slotIds;
-        const qs = cand.qtys;
-        for (let i = 0; i < sIds.length; i++) {
-          const s = sIds[i];
-          const oldLine = baseLineMax[s];
-          const newLine = slotLineMaxFast(
-            baseQty[s] + qs[i] * repeats[d],
+        let baseFoodMax = 0;
+        let baseItemCount = 0;
+        for (let s = 0; s < numSlots; s++) {
+          const line = slotLineMaxFast(
+            baseQty[s],
             useStock ? stockBySlot[s] : 0,
             unitKind[s],
             priceMax[s]
           );
-          if (oldLine !== newLine) {
-            foodMax += newLine - oldLine;
-            if (oldLine === 0 && newLine > 0) itemCount += 1;
-            else if (oldLine > 0 && newLine === 0) itemCount -= 1;
+          baseLineMax[s] = line;
+          if (line > 0) {
+            baseFoodMax += line;
+            baseItemCount += 1;
           }
         }
 
-        const trialMax =
-          includeLogistics && itemCount > 0
-            ? foodMax + Math.max(500, Math.round((foodMax * 0.09) / 50) * 50)
-            : foodMax;
-        if (trialMax > cap) continue;
-
-        let extraUnique = 0;
-        const nIds = cand.uniqueNameIds;
-        for (let k = 0; k < nIds.length; k++) {
-          if (baseNameCounts[nIds[k]] === 0) extraUnique += 1;
-        }
-
-        const score = fastWeekScore(
+        const cur = weekChosen[d];
+        let bestPattern = cur;
+        let bestScore = fastWeekScore(
           ctx,
-          baseUnique + extraUnique,
-          baseFav + cand.favHits,
-          baseUseFirst + cand.useFirstHits,
-          baseProt + cand.protScore,
-          baseQuick + cand.quickHits,
-          baseBatch + cand.batchHits,
-          trialMax
+          baseVariety + variety(cur, d),
+          baseFav + cur.favHits,
+          baseUseFirst + cur.useFirstHits,
+          baseProt + cur.protScore,
+          baseQuick + cur.quickHits,
+          baseBatch + cur.batchHits,
+          weekCurrentMax
         );
-        if (score > bestScore) {
-          bestScore = score;
-          bestPattern = cand;
-          bestMax = trialMax;
+        let bestMax = weekCurrentMax;
+
+        for (let c = 0; c < candidates.length; c++) {
+          const cand = candidates[c];
+          if (cand.key === cur.key) continue;
+
+          let foodMax = baseFoodMax;
+          let itemCount = baseItemCount;
+          const sIds = cand.slotIds;
+          const qs = cand.qtys;
+          for (let i = 0; i < sIds.length; i++) {
+            const s = sIds[i];
+            const oldLine = baseLineMax[s];
+            const newLine = slotLineMaxFast(
+              baseQty[s] + qs[i] * repeats[d],
+              useStock ? stockBySlot[s] : 0,
+              unitKind[s],
+              priceMax[s]
+            );
+            if (oldLine !== newLine) {
+              foodMax += newLine - oldLine;
+              if (oldLine === 0 && newLine > 0) itemCount += 1;
+              else if (oldLine > 0 && newLine === 0) itemCount -= 1;
+            }
+          }
+
+          const trialMax =
+            includeLogistics && itemCount > 0
+              ? foodMax + Math.max(500, Math.round((foodMax * 0.09) / 50) * 50)
+              : foodMax;
+          if (trialMax > cap) continue;
+
+          const score = fastWeekScore(
+            ctx,
+            baseVariety + variety(cand, d),
+            baseFav + cand.favHits,
+            baseUseFirst + cand.useFirstHits,
+            baseProt + cand.protScore,
+            baseQuick + cand.quickHits,
+            baseBatch + cand.batchHits,
+            trialMax
+          );
+          if (score > bestScore) {
+            bestScore = score;
+            bestPattern = cand;
+            bestMax = trialMax;
+          }
+        }
+
+        if (bestPattern.key !== cur.key) {
+          weekChosen[d] = bestPattern;
+          weekCurrentMax = bestMax;
+          changed = true;
         }
       }
-
-      if (bestPattern.key !== cur.key) {
-        weekChosen[d] = bestPattern;
-        weekCurrentMax = bestMax;
-        if (weekCurrentMax > cap) break;
-      }
+      if (!changed) break;
     }
   }
 
-  const tiled = dayLabels.map((_, i) => weekChosen[i % weekLen]);
+  // Then put the week's days in the order with the fewest same-dish-same-meal-time repeats on consecutive
+  // days across the whole plan (at most 7! orders), keeping the cheapest-first order if none fits.
+  const repeatsOf = (order: number[]) => {
+    let pen = 0;
+    for (let i = 1; i < dayLabels.length; i++) {
+      const a = weekChosen[order[cycleDay(i - 1)]].slotNameIds;
+      const b = weekChosen[order[cycleDay(i)]].slotNameIds;
+      for (let k = 0; k < a.length; k++) if (a[k] === b[k]) pen += 1;
+    }
+    return pen;
+  };
+  const orders: number[][] = [];
+  const permute = (prefix: number[], rest: number[]) => {
+    if (rest.length === 0) orders.push(prefix);
+    rest.forEach((r, j) => permute([...prefix, r], [...rest.slice(0, j), ...rest.slice(j + 1)]));
+  };
+  permute([], Array.from({ length: weekLen }, (_, i) => i));
+  const ranked = orders.map((o) => ({ o, pen: repeatsOf(o) })).sort((x, y) => x.pen - y.pen);
+  for (const { o } of ranked) {
+    const reordered = o.map((i) => weekChosen[i]);
+    if (fastMultiDayMaxTotal(ctx, dayLabels.map((_, i) => reordered[cycleDay(i)]), useStock, includeLogistics) <= cap) {
+      reordered.forEach((p, i) => (weekChosen[i] = p));
+      break;
+    }
+  }
+
+  const tiled = dayLabels.map((_, i) => weekChosen[cycleDay(i)]);
   if (fastMultiDayMaxTotal(ctx, tiled, useStock, includeLogistics) <= cap) {
     const tiledBasket = costFull(tiled);
     if (tiledBasket.maxTotal <= cap) return tiledBasket;
