@@ -320,6 +320,93 @@ h1, h2, h3, h4, .font-display {
   transform: translateY(0) scale(0.985);
 }
 
+
+/* Chowie assistant bubbles: markdown typography sized to the text-sm bubble */
+.chowie-md > :first-child {
+  margin-top: 0;
+}
+.chowie-md > :last-child {
+  margin-bottom: 0;
+}
+.chowie-md h1,
+.chowie-md h2,
+.chowie-md h3,
+.chowie-md h4 {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  text-wrap: pretty;
+  margin: 0.85em 0 0.4em;
+}
+.chowie-md h1 { font-size: 1.05rem; }
+.chowie-md h2 { font-size: 1rem; }
+.chowie-md h3,
+.chowie-md h4 { font-size: 0.925rem; }
+.chowie-md p {
+  margin: 0 0 0.6em;
+}
+.chowie-md ul,
+.chowie-md ol {
+  margin: 0 0 0.6em;
+  padding-left: 1.25rem;
+}
+.chowie-md ul { list-style: disc; }
+.chowie-md ol { list-style: decimal; }
+.chowie-md li { margin: 0.2em 0; }
+.chowie-md li > p { margin: 0.2em 0; }
+.chowie-md a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.chowie-md code {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.85em;
+  background: var(--ck-surface-alt);
+  border: 1px solid var(--ck-border);
+  border-radius: 0.3rem;
+  padding: 0.05em 0.3em;
+}
+.chowie-md pre {
+  margin: 0 0 0.6em;
+  overflow-x: auto;
+  background: var(--ck-surface-alt);
+  border: 1px solid var(--ck-border);
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.75rem;
+}
+.chowie-md pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 0.8em;
+}
+.chowie-md blockquote {
+  margin: 0 0 0.6em;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--ck-border);
+  color: var(--ck-text-muted);
+}
+.chowie-md hr {
+  border: 0;
+  border-top: 1px solid var(--ck-border);
+  margin: 0.7em 0;
+}
+.chowie-md table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 0.6em;
+  font-size: 0.925em;
+}
+.chowie-md th,
+.chowie-md td {
+  border: 1px solid var(--ck-border);
+  padding: 0.25em 0.45em;
+  text-align: left;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
