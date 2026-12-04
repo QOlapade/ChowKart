@@ -266,7 +266,15 @@ export const LoginPage: React.FC = () => {
 
               <p className="text-[11px] text-center text-[var(--ck-text-muted)]">
                 Your data is protected under Nigeria&apos;s NDPA 2023.{' '}
-                <PrivacyNoticeTrigger label="Read Privacy Notice" className="font-semibold text-[var(--ck-primary)] hover:underline" />
+                <PrivacyNoticeTrigger label="Quick Summary" className="font-semibold text-[var(--ck-primary)] hover:underline" />
+                {' · '}
+                <Link to="/privacy" className="font-semibold text-[var(--ck-primary)] hover:underline">
+                  Privacy Policy
+                </Link>
+                {' · '}
+                <Link to="/terms" className="font-semibold text-[var(--ck-primary)] hover:underline">
+                  Terms of Service
+                </Link>
               </p>
             </div>
           </div>
@@ -508,9 +516,15 @@ export const RegisterPage: React.FC = () => {
               )}
 
               <p className="text-[11px] text-center text-[var(--ck-text-muted)]">
-                By creating an account, you acknowledge our{' '}
-                <PrivacyNoticeTrigger label="NDPA 2023 Privacy Notice" className="font-semibold text-[var(--ck-primary)] hover:underline" />
-                . You can delete your account and data anytime.
+                By creating an account, you agree to our{' '}
+                <Link to="/terms" className="font-semibold text-[var(--ck-primary)] hover:underline">
+                  Terms of Service
+                </Link>{' '}
+                and{' '}
+                <Link to="/privacy" className="font-semibold text-[var(--ck-primary)] hover:underline">
+                  Privacy Policy
+                </Link>{' '}
+                (<PrivacyNoticeTrigger label="NDPA summary" className="font-semibold text-[var(--ck-primary)] hover:underline" />).
               </p>
             </div>
           </div>

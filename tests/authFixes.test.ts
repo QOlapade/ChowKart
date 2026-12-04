@@ -66,3 +66,19 @@ test('AuthContext.tsx guards post-auth loading state and exposes resendConfirmat
   assert.match(pagesSrc, /Resend confirmation email/);
   assert.match(pagesSrc, /googleEnabled &&/);
 });
+
+test('Public /privacy and /terms routes exist for Google OAuth consent screen and are linked from /welcome', () => {
+  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  assert.match(appSrc, /<Route path="\/privacy" element=\{<PrivacyPolicyPage \/>\} \/>/);
+  assert.match(appSrc, /<Route path="\/terms" element=\{<TermsOfServicePage \/>\} \/>/);
+
+  const welcomeSrc = fs.readFileSync(path.join(ROOT, 'src/pages/WelcomePage.tsx'), 'utf8');
+  assert.match(welcomeSrc, /to="\/privacy"/);
+  assert.match(welcomeSrc, /to="\/terms"/);
+
+  const legalSrc = fs.readFileSync(path.join(ROOT, 'src/pages/LegalPages.tsx'), 'utf8');
+  assert.match(legalSrc, /Nigeria Data Protection Act \(NDPA\) 2023/);
+  assert.match(legalSrc, /Google Sign-In/);
+  assert.match(legalSrc, /Terms of Service/);
+});
+
