@@ -71,6 +71,7 @@ export const KitchenStockPage: React.FC = () => {
         dietType: profile?.dietType || 'none',
         allergies: profile?.allergies || [],
         dislikes: profile?.dislikes || [],
+        healthConditions: profile?.healthConditions,
         pantryItems: profile?.pantryItems || [],
         allPrices: marketPrices,
       }),

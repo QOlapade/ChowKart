@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, ChefHat, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { useCatalog } from '../context/CatalogContext';
+import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { DayBalanceStrip } from '../components/BalancedEating';
 import { fitsSlot, formatNaira, getAlternativeMealsForSlot, isMealCompatible, isSwallowMeal } from '../lib/plannerEngine';
@@ -11,6 +12,8 @@ import { clampDayIndex, formatDayOrdinal } from '../lib/planningDays';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
 
 export const MealsPage: React.FC = () => {
+  const { profile } = useAuth();
+  const healthConditions = profile?.healthConditions;
   const {
     activePlan,
     meals,
@@ -90,15 +93,16 @@ export const MealsPage: React.FC = () => {
       activePlan.pantryItems,
       activePlan.marketId,
       replaceModalMeal.cheaperOnly,
-      marketPrices
+      marketPrices,
+      healthConditions
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- SAMPLE_MEAL_TEMPLATES changes with catalogVersion
-  }, [replaceModalMeal, activePlan, marketPrices, catalogVersion]);
+  }, [replaceModalMeal, activePlan, marketPrices, catalogVersion, healthConditions]);
 
   const manualCandidates = useMemo(() => {
     const compatible = activePlan
       ? SAMPLE_MEAL_TEMPLATES.filter((t) =>
-          isMealCompatible(t, activePlan.dietType, activePlan.allergies, activePlan.dislikes)
+          isMealCompatible(t, activePlan.dietType, activePlan.allergies, activePlan.dislikes, healthConditions)
         )
       : SAMPLE_MEAL_TEMPLATES;
     if (!addSlot) return compatible;

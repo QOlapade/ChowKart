@@ -6,6 +6,7 @@ import type {
   MealTemplate,
   PlannedMeal,
 } from '../types/chowkart';
+import { isLimitedDish } from './healthConditions.js';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
 import { mealFamily, mealProtein } from './mealFamily.js';
 import { describeMissingGroups, mealPlate, planBalance, type PlateGroup } from './nutrition.js';
@@ -239,7 +240,8 @@ export function shortlistMeals(
 
   const keep = new Set<MealTemplate>();
   for (const period of ALL_PERIODS) {
-    const options = templatesForPeriod(pool, period).sort((a, b) => (cost.get(a) || 0) - (cost.get(b) || 0) || a.name.localeCompare(b.name));
+    const limited = (t: MealTemplate) => Number(isLimitedDish(t, input.healthConditions));
+    const options = templatesForPeriod(pool, period).sort((a, b) => limited(a) - limited(b) || (cost.get(a) || 0) - (cost.get(b) || 0) || a.name.localeCompare(b.name));
     const picked: MealTemplate[] = [];
     const add = (t: MealTemplate) => { if (!picked.includes(t) && picked.length < perPeriod) picked.push(t); };
     options.filter((t) => t.ownRecipe).forEach((t) => picked.push(t)); // always try the user's own
@@ -325,6 +327,7 @@ interface FastSearchContext {
   numNames: number;
   numFamilies: number;
   stapleByName: Uint8Array;
+  limitedByName: Uint8Array;
   unitKindBySlot: Uint8Array;
   priceMaxBySlot: Int32Array;
   stockBySlot: Float64Array;
@@ -479,6 +482,8 @@ function buildFastSearchContext(
   const numFamilies = familyToId.size;
   const stapleByName = new Uint8Array(numNames);
   for (const t of pool) if (t.staple) stapleByName[getNameId(t.name)] = 1;
+  const limitedByName = new Uint8Array(numNames);
+  for (const t of pool) if (isLimitedDish(t, input.healthConditions)) limitedByName[getNameId(t.name)] = 1;
   const unitKindBySlot = new Uint8Array(unitKindArr);
   const priceMaxBySlot = new Int32Array(priceMaxArr);
   const stockBySlot = new Float64Array(stockArr);
@@ -597,6 +602,7 @@ function buildFastSearchContext(
     numNames,
     numFamilies,
     stapleByName,
+    limitedByName,
     unitKindBySlot,
     priceMaxBySlot,
     stockBySlot,
@@ -814,7 +820,10 @@ function varyBasket(
     // the same dish in the surrounding week is penalised, decaying with distance.
     const numPeriods = periods.length;
     const periodCounts = new Int32Array(numPeriods * ctx.numNames);
-    const dishUse = new Int32Array(ctx.numNames);
+    // The slot after the last dish counts meals with foods the person's health conditions limit: at most a third of all meals.
+    const LIMITED = ctx.numNames;
+    const limitedCap = Math.ceil(days * numPeriods / 3);
+    const dishUse = new Int32Array(ctx.numNames + 1);
     const familyUse = new Int32Array(ctx.numFamilies);
     const dishCap = (n: number) => Math.ceil((dayLabels.length * (ctx.stapleByName[n] ? 10 : 7)) / 30);
     const familyCap = days;
@@ -832,6 +841,7 @@ function varyBasket(
       let over = 0;
       for (const [n, times] of uniqueCounts(p.slotNameIds)) over += overflow(dishUse, n, times, dishCap(n), slack);
       for (const [f, times] of uniqueCounts(p.slotFamilyIds)) over += overflow(familyUse, f, times, familyCap, slack);
+      over += overflow(dishUse, LIMITED, p.slotNameIds.filter((n) => ctx.limitedByName[n]).length, limitedCap, slack);
       over += uniqueCounts(p.slotFamilyIds).reduce((s, [, n]) => s + Math.max(0, n - 1), 0);
       return over;
     };
@@ -943,7 +953,7 @@ function varyBasket(
           }
         }
         filled.push(pick);
-        pick.slotNameIds.forEach((n) => (dishUse[n] += 1));
+        pick.slotNameIds.forEach((n) => { dishUse[n] += 1; dishUse[LIMITED] += ctx.limitedByName[n]; });
         pick.slotFamilyIds.forEach((f) => (familyUse[f] += 1));
       }
       const filledMax = fastMultiDayMaxTotal(ctx, filled, useStock, includeLogistics);
@@ -987,6 +997,7 @@ function varyBasket(
             if (periodCounts[at] === 0) baseVariety += 1;
             periodCounts[at] += 1;
             dishUse[p.slotNameIds[k]] += 1;
+            dishUse[LIMITED] += ctx.limitedByName[p.slotNameIds[k]];
             familyUse[p.slotFamilyIds[k]] += 1;
           }
           const sIds = p.slotIds;
@@ -1359,7 +1370,7 @@ export function planListFirst(
   requestedDayLabels: string[],
   requestedDays: number,
   compatibleMeals: MealTemplate[]
-): Omit<GeneratedPlanResult, 'plan'> & { durationDays: number; selectedDays: string[] } {
+): Omit<GeneratedPlanResult, 'plan' | 'healthNote'> & { durationDays: number; selectedDays: string[] } {
   const servings = householdServings(input.householdAdults, input.householdChildren);
   const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
   compatibleMeals = shortlistMeals(compatibleMeals, input, allPrices);

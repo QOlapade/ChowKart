@@ -57,6 +57,7 @@ export interface UserProfile {
   dietType: DietType;
   homeCuisines?: string[];
   includeHomeCuisines?: boolean;
+  healthConditions?: string[];
   foodNotes: string;
   onboardingCompleted: boolean;
   deletionRequested?: boolean;

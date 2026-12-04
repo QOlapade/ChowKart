@@ -20,6 +20,7 @@ export interface StockSuggestionInput {
   dietType: DietType;
   allergies: string[];
   dislikes: string[];
+  healthConditions?: string[];
   pantryItems: string[];
   today?: string;
   allPrices?: MarketPrice[];
@@ -261,7 +262,7 @@ export function suggestMealsFromStock(input: StockSuggestionInput): StockSuggest
   const emptyStock = input.stock.every((s) => availableQty(input.stock, s.itemName, s.unit, today) <= 0);
 
   const pool = SAMPLE_MEAL_TEMPLATES.filter((t) =>
-    isMealCompatible(t, input.dietType, input.allergies, input.dislikes)
+    isMealCompatible(t, input.dietType, input.allergies, input.dislikes, input.healthConditions)
   );
   const suggestions = pool
     .map((t) => scoreMeal(t, input, servings, pantry, useFirst, today, allPrices))
