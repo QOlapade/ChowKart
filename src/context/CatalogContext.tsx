@@ -24,6 +24,8 @@ interface CatalogContextValue {
   foods: CatalogFoodRow[];
   recipes: CatalogRecipeRow[];
   refresh: () => Promise<void>;
+  /** Resolves once the latest load has finished and its recipes are in the shared lists. */
+  whenLoaded: () => Promise<void>;
   saveFood: (draft: FoodDraft, id?: string) => Promise<CatalogFoodRow>;
   saveRecipe: (draft: RecipeDraft, id?: string) => Promise<CatalogRecipeRow>;
   deleteFood: (id: string) => Promise<void>;
@@ -102,6 +104,7 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (f.error || r.error) throw f.error || r.error;
       const nextFoods = (f.data || []).map((row) => fromRow<CatalogFoodRow>(row));
       const nextRecipes = (r.data || []).map((row) => fromRow<CatalogRecipeRow>(row));
+      applyCatalog(usableFor(nextFoods, uid), usableFor(nextRecipes, uid));
       setFoods(nextFoods);
       setRecipes(nextRecipes);
       try {
@@ -124,9 +127,11 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [uid]);
 
+  const loadRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
-    void refresh();
+    loadRef.current = refresh();
   }, [refresh, isAdmin]);
+  const whenLoaded = useCallback(() => loadRef.current, []);
 
   const saveFood = useCallback(async (draft: FoodDraft, id?: string) => {
     if (!uid) throw new Error('Sign in to add your own foods.');
@@ -203,8 +208,8 @@ export const CatalogProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   const value = useMemo(
-    () => ({ version, loading, foods, recipes, refresh, saveFood, saveRecipe, deleteFood, deleteRecipe, review }),
-    [version, loading, foods, recipes, refresh, saveFood, saveRecipe, deleteFood, deleteRecipe, review]
+    () => ({ version, loading, foods, recipes, refresh, whenLoaded, saveFood, saveRecipe, deleteFood, deleteRecipe, review }),
+    [version, loading, foods, recipes, refresh, whenLoaded, saveFood, saveRecipe, deleteFood, deleteRecipe, review]
   );
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;

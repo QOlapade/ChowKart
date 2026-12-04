@@ -1,5 +1,11 @@
 import type { MealTemplate } from '../types/chowkart';
+import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog.js';
 import { availableQty, convertQty, type StockItem } from './kitchenStock.js';
+
+/** Recipes keyed by id and by name: meals look theirs up by id, and by name only when saved without one. */
+export function recipeIndex(recipes: MealTemplate[] = SAMPLE_MEAL_TEMPLATES): Map<string, MealTemplate> {
+  return new Map(recipes.flatMap((r) => [[r.name, r], [r.id, r]] as [string, MealTemplate][]));
+}
 
 export interface ListLine {
   name: string;
@@ -25,18 +31,18 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  */
 export function lineNeeds(
   lines: ListLine[],
-  meals: { name: string; servings: number }[],
+  meals: { name: string; recipeId?: string | null; servings: number }[],
   recipes: MealTemplate[],
   stock: StockItem[],
   today: string
 ): Map<string, LineNeed> {
-  const byName = new Map(recipes.map((r) => [r.name, r]));
+  const byName = recipeIndex(recipes);
   const out = new Map<string, LineNeed>();
   for (const line of lines) {
     let needed = 0;
     let convertible = true;
     for (const m of meals) {
-      const recipe = byName.get(m.name);
+      const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name);
       const ing = recipe?.ingredients.find((i) => i.itemName === line.name);
       if (!recipe || !ing) continue;
       const q = convertQty(line.name, (ing.baseQty * m.servings) / Math.max(1, recipe.baseServings), ing.unit, line.unit);
@@ -59,4 +65,46 @@ export function mealCounts(meals: { name: string }[]): { meal: string; count: nu
   const counts = new Map<string, number>();
   for (const m of meals) counts.set(m.name, (counts.get(m.name) || 0) + 1);
   return [...counts].map(([meal, count]) => ({ meal, count })).sort((a, b) => b.count - a.count);
+}
+
+export interface ListCoverage {
+  /** Planned dishes whose recipe can't be found, so none of their ingredients could be counted. */
+  unresolvedMeals: string[];
+  /** Recipe ingredients that are not on the list, not in the pantry and not fully in kitchen stock. */
+  missingIngredients: string[];
+}
+
+/** Checks that every ingredient of every planned meal is on the list, in the pantry, or in kitchen stock. */
+export function listCoverage(
+  lines: { name: string }[],
+  meals: { name: string; recipeId?: string | null; servings: number }[],
+  recipes: MealTemplate[],
+  pantryItems: string[],
+  stock: StockItem[],
+  today: string
+): ListCoverage {
+  const byName = recipeIndex(recipes);
+  const onList = new Set(lines.map((l) => l.name));
+  const pantry = new Set(pantryItems.map((p) => p.toLowerCase()));
+  const unresolved = new Set<string>();
+  const needed = new Map<string, { qty: number; unit: string }>();
+  for (const m of meals) {
+    const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name);
+    if (!recipe) {
+      unresolved.add(m.name);
+      continue;
+    }
+    for (const ing of recipe.ingredients) {
+      if (onList.has(ing.itemName) || pantry.has(ing.itemName.toLowerCase())) continue;
+      const qty = (ing.baseQty * m.servings) / Math.max(1, recipe.baseServings);
+      const prev = needed.get(ing.itemName);
+      const into = prev ? convertQty(ing.itemName, qty, ing.unit, prev.unit) : qty;
+      needed.set(ing.itemName, prev ? { qty: prev.qty + (into ?? Infinity), unit: prev.unit } : { qty, unit: ing.unit });
+    }
+  }
+  const missingIngredients = [...needed]
+    .filter(([name, n]) => availableQty(stock, name, n.unit, today) < n.qty - 0.05)
+    .map(([name]) => name)
+    .sort();
+  return { unresolvedMeals: [...unresolved].sort(), missingIngredients };
 }

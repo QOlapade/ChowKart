@@ -289,6 +289,7 @@ export function mealFieldsFromTemplate(
 ) {
   return {
     name: template.name,
+    recipeId: template.id,
     servings,
     ingredients: template.ingredients.map((i) => i.itemName),
     ...priceMealTemplate(template, servings, pantryItems, marketId, allPrices),
@@ -435,7 +436,7 @@ export function buildGroceryFromMeals(
   >();
 
   for (const meal of meals) {
-    const template = mealTemplatesMap.get(meal.name);
+    const template = (meal.recipeId && mealTemplatesMap.get(meal.recipeId)) || mealTemplatesMap.get(meal.name);
     if (!template) continue;
     const scale = meal.servings / Math.max(1, template.baseServings);
     for (const ing of template.ingredients) {

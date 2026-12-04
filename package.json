@@ -55,6 +55,7 @@
     "test:auth": "tsx --test tests/authFixes.test.ts",
     "test:mobile": "tsx --test tests/mobileBuild.test.ts",
     "build:catalog-seed": "tsx scripts/build-catalog-seed.mts",
+    "test:coverage": "tsx --test tests/listCoverage.test.ts",
     "test:chowiemd": "tsx --test tests/chowieMarkdown.test.ts",
     "test:rotation": "tsx --test tests/planRotation.test.ts"
   },
