@@ -22,6 +22,7 @@ import { cuisineFallbackNeeded, cuisineRestrictedPool, CUISINE_FALLBACK_NOTE } f
 import { planListFirst, type RelaxedRule } from './listFirst.js';
 import { clampPlanDays, formatDayCount } from './planningDays.js';
 import { checkMealSafety } from './dietarySafety.js';
+import { hasAvoidedFood, healthNote, healthTips } from './healthConditions.js';
 import { findBestMarketPrice, normalizeFoodKey } from './marketPrices.js';
 
 export interface PlannerInput {
@@ -48,6 +49,8 @@ export interface PlannerInput {
   useFirst?: string[];
   /** Home cuisines to include, plus untagged dishes (see lib/cuisines.ts). Empty or unset: no filter. */
   preferCuisines?: string[];
+  /** Health conditions (see lib/healthConditions.ts): avoided foods are left out, limited dishes are capped. */
+  healthConditions?: string[];
 }
 
 export interface GeneratedPlanResult {
@@ -71,6 +74,8 @@ export interface GeneratedPlanResult {
   budgetMessage: string | null;
   /** Set when unchosen-cuisine dishes had to be used so the plan could fit. */
   cuisineNote: string | null;
+  /** Set when meals with foods the person's health conditions limit were still needed. */
+  healthNote: string | null;
   /** Repetition rules loosened to stay within budget, in the order they were loosened. */
   relaxedRules: RelaxedRule[];
   /** Plain-English notice for relaxedRules; null when every rule held. */
@@ -316,9 +321,10 @@ export function isMealCompatible(
   meal: MealTemplate,
   dietType: DietType,
   allergies: string[],
-  dislikes: string[]
+  dislikes: string[],
+  healthConditions: readonly string[] = []
 ): boolean {
-  return checkMealSafety(meal, { dietType, allergies, dislikes }).safe;
+  return checkMealSafety(meal, { dietType, allergies, dislikes }).safe && !hasAvoidedFood(meal, healthConditions);
 }
 
 export function lookupItemPrice(
@@ -580,7 +586,7 @@ export function generatePlan(
       : Array.from({ length: requestedDays }, (_, i) => input.selectedDays[i] || `Day ${i + 1}`);
 
   const compatibleMeals = SAMPLE_MEAL_TEMPLATES.filter((m) =>
-    isMealCompatible(m, input.dietType, input.allergies, input.dislikes)
+    isMealCompatible(m, input.dietType, input.allergies, input.dislikes, input.healthConditions)
   );
   const noCompatibleMeals = compatibleMeals.length === 0;
 
@@ -618,6 +624,7 @@ export function generatePlan(
     minimumBudgetNeeded: 0,
     budgetMessage: null,
     cuisineNote: null,
+    healthNote: null,
     relaxedRules: [],
     varietyNote: null,
     ...extras,
@@ -694,7 +701,7 @@ export function generatePlan(
   return {
     plan,
     groceryItems: result.groceryItems,
-    meals: result.meals,
+    meals: withHealthTips(result.meals, input.healthConditions),
     isOverBudget: false,
     overBudgetByMax: 0,
     rescueOptions,
@@ -703,9 +710,15 @@ export function generatePlan(
     minimumBudgetNeeded: result.minimumBudgetNeeded,
     budgetMessage: result.budgetMessage,
     cuisineNote,
+    healthNote: healthNote(result.meals, SAMPLE_MEAL_TEMPLATES, input.healthConditions, input.totalBudget),
     relaxedRules: result.relaxedRules,
     varietyNote: result.varietyNote,
   };
+}
+
+function withHealthTips(meals: PlannedMeal[], conditions: readonly string[] | undefined): PlannedMeal[] {
+  const tips = healthTips(conditions);
+  return tips.length ? meals.map((m) => ({ ...m, cookingSteps: [...m.cookingSteps, ...tips] })) : meals;
 }
 
 export function computeBudgetRescueOptions(
@@ -833,12 +846,13 @@ export function getAlternativeMealsForSlot(
   pantryItems: string[],
   marketId: string,
   cheaperOnly = false,
-  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
+  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES,
+  healthConditions: readonly string[] = []
 ): Array<{ template: MealTemplate; estMin: number; estMax: number }> {
   const baseEligible = SAMPLE_MEAL_TEMPLATES.filter((t) => {
     if (t.name === meal.name) return false;
     if (meal.period !== 'Lunch' && isSwallowMeal(t)) return false;
-    if (!isMealCompatible(t, dietType, allergies, dislikes)) return false;
+    if (!isMealCompatible(t, dietType, allergies, dislikes, healthConditions)) return false;
     if (cheaperOnly && t.budgetTier === 'rich') return false;
     return true;
   });

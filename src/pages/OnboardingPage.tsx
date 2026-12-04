@@ -11,6 +11,7 @@ import {
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
 import { DislikePicker } from '../components/DislikePicker';
+import { HealthConditionPicker } from '../components/HealthConditionPicker';
 import { HomeCuisinePicker } from '../components/HomeCuisinePicker';
 import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
@@ -139,6 +140,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const [dietType, setDietType] = useState<DietType>(seed.dietType);
   const [allergies, setAllergies] = useState<string[]>(seed.allergies);
   const [dislikes, setDislikes] = useState<string[]>(seed.dislikes);
+  const [healthConditions, setHealthConditions] = useState<string[]>(seed.healthConditions);
   const [homeCuisines, setHomeCuisines] = useState<string[]>(seed.homeCuisines);
   const [includeHomeCuisines, setIncludeHomeCuisines] = useState(seed.includeHomeCuisines);
   const [pantryItems, setPantryItems] = useState<string[]>(
@@ -203,6 +205,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         dietType,
         allergies,
         dislikes,
+        healthConditions,
         homeCuisines,
         includeHomeCuisines: includeHomeCuisines && homeCuisines.length > 0,
         pantryItems,
@@ -564,6 +567,11 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                 <div>
                   <p className="text-xs font-semibold mb-2">Dislikes</p>
                   <DislikePicker value={dislikes} onChange={setDislikes} />
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold mb-2">Health conditions (optional)</p>
+                  <HealthConditionPicker value={healthConditions} onChange={setHealthConditions} />
                 </div>
 
                 <div>

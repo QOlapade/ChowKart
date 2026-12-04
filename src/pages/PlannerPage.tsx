@@ -27,6 +27,7 @@ import {
 import { formatNaira, generatePlan } from '../lib/plannerEngine';
 import { preferredCuisines } from '../lib/cuisines.js';
 import { nextPlannerSeed, type PlannerSeed } from '../lib/plannerSeed.js';
+import { savedHealthConditions } from '../lib/healthConditions';
 import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
 import type { BudgetRescueOption, CookingStyle, DietType } from '../types/chowkart';
 
@@ -53,11 +54,12 @@ export const PlannerPage: React.FC = () => {
       key={seedRef.current.uid ?? 'fallback'}
       seed={seedRef.current}
       preferCuisines={preferredCuisines(profile)}
+      healthConditions={savedHealthConditions(profile)}
     />
   );
 };
 
-const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[] }> = ({ seed, preferCuisines }) => {
+const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healthConditions: string[] }> = ({ seed, preferCuisines, healthConditions }) => {
   const { user, isGuest } = useAuth();
   const { markets, marketPrices, createAndActivatePlan } = usePlan();
   const { plannerStock, stock } = useStock();
@@ -175,6 +177,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[] }> = (
       {
         ...plannerStock(),
         preferCuisines,
+        healthConditions,
         ...deferredPreviewArgs,
         locationArea: '',
         marketName: '',
@@ -189,6 +192,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[] }> = (
     markets,
     plannerStock,
     preferCuisines,
+    healthConditions,
     stock, // re-estimate when kitchen stock changes
   ]);
 
@@ -203,10 +207,11 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[] }> = (
         dietType: deferredPreviewArgs.dietType,
         allergies: deferredPreviewArgs.allergies,
         dislikes: deferredPreviewArgs.dislikes,
+        healthConditions,
         pantryItems: deferredPreviewArgs.pantryItems,
         allPrices: marketPrices,
       }),
-    [stock, deferredPreviewArgs, marketPrices]
+    [stock, deferredPreviewArgs, marketPrices, healthConditions]
   );
 
 
@@ -792,13 +797,13 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[] }> = (
                 </div>
               )}
 
-              {!preview.noCompatibleMeals && (preview.cuisineNote || preview.varietyNote) && (
+              {!preview.noCompatibleMeals && (preview.cuisineNote || preview.varietyNote || preview.healthNote) && (
                 <div
                   role="status"
                   className="rounded-xl border border-[var(--ck-border)] p-4"
                   style={{ backgroundColor: 'var(--ck-warn-bg)', color: 'var(--ck-warn-text)' }}
                 >
-                  <p className="text-xs leading-relaxed">{[preview.cuisineNote, preview.varietyNote].filter(Boolean).join(' ')}</p>
+                  <p className="text-xs leading-relaxed">{[preview.cuisineNote, preview.varietyNote, preview.healthNote].filter(Boolean).join(' ')}</p>
                 </div>
               )}
 

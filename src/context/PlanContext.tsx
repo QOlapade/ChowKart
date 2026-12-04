@@ -57,6 +57,7 @@ import type {
 } from '../types/chowkart';
 import { useAuth } from './AuthContext';
 import { useCatalog } from './CatalogContext';
+import { savedHealthConditions } from '../lib/healthConditions';
 import { recipeIndex } from '../lib/listNeeds';
 import { findRecipe } from '../lib/catalog';
 
@@ -614,8 +615,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const acctTicket = planGuardRef.current.captureAccount();
       const uid = user?.uid || 'guest';
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
-      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), ...input, userId: uid }, marketPrices);
-      setPlanNotice([generated.cuisineNote, generated.varietyNote].filter(Boolean).join(' ') || null);
+      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid }, marketPrices);
+      setPlanNotice([generated.cuisineNote, generated.varietyNote, generated.healthNote].filter(Boolean).join(' ') || null);
       if (generated.noCompatibleMeals) {
         throw new Error(
           'No meals match your allergies, diet and dislikes yet. Please adjust your selections and try again.'
@@ -1257,6 +1258,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         {
           ...plannerStock(),
           preferCuisines: preferredCuisines(profile),
+          healthConditions: savedHealthConditions(profile),
           userId: activePlan.userId,
           totalBudget: activePlan.totalBudget,
           durationDays: 1,

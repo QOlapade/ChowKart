@@ -28,6 +28,7 @@ export interface ProfileFormSeed {
   dislikes: string[];
   homeCuisines: string[];
   includeHomeCuisines: boolean;
+  healthConditions: string[];
   pantryItems: string[];
 }
 
@@ -73,6 +74,7 @@ export function profileSeedFromProfile(
     dislikes: profile?.dislikes ? [...profile.dislikes] : [],
     homeCuisines: profile?.homeCuisines ? [...profile.homeCuisines] : [],
     includeHomeCuisines: profile?.includeHomeCuisines ?? false,
+    healthConditions: profile?.healthConditions ? [...profile.healthConditions] : [],
     pantryItems:
       profile?.pantryItems !== undefined
         ? [...profile.pantryItems]

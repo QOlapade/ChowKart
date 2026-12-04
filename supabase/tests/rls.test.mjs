@@ -223,3 +223,5 @@ await t('admin uploads a meal photo', true, ADM, `insert into storage.objects (b
 await t('A cannot replace a meal photo', true, A, `update storage.objects set name='b.jpg' where bucket_id='meal-images'`, (r) => r.n === 0);
 await t('A cannot remove a meal photo', true, A, `delete from storage.objects where bucket_id='meal-images'`, (r) => r.n === 0);
 await t('admin saves a photo and cuisine on a recipe', true, ADM, `update catalog_recipes set image_url='https://x.supabase.co/storage/v1/object/public/meal-images/a.jpg', cuisine='Yoruba' where name='Ugba Salad' returning image_url`, (r) => r.rows[0]?.image_url?.endsWith('/a.jpg'));
+await t('A saves health conditions on their own profile', true, A, `update profiles set health_conditions=array['diabetes','ulcer'] where id='${A}' returning health_conditions`, (r) => r.rows[0]?.health_conditions?.length === 2);
+await t('B cannot set health conditions on A profile', true, B, `update profiles set health_conditions=array['ulcer'] where id='${A}'`, (r) => r.n === 0);
