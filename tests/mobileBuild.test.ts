@@ -66,4 +66,12 @@ test('Capacitor Android & iOS projects, permissions, and GitHub Actions APK work
   assert.ok(workflow.includes('assembleDebug'));
   assert.ok(workflow.includes('ChowKart-Android-APK'));
   assert.ok(workflow.includes('ChowKart-iOS-Xcode-Project'));
+  assert.equal(workflow.match(/vars\.VITE_SUPABASE_URL/g)?.length, 2);
+  assert.equal(workflow.match(/vars\.VITE_SUPABASE_ANON_KEY/g)?.length, 2);
+  assert.equal(workflow.match(/secrets\.VITE_SUPABASE_URL/g)?.length, 2);
+  assert.equal(workflow.match(/secrets\.VITE_SUPABASE_ANON_KEY/g)?.length, 2);
+  assert.equal(workflow.match(/URL="\$\{VAR_URL:-\$SECRET_URL\}"/g)?.length, 2);
+  assert.equal(workflow.match(/KEY="\$\{VAR_KEY:-\$SECRET_KEY\}"/g)?.length, 2);
+  assert.doesNotMatch(workflow, /secrets\.VITE_SUPABASE_URL \|\| vars\.VITE_SUPABASE_URL/);
+  assert.equal(workflow.match(/exit 1/g)?.length, 2);
 });

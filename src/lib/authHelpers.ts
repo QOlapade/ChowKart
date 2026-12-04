@@ -2,6 +2,19 @@
  * Pure authentication UX helpers shared by AuthContext and AuthPages.
  */
 
+import { DEFAULT_MOBILE_API_ORIGIN, isNativeMobileShell } from './apiBase';
+
+/**
+ * Email confirmation and password-reset links. On a phone the WebView origin
+ * is https://localhost, so those links use the live site instead.
+ */
+export function authRedirectOrigin(opts?: { isNative?: boolean; origin?: string }): string {
+  const native = opts?.isNative ?? isNativeMobileShell();
+  if (native) return DEFAULT_MOBILE_API_ORIGIN;
+  const origin = (opts?.origin ?? (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+  return origin || DEFAULT_MOBILE_API_ORIGIN;
+}
+
 export function isEmailNotConfirmedError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
   return /email not confirmed|confirm your email/i.test(msg);

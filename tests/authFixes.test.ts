@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  authRedirectOrigin,
   checkGoogleProviderEnabled,
   formatAuthError,
   isEmailNotConfirmedError,
   shouldMarkProfileLoadingAfterAuth,
 } from '../src/lib/authHelpers.js';
+import { resolveSupabasePublicConfig } from '../src/lib/supabase.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -48,6 +50,35 @@ test('checkGoogleProviderEnabled reads Supabase /auth/v1/settings and fails clos
     throw new Error('offline');
   }) as typeof fetch);
   assert.equal(errored, false);
+});
+
+test('native email and password-reset links use the live site, and production builds refuse a localhost Supabase fallback', () => {
+  assert.equal(
+    authRedirectOrigin({ isNative: true, origin: 'https://localhost' }),
+    'https://chowkart-chi.vercel.app'
+  );
+  assert.equal(
+    authRedirectOrigin({ isNative: false, origin: 'http://localhost:3000' }),
+    'http://localhost:3000'
+  );
+
+  const ctxSrc = fs.readFileSync(path.join(ROOT, 'src/context/AuthContext.tsx'), 'utf8');
+  assert.equal(ctxSrc.match(/authRedirectOrigin\(\)/g)?.length, 3);
+  assert.match(ctxSrc, /redirectTo: `\$\{window\.location\.origin\}\/`/);
+
+  const pagesSrc = fs.readFileSync(path.join(ROOT, 'src/pages/AuthPages.tsx'), 'utf8');
+  assert.match(pagesSrc, /if \(isNativeMobileShell\(\)\) return;/);
+
+  assert.throws(
+    () => resolveSupabasePublicConfig('', '', true),
+    /VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are required/
+  );
+  const devFallback = resolveSupabasePublicConfig(undefined, undefined, false);
+  assert.equal(devFallback.configured, false);
+  assert.equal(devFallback.url, 'http://localhost:54321');
+  const prod = resolveSupabasePublicConfig('https://holondzbtkkuozbprzby.supabase.co', 'anon-key', true);
+  assert.equal(prod.configured, true);
+  assert.equal(prod.url, 'https://holondzbtkkuozbprzby.supabase.co');
 });
 
 test('App.tsx allows Guest Mode users to open /login and /register without bouncing them back', () => {

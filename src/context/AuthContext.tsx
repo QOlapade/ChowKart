@@ -11,7 +11,7 @@ import {
 } from '../lib/supabase';
 import { apiUrl } from '../lib/apiBase';
 import { createAccountGuard } from '../lib/accountScope';
-import { shouldMarkProfileLoadingAfterAuth } from '../lib/authHelpers';
+import { authRedirectOrigin, shouldMarkProfileLoadingAfterAuth } from '../lib/authHelpers';
 import { clearAllOfflineData } from '../lib/offlineDb';
 import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
@@ -376,7 +376,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         email: email.trim(),
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/`,
+          emailRedirectTo: `${authRedirectOrigin()}/`,
           data: {
             full_name: fullName.trim().slice(0, 100),
             theme_preference: theme,
@@ -423,7 +423,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const sendResetEmail = useCallback(async (email: string) => {
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo: `${authRedirectOrigin()}/reset-password`,
     });
     if (error) throw error;
   }, []);
@@ -440,7 +440,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email: cleaned,
-      options: { emailRedirectTo: `${window.location.origin}/` },
+      options: { emailRedirectTo: `${authRedirectOrigin()}/` },
     });
     if (error) throw error;
   }, []);

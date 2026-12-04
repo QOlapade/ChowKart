@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, Lock, Mail, Sparkles } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
 import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { useAuth } from '../context/AuthContext';
+import { isNativeMobileShell } from '../lib/apiBase';
 import {
   checkGoogleProviderEnabled,
   formatAuthError,
@@ -13,6 +14,8 @@ import {
 function useGoogleAuthAvailable(): boolean {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
+    // Native one-tap is later. Do not start a browser or deep-link OAuth flow.
+    if (isNativeMobileShell()) return;
     let active = true;
     void checkGoogleProviderEnabled().then((ok) => {
       if (active) setEnabled(ok);
