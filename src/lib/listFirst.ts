@@ -7,7 +7,7 @@ import type {
   PlannedMeal,
 } from '../types/chowkart';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
-import { mealFamily } from './mealFamily.js';
+import { mealFamily, mealProtein } from './mealFamily.js';
 import { describeMissingGroups, mealPlate, planBalance, type PlateGroup } from './nutrition.js';
 import {
   buildGroceryFromMeals,
@@ -286,6 +286,8 @@ interface CompiledPattern {
   slotNameIds: number[];
   /** Base-food family id at each meal time, in period order. */
   slotFamilyIds: number[];
+  /** Main protein id at each meal time (0 = none). */
+  slotProteinIds: number[];
   key: string;
   keyLen: number;
   slotIds: Int32Array;
@@ -304,6 +306,7 @@ interface PreparedTemplate {
   template: MealTemplate;
   nameId: number;
   familyId: number;
+  proteinId: number;
   slotIds: Int32Array;
   qtys: Float64Array;
   plateMask: number;
@@ -453,6 +456,7 @@ function buildFastSearchContext(
       template: t,
       nameId: getNameId(t.name),
       familyId: getFamilyId(mealFamily(t)),
+      proteinId: PROTEINS.indexOf(mealProtein(t)),
       slotIds,
       qtys,
       plateMask,
@@ -536,6 +540,7 @@ function buildFastSearchContext(
       templates: tuple.map((p) => p.template),
       slotNameIds: tuple.map((p) => p.nameId),
       slotFamilyIds: tuple.map((p) => p.familyId),
+      slotProteinIds: tuple.map((p) => p.proteinId),
       key,
       keyLen: key.length,
       slotIds,
@@ -745,6 +750,8 @@ function fastWeekScore(
 }
 
 const OVER_CAP_WEIGHT = 4;
+const HARD_WEIGHT = 8;
+const PROTEINS = ['none', 'poultry', 'meat', 'fish', 'legume', 'egg', 'dairy-nut'] as const;
 
 function varyBasket(
   ctx: FastSearchContext,
@@ -816,11 +823,55 @@ function varyBasket(
       let over = 0;
       for (const [n, times] of uniqueCounts(p.slotNameIds)) over += overflow(dishUse, n, times, dishCap(n), slack);
       for (const [f, times] of uniqueCounts(p.slotFamilyIds)) over += overflow(familyUse, f, times, familyCap, slack);
-      over += Math.max(0, uniqueCounts(p.slotFamilyIds).reduce((s, [, n]) => s + Math.max(0, n - 1), 0) - slack);
+      over += uniqueCounts(p.slotFamilyIds).reduce((s, [, n]) => s + Math.max(0, n - 1), 0);
       return over;
     };
+    // Quadri's hard rules, counted as violations. Main meals are lunch and dinner, in time order across days.
+    const mains = periods.map((x, k) => (/lunch|dinner/i.test(x) ? k : -1)).filter((k) => k >= 0);
+    const hardRules = (p: CompiledPattern, d: number, plan: Array<CompiledPattern | undefined>) => {
+      let bad = 0;
+      const n = p.slotNameIds;
+      const st = p.slotFamilyIds;
+      const pr = p.slotProteinIds;
+      // DR1 no dish twice in a day; DR4 (same staple+protein pair) follows from one staple per day.
+      for (let a = 0; a < n.length; a++) {
+        for (let b = a + 1; b < n.length; b++) {
+          // DR2 widened: one staple per day (also keeps beans to one meal a day, as #55 did).
+          if (n[a] === n[b] || st[a] === st[b]) bad++;
+        }
+      }
+      // DR3 lunch and dinner differ in protein.
+      if (mains.length === 2) {
+        const [l, dn] = mains;
+        if (pr[l] && pr[l] === pr[dn]) bad++;
+      }
+      // WR1 a dish at most once in 7 days.
+      for (let gap = 1; gap < 7; gap++) {
+        for (const o of [plan[d - gap], plan[d + gap]]) if (o) bad += n.filter((x) => o.slotNameIds.includes(x)).length;
+      }
+      // And no staple three days running at the same meal time.
+      for (let k = 0; k < n.length; k++) {
+        const same = (o: number) => plan[d + o]?.slotFamilyIds[k] === st[k];
+        if ((same(-2) && same(-1)) || (same(-1) && same(1)) || (same(1) && same(2))) bad++;
+      }
+      // WR2/WR3 no staple or protein in more than 2 consecutive main meals.
+      const seq: Array<[number, number]> = [];
+      for (let i = d - 2; i <= d + 2; i++) {
+        const q = i === d ? p : plan[i];
+        for (const k of mains) seq.push(q ? [q.slotFamilyIds[k], q.slotProteinIds[k]] : [-1, -1]);
+      }
+      for (let i = 2; i < seq.length; i++) {
+        const touches = Math.floor(i / mains.length) === 2 || Math.floor((i - 2) / mains.length) === 2 || Math.floor((i - 1) / mains.length) === 2;
+        if (!touches) continue;
+        for (const j of [0, 1]) {
+          const x = seq[i][j];
+          if (x > (j === 1 ? 0 : -1) && seq[i - 1][j] === x && seq[i - 2][j] === x) bad++;
+        }
+      }
+      return bad;
+    };
     const variety = (p: CompiledPattern, d: number) => {
-      let v = -OVER_CAP_WEIGHT * overCap(p);
+      let v = -OVER_CAP_WEIGHT * overCap(p) - HARD_WEIGHT * hardRules(p, d, chosen);
       for (let k = 0; k < numPeriods; k++) {
         const n = p.slotNameIds[k];
         const f = p.slotFamilyIds[k];
@@ -861,7 +912,7 @@ function varyBasket(
               }
             }
           }
-          const total = c + 200 * nearby + 1e6 * overCap(p, slack);
+          const total = c + 200 * nearby + 1e6 * overCap(p, slack) + 1e6 * Math.max(0, hardRules(p, d, filled) - slack);
           if (total < pickCost) {
             pick = p;
             pickCost = total;

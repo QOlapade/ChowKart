@@ -43,3 +43,18 @@ export function mealFamily(dish: { name?: string; ingredients: Array<{ itemName:
   for (const family of FAMILY_ORDER) if (present.has(family)) return family;
   return 'other';
 }
+
+export type MealProtein = 'poultry' | 'meat' | 'fish' | 'legume' | 'egg' | 'dairy-nut' | 'none';
+
+/** The main protein, from the ingredients. Ground crayfish is seasoning, not the protein. */
+export function mealProtein(dish: { ingredients: Array<{ itemName: string }> }): MealProtein {
+  const items = dish.ingredients.map((i) => i.itemName.toLowerCase());
+  const has = (re: RegExp) => items.some((i) => re.test(i));
+  if (has(/chicken|turkey/)) return 'poultry';
+  if (has(/beef|goat|ponmo|cow skin/)) return 'meat';
+  if (has(/fish|titus|mackerel|sardine|catfish|panla|periwinkle|prawn/)) return 'fish';
+  if (has(/beans|oloyin|black-eyed/)) return 'legume';
+  if (has(/\begg/)) return 'egg';
+  if (has(/groundnut|milk/)) return 'dairy-nut';
+  return 'none';
+}

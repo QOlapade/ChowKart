@@ -79,8 +79,8 @@ test('with the toggle on, unchosen home cuisines are left out and the plan stays
     } else {
       assert.equal(unchosen.length, 0, `${cuisine}: ${[...new Set(unchosen.map((m) => m.name))].join(', ')}`);
     }
-    // More general cheap dishes now compete, so Igbo's share at ₦150k sits just under a fifth.
-    assert.ok(share(on, cuisine) >= 0.18, `${cuisine}: ${share(on, cuisine)}`);
+    // The daily and weekly repetition rules outrank cuisine preference, so Igbo's share at ₦150k sits near a sixth.
+    assert.ok(share(on, cuisine) >= 0.15, `${cuisine}: ${share(on, cuisine)}`);
     assert.ok(on.plan.estimatedMaxTotal <= base.totalBudget);
     assert.equal(on.meals.length, 90);
   }
