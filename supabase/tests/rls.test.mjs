@@ -20,17 +20,19 @@ await db.exec(fs.readFileSync(new URL('../seed.sql', import.meta.url),'utf8')); 
 const A = '11111111-1111-1111-1111-111111111111', B = '22222222-2222-2222-2222-222222222222', ADM = '33333333-3333-3333-3333-333333333333';
 await db.exec(`insert into auth.users values ('${A}','a@x.com'),('${B}','b@x.com'),('${ADM}','admin@x.com'); insert into public.admins values ('${ADM}');
   insert into public.markets (id,name,type,state) values ('m1','Mile 12 test','Open Market','Lagos');`);
-async function as(uid, sql) {
+async function as(uid, sql, role) {
+  const setRole = role === 'owner' ? '' : `set local role ${uid ? 'authenticated' : 'anon'};`;
   try {
-    await db.exec(`begin; set local role ${uid ? 'authenticated' : 'anon'}; select set_config('request.jwt.claim.sub', '${uid || ''}', true);`);
+    await db.exec(`begin; ${setRole} select set_config('request.jwt.claim.sub', '${uid || ''}', true);`);
     const r = await db.query(sql); await db.exec('commit'); return { ok: true, rows: r.rows, n: r.affectedRows };
-  } catch (e) { await db.exec('rollback'); return { ok: false, err: e.message.slice(0, 90) }; }
+  } catch (e) { await db.exec('rollback'); return { ok: false, err: e.message.slice(0, 160) }; }
 }
-const t = async (label, expectOk, uid, sql, check) => {
-  const r = await as(uid, sql); let pass = r.ok === expectOk; if (pass && check) pass = check(r);
+const t = async (label, expectOk, uid, sql, check, role) => {
+  const r = await as(uid, sql, role); let pass = r.ok === expectOk; if (pass && check) pass = check(r);
   if (!pass) process.exitCode = 1;
   console.log(pass ? 'PASS' : 'FAIL', label, pass ? '' : JSON.stringify(r));
 };
+const denied = (r) => /permission denied/i.test(r.err || '');
 await t('trigger made A profile', true, A, `select full_name, location_state, pantry_items from profiles where id='${A}'`, (r) => r.rows.length === 1 && r.rows[0].location_state === 'Lagos');
 await db.exec(`insert into auth.users values ('44444444-4444-4444-4444-444444444444','ngozi@x.com','{"full_name":"Ngozi Eze","theme_preference":"custom","custom_theme_color":"#AA3366"}')`);
 await t('trigger keeps name + theme', true, '44444444-4444-4444-4444-444444444444', `select full_name, theme_preference, custom_theme_color from profiles where id='44444444-4444-4444-4444-444444444444'`, (r) => r.rows[0]?.full_name === 'Ngozi Eze' && r.rows[0]?.custom_theme_color === '#AA3366');
@@ -40,7 +42,8 @@ await t('B cannot read A profile', true, B, `select * from profiles where id='${
 await t('B cannot update A profile', true, B, `update profiles set full_name='x' where id='${A}'`, (r) => r.n === 0);
 await t('A cannot make self admin', false, A, `insert into admins values ('${A}')`);
 await t('anon reads markets', true, null, `select * from markets`, (r) => r.rows.length === 23);
-await t('anon cannot call is_admin()', false, null, `select public.is_admin()`);
+await t('anon cannot call is_admin()', false, null, `select public.is_admin()`, denied);
+await t('signed-in user can still call is_admin()', true, A, `select public.is_admin() as ok`, (r) => r.rows[0]?.ok === false);
 await t('A cannot add market', false, A, `insert into markets (id,name,type,state) values ('m2','X','Supermarket','Lagos')`);
 await t('admin adds market', true, ADM, `insert into markets (id,name,type,state) values ('m2','X','Supermarket','Lagos')`);
 await t('admin adds price', true, ADM, `insert into market_prices (id,market_id,market_name,food_item_name,category,unit,price_min,price_max,verification_status) values ('p1','m1','Mile 12','Rice','Grains & Staples','derica',900,1100,'Verified Price')`);
@@ -127,15 +130,17 @@ await t('anon cannot run the guard function', false, null, `select public.guard_
 await t('anon cannot read chowie_rate_limits', true, null, `select * from chowie_rate_limits`, (r) => r.rows.length === 0);
 await t('A cannot read chowie_rate_limits directly', true, A, `select * from chowie_rate_limits`, (r) => r.rows.length === 0);
 await t('A cannot insert chowie_rate_limits directly', false, A, `insert into chowie_rate_limits (bucket_key, window_start, request_count) values ('uid:x', now(), 0)`);
-await t('anon cannot call consume_chowie_rate_limit', false, null, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 5, 600)`);
-await t('invalid empty ip key rejected', false, A, `select * from public.consume_chowie_rate_limit('   ', 2, 3, 5, 600)`);
-await t('A request 1/2 allowed and increments all 3 buckets', true, A, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.user_count === 1 && r.rows[0]?.ip_count === 1 && r.rows[0]?.daily_count === 1);
-await t('A request 2/2 allowed', true, A, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.user_count === 2 && r.rows[0]?.ip_count === 2 && r.rows[0]?.daily_count === 2);
-await t('A request 3/2 blocked by user_limit without burning ip or daily quota', true, A, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'user_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.ip_count === 2 && r.rows[0]?.daily_count === 2);
-await t('B on same IP allowed as IP request 3/3', true, B, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.user_count === 1 && r.rows[0]?.ip_count === 3 && r.rows[0]?.daily_count === 3);
-await t('B on same IP blocked by shared ip_limit without burning daily quota', true, B, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'ip_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.daily_count === 3);
-await t('B on different IP allowed as daily request 4/4', true, B, `select * from public.consume_chowie_rate_limit('iphash2', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.daily_count === 4);
-await t('ADM on different IP blocked by shared daily_limit', true, ADM, `select * from public.consume_chowie_rate_limit('iphash3', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'daily_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.daily_count === 4);
+await t('anon cannot call consume_chowie_rate_limit', false, null, `select * from public.consume_chowie_rate_limit('${A}'::uuid, 'iphash1', 2, 3, 5, 600)`, denied);
+await t('authenticated cannot call consume_chowie_rate_limit', false, A, `select * from public.consume_chowie_rate_limit('${A}'::uuid, 'iphash1', 2, 3, 5, 600)`, denied);
+await t('old auth.uid() signature is gone', false, A, `select * from public.consume_chowie_rate_limit('iphash1', 2, 3, 5, 600)`, (r) => /does not exist|permission denied/i.test(r.err || ''));
+await t('invalid empty ip key rejected', false, null, `select * from public.consume_chowie_rate_limit('${A}'::uuid, '   ', 2, 3, 5, 600)`, undefined, 'owner');
+await t('passed user id is counted when auth.uid() is null', true, null, `select * from public.consume_chowie_rate_limit('${A}'::uuid, 'iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.user_count === 1 && r.rows[0]?.ip_count === 1 && r.rows[0]?.daily_count === 1, 'owner');
+await t('A request 2/2 allowed', true, null, `select * from public.consume_chowie_rate_limit('${A}'::uuid, 'iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.user_count === 2 && r.rows[0]?.ip_count === 2 && r.rows[0]?.daily_count === 2, 'owner');
+await t('A request 3/2 blocked by user_limit without burning ip or daily quota', true, null, `select * from public.consume_chowie_rate_limit('${A}'::uuid, 'iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'user_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.ip_count === 2 && r.rows[0]?.daily_count === 2, 'owner');
+await t('B on same IP allowed as IP request 3/3', true, null, `select * from public.consume_chowie_rate_limit('${B}'::uuid, 'iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.user_count === 1 && r.rows[0]?.ip_count === 3 && r.rows[0]?.daily_count === 3, 'owner');
+await t('B on same IP blocked by shared ip_limit without burning daily quota', true, null, `select * from public.consume_chowie_rate_limit('${B}'::uuid, 'iphash1', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'ip_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.daily_count === 3, 'owner');
+await t('B on different IP allowed as daily request 4/4', true, null, `select * from public.consume_chowie_rate_limit('${B}'::uuid, 'iphash2', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === true && r.rows[0]?.daily_count === 4, 'owner');
+await t('ADM on different IP blocked by shared daily_limit', true, null, `select * from public.consume_chowie_rate_limit('${ADM}'::uuid, 'iphash3', 2, 3, 4, 600)`, (r) => r.rows[0]?.allowed === false && r.rows[0]?.reason === 'daily_limit' && r.rows[0]?.retry_after_seconds > 0 && r.rows[0]?.daily_count === 4, 'owner');
 await t('A cannot delete or reset chowie_rate_limits directly', true, A, `delete from chowie_rate_limits`, (r) => r.n === 0);
 
 // ── Phase 4: profile default_selected_days & admin market/price CRUD ───────
@@ -158,6 +163,10 @@ await t('shopper A now sees approved team price', true, A, `select approval_stat
 await t('anon now sees approved team price', true, null, `select approval_status from market_prices where id='mp_pending_fr16'`, (r) => r.rows[0]?.approval_status === 'approved');
 
 // ── FR-20: dedicated vendors table, 5-verified cap & market count sync ─────
+await t('anon cannot call guard_verified_vendors_limit', false, null, `select public.guard_verified_vendors_limit()`, denied);
+await t('authenticated cannot call guard_verified_vendors_limit', false, A, `select public.guard_verified_vendors_limit()`, denied);
+await t('anon cannot call sync_market_verified_vendors_count', false, null, `select public.sync_market_verified_vendors_count()`, denied);
+await t('authenticated cannot call sync_market_verified_vendors_count', false, A, `select public.sync_market_verified_vendors_count()`, denied);
 await t('shopper A cannot add vendor', false, A, `insert into vendors (id, market_id, name, is_verified) values ('v_bad', 'mkt_mile12_lagos', 'Fake Stall', true)`);
 for (let i = 1; i <= 5; i++) {
   await t(`admin adds verified vendor ${i}/5`, true, ADM, `insert into vendors (id, market_id, name, stall_location, specialty, is_verified) values ('v_m12_${i}', 'mkt_mile12_lagos', 'Verified Stall ${i}', 'Line ${i}', 'Grains', true)`, (r) => r.n === 1);

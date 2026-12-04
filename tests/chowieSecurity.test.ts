@@ -200,6 +200,68 @@ test('shared rate limit returns 429 + Retry-After for user/IP limits and 503 for
   assert.equal(storeDown.json.error, 'RATE_LIMIT_UNAVAILABLE');
 });
 
+test('chat rate-limits through the service-role client after clients lose EXECUTE', async () => {
+  const userId = '11111111-1111-1111-1111-111111111111';
+  const calls: Array<Record<string, unknown>> = [];
+  const rateDb = {
+    rpc: async (_name: string, args: Record<string, unknown>) => {
+      calls.push(args);
+      const limited = calls.length > 1;
+      return {
+        data: [{
+          allowed: !limited,
+          reason: limited ? 'user_limit' : 'ok',
+          retry_after_seconds: limited ? 120 : 0,
+          user_count: calls.length,
+          ip_count: 1,
+          daily_count: 1,
+        }],
+        error: null,
+      };
+    },
+  };
+  const env = baseEnv({
+    SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
+    CHOWIE_MAX_PER_USER_PER_10MIN: '20',
+  });
+  const deps: ChowieDeps = makeDeps({
+    env,
+    createDbClient: () => ({
+      rpc: async () => {
+        throw new Error('rate limit must not use the shopper client');
+      },
+    }) as never,
+    createRateLimitClient: () => rateDb as never,
+    consumeRateLimit: (db, opts) => consumeSharedRateLimit(db, { ...opts, env }),
+  });
+  const body = {
+    messages: [{ role: 'user', content: 'What can I cook with ₦3,000?' }],
+    userLimit: 999999,
+    p_user_limit: 1,
+    p_user_id: '22222222-2222-2222-2222-222222222222',
+  };
+
+  const allowed = await handleChowieChat(
+    { authorization: `Bearer ${FAKE_JWT}`, ip: '203.0.113.40', body },
+    deps
+  );
+  assert.equal(allowed.status, 200);
+  assert.equal(calls[0]?.p_user_id, userId);
+  assert.equal(calls[0]?.p_user_limit, 20);
+  assert.equal(calls[0]?.p_ip_limit, 40);
+  assert.equal(calls[0]?.p_daily_limit, 2000);
+  assert.equal(calls[0]?.p_window_seconds, 600);
+  assert.ok(!String(calls[0]?.p_ip_key).includes('203.0.113'));
+
+  const limited = await handleChowieChat(
+    { authorization: `Bearer ${FAKE_JWT}`, ip: '203.0.113.40', body },
+    deps
+  );
+  assert.equal(limited.status, 429);
+  assert.equal(limited.json.error, 'RATE_LIMITED');
+  assert.equal(limited.headers?.['Retry-After'], '120');
+});
+
 test('consumeSharedRateLimit fails closed in production when Postgres RPC errors', async () => {
   const fakeDb = {
     rpc: async () => ({ data: null, error: { code: '42883', message: 'function consume_chowie_rate_limit does not exist' } }),

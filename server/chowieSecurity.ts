@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.js';
 import {
   checkFoodSafety,
@@ -380,9 +380,20 @@ function consumeDevMemoryRateLimit(userId: string, ipKey: string, cfg: RateLimit
   };
 }
 
+/** Service-role client for server-only RPCs. Same key account deletion uses. */
+export function serviceRoleClient(env: NodeJS.ProcessEnv = process.env): SupabaseClient | null {
+  const url = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
+  const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceRoleKey) return null;
+  return createClient(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+}
+
 /**
  * Atomically consume shared Postgres rate-limit quota across all server instances.
  * Fails closed (`store_unavailable`) in production if the shared DB store cannot be reached.
+ * Limit numbers come from the server config, never from the chat request.
  */
 export async function consumeSharedRateLimit(
   db: SupabaseClient | null,
@@ -399,6 +410,7 @@ export async function consumeSharedRateLimit(
 
   try {
     const { data, error } = await db.rpc('consume_chowie_rate_limit', {
+      p_user_id: opts.userId,
       p_ip_key: opts.ipKey,
       p_user_limit: opts.config.maxPerUser,
       p_ip_limit: opts.config.maxPerIp,

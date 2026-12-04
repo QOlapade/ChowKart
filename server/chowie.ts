@@ -18,6 +18,7 @@ import {
   isValidUuid,
   recordInvalidAuthAttempt,
   sanitizeProposedActions,
+  serviceRoleClient,
   validateChowieBody,
   type RateLimitConfig,
   type RateLimitDecision,
@@ -38,6 +39,8 @@ export interface ChowieResult {
 export interface ChowieDeps {
   verifyToken?: (token: string) => Promise<{ status: 'ok'; user: { id: string; email?: string } } | { status: 'invalid' } | { status: 'unconfigured' }>;
   createDbClient?: (token: string) => SupabaseClient | null;
+  /** Service-role client used only for consume_chowie_rate_limit. */
+  createRateLimitClient?: (env: NodeJS.ProcessEnv) => SupabaseClient | null;
   consumeRateLimit?: (
     db: SupabaseClient | null,
     opts: { userId: string; ipKey: string; config: RateLimitConfig }
@@ -438,14 +441,17 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
   const { messages: sanitizedMessages, activePlanId, threadId } = validated.data;
 
   // 4. Enforce shared Postgres-backed rate limits across all server instances.
+  // The shopper JWT cannot execute this function. The service role calls it
+  // with the verified user id. Limits come from server config, not the request.
   const db = deps?.createDbClient ? deps.createDbClient(bearer.token) : userScopedClient(bearer.token);
+  const rateDb = deps?.createRateLimitClient ? deps.createRateLimitClient(env) : serviceRoleClient(env);
   const rateLimitConfig = getRateLimitConfig(env);
   const checkRateLimit =
     deps?.consumeRateLimit ??
     ((client: SupabaseClient | null, opts: { userId: string; ipKey: string; config: RateLimitConfig }) =>
       consumeSharedRateLimit(client, { ...opts, env }));
 
-  const decision = await checkRateLimit(db, {
+  const decision = await checkRateLimit(rateDb, {
     userId: verifiedUser.id,
     ipKey,
     config: rateLimitConfig,

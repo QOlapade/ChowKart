@@ -38,5 +38,6 @@ The Vercel project builds with `npm run build` and serves `dist/`. Set these env
 |---|---|
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Browser (login + data) and Chowie (checks the user's sign-in) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Chowie function only. The key turns Chowie on; remove it and redeploy to turn Chowie off. `ANTHROPIC_MODEL` defaults to `claude-sonnet-5-5`. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server only. Account deletion, and the Chowie rate-limit call. |
 
 In Supabase → Authentication → URL Configuration, set the **Site URL** to the Vercel address and add `https://<your-domain>/**` to the redirect URLs, so confirmation, Google and password-reset links come back to the app.
