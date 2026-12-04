@@ -89,16 +89,17 @@ const input = {
 
 test('planner buys only what is missing', () => {
   const base = generatePlan(input, undefined, 'p');
-  const riceLine = base.groceryItems.find((g) => g.name === RICE);
-  assert.ok(riceLine, 'base plan buys rice');
-  const withStock = generatePlan({ ...input, stockOnHand: { [RICE]: 1 } }, undefined, 'p');
-  const less = withStock.groceryItems.find((g) => g.name === RICE);
-  assert.ok(!less || less.quantity < riceLine!.quantity, 'buys less rice');
-  const plenty = generatePlan({ ...input, stockOnHand: { [RICE]: 999 } }, undefined, 'p');
-  assert.equal(plenty.groceryItems.find((g) => g.name === RICE), undefined, 'buys no rice');
+  const stapleLine = base.groceryItems.find((g) => g.unit === 'derica');
+  assert.ok(stapleLine, 'base plan buys a derica staple');
+  const staple = stapleLine!.name;
+  const withStock = generatePlan({ ...input, stockOnHand: { [staple]: 1 } }, undefined, 'p');
+  const less = withStock.groceryItems.find((g) => g.name === staple);
+  assert.ok(!less || less.quantity < stapleLine!.quantity, 'buys less');
+  const plenty = generatePlan({ ...input, stockOnHand: { [staple]: 999 } }, undefined, 'p');
+  assert.equal(plenty.groceryItems.find((g) => g.name === staple), undefined, 'buys none');
   assert.ok(plenty.plan.estimatedMaxTotal < base.plan.estimatedMaxTotal, 'plan is cheaper');
-  const riceMeal = plenty.meals.find((m) => m.ingredients.includes(RICE))!;
-  assert.ok(riceMeal.pantryIngredients.includes(RICE), 'meal shows rice from your kitchen');
+  const riceMeal = plenty.meals.find((m) => m.ingredients.includes(staple))!;
+  assert.ok(riceMeal.pantryIngredients.includes(staple), 'meal shows it from your kitchen');
 });
 
 test('planner cooks food that is about to expire on the first possible day', () => {

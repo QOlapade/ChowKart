@@ -60,14 +60,14 @@ test('one person-meal costs a realistic amount at sample prices', () => {
   }
 });
 
-test('market rounding: whole pieces, half dericas, quarter heaps', () => {
+test('market rounding: whole pieces and bottles, half dericas, heaps and bunches', () => {
   assert.equal(roundPracticalQty(2.1, 'pieces'), 3);
   assert.equal(roundPracticalQty(3, 'pieces'), 3);
   assert.equal(roundPracticalQty(0.7, 'derica'), 1);
   assert.equal(roundPracticalQty(0.3, 'derica'), 0.5);
   assert.equal(roundPracticalQty(0.3, 'heap'), 0.5);
-  assert.equal(roundPracticalQty(0.1, 'bunch'), 0.25);
-  assert.equal(roundPracticalQty(0.05, 'bottle'), 0.25);
+  assert.equal(roundPracticalQty(0.1, 'bunch'), 0.5);
+  assert.equal(roundPracticalQty(0.05, 'bottle'), 1);
 });
 
 test('a 7-day family week costs a believable amount (not demo-sized)', () => {

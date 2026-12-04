@@ -86,8 +86,24 @@ const WHOLE_UNITS = new Set([
   'tin', 'tins',
   'wrap', 'wraps',
   'loaf', 'loaves',
+  'bottle', 'bottles',
+  'paint rubber', 'paint rubbers',
+  'carton', 'cartons',
+  'crate', 'crates',
+  'bag', 'bags',
+  'basket', 'baskets',
+  'box', 'boxes',
+  'jar', 'jars',
+  'can', 'cans',
 ]);
-const HALF_UNITS = new Set(['derica', 'dericas', 'mudu', 'mudus', 'congo', 'congos']);
+const HALF_UNITS = new Set([
+  'derica', 'dericas',
+  'mudu', 'mudus',
+  'congo', 'congos',
+  'heap', 'heaps',
+  'bunch', 'bunches',
+  'cup', 'cups',
+]);
 
 const PLURAL: Record<string, string> = {
   derica: 'dericas',
@@ -336,10 +352,10 @@ export function lookupItemPrice(
 }
 
 /**
- * Round a needed amount up to what a market will actually sell:
- * whole pieces, tubers, sachets, packs, tins, wraps and loaves; half
- * dericas/mudus of grain; and quarter heaps, bunches, cups, bottles, kg or
- * paint rubbers (sellers portion these, e.g. "₦200 of ugu" or a small nylon of oil).
+ * Round a needed amount up to what a market will actually sell: whole
+ * containers and countable things (pieces, bottles, paint rubbers, packs...),
+ * halves of a derica, mudu, congo, heap, bunch or cup, and quarters of the
+ * weighed or poured rest (kg, litres).
  */
 export function roundPracticalQty(raw: number, unit: string): number {
   const u = unit.trim().toLowerCase();
