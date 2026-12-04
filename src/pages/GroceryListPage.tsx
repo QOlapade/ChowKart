@@ -17,7 +17,7 @@ import { CheaperSwapsCard } from '../components/BalancedEating';
 import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
-import { formatNaira, formatQty, qtyStep, recalculateGroceryTotals } from '../lib/plannerEngine';
+import { formatNaira, formatQty, formatUnit, qtyStep, recalculateGroceryTotals } from '../lib/plannerEngine';
 import type { GroceryCategory, GroceryItem } from '../types/chowkart';
 
 const CATEGORIES: Array<'All' | GroceryCategory> = [
@@ -447,7 +447,7 @@ export const GroceryListPage: React.FC = () => {
                           <p className="text-xs text-[var(--ck-text-muted)]">
                             {item.priceSource} · Updated {item.priceUpdatedAt} ·{' '}
                             <span className="font-mono-num">
-                              {formatNaira(item.unitPriceMin)}–{formatNaira(item.unitPriceMax)}/{item.unit}
+                              {formatNaira(item.unitPriceMin)}–{formatNaira(item.unitPriceMax)}/{formatUnit(1, item.unit)}
                             </span>
                           </p>
                         </div>

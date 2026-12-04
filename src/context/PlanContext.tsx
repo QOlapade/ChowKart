@@ -15,7 +15,7 @@ import {
   type AccountScope,
 } from '../lib/accountScope';
 import { planCooking, restoreCooking } from '../lib/kitchenStock';
-import { annotateStockPantry } from '../lib/listFirst';
+import { annotateStockPantry, LOGISTICS_ITEM_NAME } from '../lib/listFirst';
 import { compareMeals } from '../lib/mealOrder';
 import { removeGroceryLine, replaceGroceryLine, updateGroceryLine } from '../lib/groceryEdits';
 import { mergeMarketPrices } from '../lib/marketPrices';
@@ -1349,6 +1349,7 @@ export function usePlan() {
 }
 
 export function getSupportedUnitsForItem(itemName: string): string[] {
+  if (itemName === LOGISTICS_ITEM_NAME) return ['reserve'];
   const found = FOOD_CATALOG.find((f) => f.name === itemName);
   return found?.supportedUnits || ['pieces', 'derica', 'kg'];
 }

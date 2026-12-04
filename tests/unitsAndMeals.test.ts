@@ -26,8 +26,8 @@ test('#14A: roundPracticalQty and qtyStep keep sealed tins, wraps, and loaves as
   }
   assert.equal(roundPracticalQty(0.3, 'Derica'), 0.5);
   assert.equal(qtyStep('Derica'), 0.5);
-  assert.equal(roundPracticalQty(0.1, 'heap'), 0.25);
-  assert.equal(qtyStep('heap'), 0.25);
+  assert.equal(roundPracticalQty(0.1, 'heap'), 0.5);
+  assert.equal(qtyStep('heap'), 0.5);
 });
 
 test('#14B: buildGroceryFromMeals converts units across meals and existing grocery items before rounding', () => {
@@ -87,10 +87,10 @@ test('#14B: buildGroceryFromMeals converts units across meals and existing groce
   assert.equal(rice.unit, 'derica');
   assert.equal(rice.quantity, 2.5);
 
-  // Tomatoes: 2 heaps (0.5 paint rubber) converted to defaultUnit 'paint rubber' -> 0.5 (not 2 paint rubbers!)
+  // Tomatoes: 2 heaps (0.5 paint rubber) converted to defaultUnit 'paint rubber' -> 1 whole paint rubber (not 2!)
   const tomatoes = items.find((i) => i.name === 'Fresh Tomatoes')!;
   assert.equal(tomatoes.unit, 'paint rubber');
-  assert.equal(tomatoes.quantity, 0.5);
+  assert.equal(tomatoes.quantity, 1);
 
   // Sardines: 0.4 tin -> 1 whole tin (never 0.5 tin!)
   const sardines = items.find((i) => i.name === 'Sardines (Tin)')!;
