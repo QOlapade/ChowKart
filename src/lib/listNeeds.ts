@@ -60,3 +60,45 @@ export function mealCounts(meals: { name: string }[]): { meal: string; count: nu
   for (const m of meals) counts.set(m.name, (counts.get(m.name) || 0) + 1);
   return [...counts].map(([meal, count]) => ({ meal, count })).sort((a, b) => b.count - a.count);
 }
+
+export interface ListCoverage {
+  /** Planned dishes whose recipe can't be found, so none of their ingredients could be counted. */
+  unresolvedMeals: string[];
+  /** Recipe ingredients that are not on the list, not in the pantry and not fully in kitchen stock. */
+  missingIngredients: string[];
+}
+
+/** Checks that every ingredient of every planned meal is on the list, in the pantry, or in kitchen stock. */
+export function listCoverage(
+  lines: { name: string }[],
+  meals: { name: string; servings: number }[],
+  recipes: MealTemplate[],
+  pantryItems: string[],
+  stock: StockItem[],
+  today: string
+): ListCoverage {
+  const byName = new Map(recipes.map((r) => [r.name, r]));
+  const onList = new Set(lines.map((l) => l.name));
+  const pantry = new Set(pantryItems.map((p) => p.toLowerCase()));
+  const unresolved = new Set<string>();
+  const needed = new Map<string, { qty: number; unit: string }>();
+  for (const m of meals) {
+    const recipe = byName.get(m.name);
+    if (!recipe) {
+      unresolved.add(m.name);
+      continue;
+    }
+    for (const ing of recipe.ingredients) {
+      if (onList.has(ing.itemName) || pantry.has(ing.itemName.toLowerCase())) continue;
+      const qty = (ing.baseQty * m.servings) / Math.max(1, recipe.baseServings);
+      const prev = needed.get(ing.itemName);
+      const into = prev ? convertQty(ing.itemName, qty, ing.unit, prev.unit) : qty;
+      needed.set(ing.itemName, prev ? { qty: prev.qty + (into ?? Infinity), unit: prev.unit } : { qty, unit: ing.unit });
+    }
+  }
+  const missingIngredients = [...needed]
+    .filter(([name, n]) => availableQty(stock, name, n.unit, today) < n.qty - 0.05)
+    .map(([name]) => name)
+    .sort();
+  return { unresolvedMeals: [...unresolved].sort(), missingIngredients };
+}

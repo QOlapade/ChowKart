@@ -11,8 +11,11 @@ import {
   ShoppingBasket,
   Trash2,
 } from 'lucide-react';
-import { FOOD_CATALOG } from '../data/nigerianCatalog';
+import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { getSupportedUnitsForItem, usePlan } from '../context/PlanContext';
+import { useStock } from '../context/StockContext';
+import { todayISO } from '../lib/kitchenStock';
+import { listCoverage } from '../lib/listNeeds';
 import { CheaperSwapsCard } from '../components/BalancedEating';
 import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
 import { useFigureInput } from '../hooks/useFigureInput.js';
@@ -46,6 +49,11 @@ export const GroceryListPage: React.FC = () => {
     meals,
     planNotice,
   } = usePlan();
+  const { stock } = useStock();
+  const coverage = useMemo(
+    () => listCoverage(groceryItems, meals, SAMPLE_MEAL_TEMPLATES, activePlan?.pantryItems || [], stock, todayISO()),
+    [groceryItems, meals, activePlan?.pantryItems, stock]
+  );
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | GroceryCategory>('All');
@@ -221,6 +229,14 @@ export const GroceryListPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Atelier Header */}
+      {(coverage.unresolvedMeals.length > 0 || coverage.missingIngredients.length > 0) && (
+        <p role="alert" className="rounded-2xl border border-[var(--ck-danger)] p-3 text-xs font-medium text-[var(--ck-danger)]">
+          This list is not complete.
+          {coverage.unresolvedMeals.length > 0 && ` The recipe for ${coverage.unresolvedMeals.join(', ')} could not be found, so its ingredients are not counted. Swap the meal or regenerate the plan.`}
+          {coverage.missingIngredients.length > 0 && ` Not on the list: ${coverage.missingIngredients.join(', ')}. Add them, or mark them in your pantry.`}
+        </p>
+      )}
+
       {planNotice && (
         <p role="status" className="rounded-2xl border border-[var(--ck-border)] p-3 text-xs font-medium text-[var(--ck-text)]">
           {planNotice}

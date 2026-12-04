@@ -1,0 +1,51 @@
+// Run: npm run test:coverage
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
+import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
+import { applyCatalog } from '../src/lib/catalog.ts';
+import { dayLabelsFor } from '../src/lib/planningDays.ts';
+import { buildGroceryFromMeals, generatePlan } from '../src/lib/plannerEngine.ts';
+import { listCoverage } from '../src/lib/listNeeds.ts';
+
+const { foods, recipes } = starterCatalogRows();
+const PANTRY = ['Seasoning Cubes & Salt Pack'];
+const plan = (totalBudget: number) => generatePlan({
+  userId: 'u', totalBudget, durationDays: 30, selectedDays: dayLabelsFor(30), householdAdults: 2, householdChildren: 0,
+  locationArea: '', marketId: 'mkt_mile1_ph', marketName: 'Mile 1', dietType: 'halal', allergies: [], dislikes: [],
+  pantryItems: PANTRY, includeLogisticsBuffer: true, preferCuisines: ['Yoruba'],
+} as Parameters<typeof generatePlan>[0], undefined, 'p');
+
+test('every ingredient of every planned meal, proteins included, is on the list or in the pantry', () => {
+  applyCatalog(foods, recipes);
+  for (const budget of [100000, 250000]) {
+    const r = plan(budget);
+    assert.ok(r.meals.length > 0);
+    assert.deepEqual(listCoverage(r.groceryItems, r.meals, SAMPLE_MEAL_TEMPLATES, PANTRY, [], '2026-12-04'), { unresolvedMeals: [], missingIngredients: [] });
+    const proteins = new Set(r.meals.flatMap((m) => SAMPLE_MEAL_TEMPLATES.find((t) => t.name === m.name)!.ingredients
+      .filter((i) => FOOD_CATALOG.find((f) => f.name === i.itemName)?.category === 'Proteins').map((i) => i.itemName)));
+    for (const p of proteins) assert.ok(r.groceryItems.some((g) => g.name === p), `${p} missing at ₦${budget}`);
+  }
+  applyCatalog([], []);
+});
+
+test('a meal whose recipe was renamed is flagged, not silently left off the list', () => {
+  applyCatalog(foods, recipes);
+  const r = plan(250000);
+  const dish = r.meals.find((m) => SAMPLE_MEAL_TEMPLATES.find((t) => t.name === m.name)!.ingredients.some((i) => i.itemName === 'Sardines (Tin)'))!;
+  applyCatalog(foods, recipes.map((x) => (x.name === dish.name ? { ...x, name: `${x.name} (renamed)` } : x)));
+  const lines = buildGroceryFromMeals('p', 'u', r.meals, new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t])), PANTRY, 'mkt_mile1_ph');
+  const cov = listCoverage(lines, r.meals, SAMPLE_MEAL_TEMPLATES, PANTRY, [], '2026-12-04');
+  assert.deepEqual(cov.unresolvedMeals, [dish.name]);
+  applyCatalog([], []);
+});
+
+test('every recipe named after a protein contains that protein', () => {
+  applyCatalog(foods, recipes);
+  const PROTEIN = /chicken|beef|meat|goat|fish|titus|mackerel|egg|ponmo|turkey|snail|prawn|shrimp|sardine|panla|stockfish/i;
+  for (const t of SAMPLE_MEAL_TEMPLATES) {
+    const named = t.name.match(PROTEIN)?.[0];
+    if (named) assert.ok(t.ingredients.some((i) => new RegExp(named, 'i').test(i.itemName)), `${t.name} has no ${named}`);
+  }
+  applyCatalog([], []);
+});
