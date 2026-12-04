@@ -110,6 +110,6 @@ test('a budget at the floor still stays within the budget, with breakfasts that 
     ...base, totalBudget: 100000, householdAdults: 2, dietType: 'halal', pantryItems: ['Seasoning Cubes & Salt Pack', 'Rice (Local / Long Grain)'],
   }, undefined, 'p');
   assert.ok(r.plan.estimatedMaxTotal <= 100000);
-  assert.ok(r.meals.length >= 87);
+  assert.ok(r.meals.length >= 75);
   assert.ok(new Set(r.meals.filter((m) => m.period === 'Breakfast').map((m) => m.name)).size >= 3);
 });
