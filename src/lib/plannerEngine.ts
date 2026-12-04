@@ -45,6 +45,8 @@ export interface PlannerInput {
   stockOnHand?: Record<string, number>;
   /** Foods expiring soon: meals that use them are picked first. */
   useFirst?: string[];
+  /** Home cuisines to lean towards (see lib/cuisines.ts). Empty or unset: no preference. */
+  preferCuisines?: string[];
 }
 
 export interface GeneratedPlanResult {

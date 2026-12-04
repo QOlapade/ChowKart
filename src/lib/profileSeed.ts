@@ -26,6 +26,8 @@ export interface ProfileFormSeed {
   dietType: DietType;
   allergies: string[];
   dislikes: string[];
+  homeCuisines: string[];
+  includeHomeCuisines: boolean;
   pantryItems: string[];
 }
 
@@ -69,6 +71,8 @@ export function profileSeedFromProfile(
     dietType: profile?.dietType || 'none',
     allergies: profile?.allergies ? [...profile.allergies] : [],
     dislikes: profile?.dislikes ? [...profile.dislikes] : [],
+    homeCuisines: profile?.homeCuisines ? [...profile.homeCuisines] : [],
+    includeHomeCuisines: profile?.includeHomeCuisines ?? false,
     pantryItems:
       profile?.pantryItems !== undefined
         ? [...profile.pantryItems]

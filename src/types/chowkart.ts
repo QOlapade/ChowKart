@@ -55,6 +55,8 @@ export interface UserProfile {
   allergies: string[];
   dislikes: string[];
   dietType: DietType;
+  homeCuisines?: string[];
+  includeHomeCuisines?: boolean;
   foodNotes: string;
   onboardingCompleted: boolean;
   deletionRequested?: boolean;
@@ -159,6 +161,8 @@ export interface MealTemplate {
   prepMinutes?: number;
   batchFriendly?: boolean;
   imagePath?: string;
+  /** The home cuisine this dish belongs to (see lib/cuisines.ts); unset for everyday dishes eaten everywhere. */
+  cuisine?: string;
   /** The signed-in user's own (unpublished) recipe: the planner tries these first. */
   ownRecipe?: boolean;
 }

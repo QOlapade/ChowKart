@@ -94,6 +94,9 @@ export const STARTER_FOODS: StarterFood[] = [
   f('Evaporated Milk (Small Tin)', ['milk', 'evaporated milk', 'peak milk'], 'Proteins', 'tin', 160, 700, 900, ['protein'], 365, ['dairy'], ANIMAL),
   f('Wara (Local Soft Cheese)', ['wara', 'wagashi', 'beske', 'cheese'], 'Proteins', 'pieces', 150, 400, 600, ['protein'], 3, ['dairy'], ANIMAL),
   f('Tea Bags (Lipton, 25-Pack)', ['tea', 'lipton', 'tea bag'], 'Other Essentials', 'pack', 25, 1100, 1500, [], 365),
+  f('Millet (Gero / Hura)', ['millet', 'gero', 'hura', 'dawa'], 'Grains & Staples', 'derica', 700, 1600, 2000, ['energy'], 270),
+  f('Pumpkin (Kabewa)', ['pumpkin', 'kabewa', 'elegede'], 'Vegetables', 'pieces', 1500, 1000, 1700, ['vegetables'], 10),
+  f('Groundnut (Raw, Shelled)', ['groundnut', 'peanut', 'gyada'], 'Proteins', 'cups', 150, 600, 900, ['protein', 'fats'], 180, ['nuts']),
 ];
 
 /** Sizes of the core-catalogue foods the starter recipes also use. */
@@ -161,6 +164,15 @@ const MILK = 'Evaporated Milk (Small Tin)';
 const BEANS_DRUM = 'Black-Eyed Beans (Drum)';
 const SPAG = 'Spaghetti (500g Pack)';
 const CURRY = 'Curry & Thyme (Sachets)';
+const MILLET = 'Millet (Gero / Hura)';
+const GNUT = 'Groundnut (Raw, Shelled)';
+const PUMPKIN = 'Pumpkin (Kabewa)';
+const AMALA = 'Amala Flour (Elubo Isu)';
+const POUNDO = 'Poundo Yam Flour (1kg)';
+const CAT = 'Fresh Catfish';
+const SOUP_SPICE = 'Pepper Soup Spice (Sachet)';
+const SCENT = 'Scent Leaf (Nchanwu / Efirin)';
+const MAIZE_FLOUR = 'Maize Flour (Garin Masara)';
 /** Swallow meals (eba, amala, poundo, fufu, starch, tuwo) are heavy: lunch only. */
 const NOON: MealPeriod[] = ['Lunch'];
 
@@ -667,7 +679,217 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Add the stock, pepper, crayfish, ponmo and fish; simmer 10 minutes, then stir in the sliced ugu.',
     'Stir amala flour into hot water until smooth and serve with the soup.',
   ], true),
+
+  // Hausa
+  r('Fura da Nono', 'North', B, 'budget', 20, [
+    [MILLET, 60], [MILK, 80], [SUGAR, 15], ['Ginger & Garlic', 5],
+  ], [
+    'Wash and grind the millet with a little ginger, steam into a dough and roll into small balls.',
+    'Crumble the balls into a bowl and stir in the milk and sugar.',
+    'Serve cold.',
+  ]),
+  r('Kosai & Koko', 'North', B, 'budget', 40, [
+    [BEANS_DRUM, 70], [PEPPER, 15], [ONION, 15], [VEG_OIL, 35], [MILLET, 40], [SUGAR, 10], ['Ginger & Garlic', 3],
+  ], [
+    'Blend peeled beans with pepper and onions, whisk until light and fry spoonfuls into kosai.',
+    'Mix the ground millet with water, boil into koko (pap) and flavour with a little ginger and sugar.',
+    'Serve the kosai with the hot koko.',
+  ]),
+  r('Waina (Rice Cakes) with Yaji', 'North', B, 'budget', 40, [
+    [RICE, 90], [VEG_OIL, 30], [SUGAR, 5], [PEPPER, 15], [ONION, 15], [GNUT, 10],
+  ], [
+    'Soak the rice, blend smooth with a little water and leave to ferment for a few hours.',
+    'Pour spoonfuls into a hot oiled pan and cook both sides until golden.',
+    'Serve with onions and pepper mixed with ground groundnut (yaji).',
+  ]),
+  r('Masa & Miyan Taushe', 'North', ['Breakfast', 'Dinner'], 'moderate', 60, [
+    [RICE, 90], [PUMPKIN, 80], [GNUT, 15], ['Efo Shoko / Tete (Spinach)', 60], [PEPPER, 20], [ONION, 15], [VEG_OIL, 30],
+    ['Locust Beans (Iru / Dawadawa)', 5], [CUBE, 0.5],
+  ], [
+    'Blend soaked rice, ferment overnight and fry spoonfuls in a hot oiled pan into masa.',
+    'Boil the pumpkin until soft; fry onions and pepper in oil, add the pumpkin, ground groundnut, dawadawa and seasoning.',
+    'Stir in the spinach for 3 minutes and serve with the masa.',
+  ]),
+  r('Tuwo Shinkafa & Miyan Kuka', 'North', NOON, 'moderate', 50, [
+    [RICE, 150], ['Kuka (Baobab Leaf Powder)', 25], ['Beef (With Bone)', 60], [CATFISH_DRY, 20], ['Locust Beans (Iru / Dawadawa)', 5],
+    [PEPPER, 20], [ONION, 15], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the beef and smoked fish with onions and seasoning until soft.',
+    'Add pepper, dawadawa and crayfish, then stir in the kuka a little at a time until the soup draws.',
+    'Cook the rice soft with extra water, mash and turn into smooth tuwo; serve with the soup.',
+  ], true),
+  r('Tuwo Shinkafa & Miyan Taushe', 'North', NOON, 'moderate', 60, [
+    [RICE, 150], [PUMPKIN, 100], [GNUT, 20], ['Efo Shoko / Tete (Spinach)', 60], ['Beef (With Bone)', 60], [PEPPER, 20],
+    [ONION, 15], [VEG_OIL, 25], ['Locust Beans (Iru / Dawadawa)', 5], [CUBE, 0.5],
+  ], [
+    'Boil the beef with onions and seasoning until soft.',
+    'Add the pumpkin, pepper and ground groundnut and cook until the pumpkin breaks down; add oil and dawadawa.',
+    'Stir in the spinach for 3 minutes.',
+    'Cook the rice soft, mash into tuwo and serve with the soup.',
+  ], true),
+  r('Dan Wake with Yaji & Oil', 'North', LD, 'budget', 50, [
+    [MAIZE_FLOUR, 60], [BEANS_DRUM, 50], [PEPPER, 20], [ONION, 20], [VEG_OIL, 30], [GNUT, 10], [CUBE, 0.5],
+  ], [
+    'Mix the maize flour with ground beans and water into a firm dough and roll into small dumplings.',
+    'Boil the dumplings until they float.',
+    'Serve with fried onions, pepper and ground groundnut (yaji) in hot oil.',
+  ]),
+  r('Dambu Shinkafa (Shredded Rice) with Veg', 'North', LD, 'budget', 40, [
+    [RICE, 110], ['Cabbage', 60], ['Carrots', 30], [GNUT, 15], [PEPPER, 15], [ONION, 15], [VEG_OIL, 25], [CUBE, 0.5],
+  ], [
+    'Grind the rice coarsely and steam until just cooked.',
+    'Fry onions and pepper in oil, add the shredded cabbage and carrots and cook 3 minutes.',
+    'Toss in the steamed rice and ground groundnut.',
+  ]),
+  r('Shinkafa da Wake (Rice & Beans) with Mai & Yaji', 'North', LD, 'budget', 55, [
+    [RICE, 90], [OLOYIN, 60], [VEG_OIL, 30], [PEPPER, 30], [ONION, 20], [GNUT, 10], [CUBE, 0.5],
+  ], [
+    'Boil the beans until nearly soft, add the rice and cook together until done.',
+    'Fry onions and pepper in oil and pour over the rice and beans.',
+    'Sprinkle with ground groundnut (yaji) and serve.',
+  ], true),
+  // Igbo
+  r('Ofe Nsala (White Soup) & Poundo Yam', 'South-East', NOON, 'rich', 55, [
+    [POUNDO, 120], [CAT, 130], [SOUP_SPICE, 0.125], [SCENT, 5], [CRAY, 5], ['Stockfish (Okporoko)', 10], [PEPPER, 15],
+    [ONION, 15], [CUBE, 0.5],
+  ], [
+    'Boil the stockfish and catfish with onions and seasoning; keep the stock.',
+    'Add pepper soup spice, pepper and crayfish and simmer 10 minutes.',
+    'Add the scent leaf; thicken lightly with a spoon of the poundo paste.',
+    'Stir poundo flour into boiling water until smooth; serve with the soup.',
+  ]),
+  r('Ofe Egusi & Akpu (Fufu)', 'South-East', NOON, 'moderate', 55, [
+    ['Fufu / Akpu (Wet Wrap)', 350], [EGUSI, 30], [PALM, 25], [UGU, 50], [CRAY, 5], [CATFISH_DRY, 30], [PEPPER, 20],
+    [ONION, 15], [CUBE, 0.5],
+  ], [
+    'Fry onions in palm oil, add pepper and the egusi paste and cook 10 minutes.',
+    'Add crayfish, smoked fish, seasoning and some water; simmer 10 minutes, then the sliced ugu.',
+    'Steam the fufu until hot and serve with the soup.',
+  ], true),
+  r('Ofe Akwu (Palm Fruit Stew) & Rice', 'South-East', LD, 'moderate', 55, [
+    [RICE, 130], ['Palm Fruit Concentrate (Banga Tin)', 80], [CATFISH_DRY, 40], [PEPPER, 20], [ONION, 15], [CRAY, 5],
+    [SCENT, 5], [CUBE, 0.5],
+  ], [
+    'Boil the palm fruit concentrate with water for 20 minutes until the oil rises.',
+    'Add pepper, onions, crayfish, seasoning and the smoked fish; cook 10 minutes and finish with scent leaf.',
+    'Boil the rice and serve with the stew.',
+  ], true),
+  r('Ji Mmiri Oku (Yam in Pepper Soup)', 'South-East', ANYTIME, 'moderate', 45, [
+    [YAM, 250], [CATFISH_DRY, 40], [SOUP_SPICE, 0.125], [SCENT, 5], [PEPPER, 20], [ONION, 15], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the smoked fish with pepper, onions, pepper soup spice and crayfish for 10 minutes.',
+    'Add the diced yam and cook until soft and the broth thickens.',
+    'Finish with scent leaf.',
+  ]),
+  r('Ede Ofe (Cocoyam Porridge) with Smoked Fish', 'South-East', ANYTIME, 'budget', 50, [
+    ['Cocoyam (Ede / Ede Ofe)', 250], [PALM, 25], [CATFISH_DRY, 35], [UGU, 50], [PEPPER, 20], [ONION, 15], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the cocoyam until very soft and mash lightly.',
+    'Add palm oil, pepper, onions, crayfish, smoked fish and seasoning; simmer 10 minutes.',
+    'Stir in the sliced ugu and cook 3 minutes.',
+  ], true),
+  r('Nkwobi-Style Ponmo in Palm Oil Sauce', 'South-East', ['Lunch', 'Dinner'], 'moderate', 40, [
+    ['Ponmo (Cow Skin)', 150], [PALM, 35], [PEPPER, 25], [ONION, 25], [CRAY, 5], [SCENT, 5], [CUBE, 0.5],
+  ], [
+    'Boil the ponmo with onions and seasoning until soft; cut into chunks.',
+    'Warm the palm oil, stir in ground pepper and crayfish into a thick sauce.',
+    'Toss the ponmo in the sauce, top with sliced onions and scent leaf.',
+  ]),
+  // Yoruba
+  r('Ikokore-Style Yam Porridge with Smoked Fish', 'South-West', LD, 'moderate', 55, [
+    [YAM, 250], [CATFISH_DRY, 40], [PALM, 25], [PEPPER, 30], [ONION, 20], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Grate or finely dice the yam and mix with water into a loose batter.',
+    'Boil pepper, onions, palm oil, crayfish, smoked fish and seasoning for 10 minutes.',
+    'Drop in spoonfuls of the yam and simmer without stirring for 20 minutes, then stir gently.',
+  ], true),
+  r('Ekuru (Steamed Beans) & Pepper Sauce', 'South-West', ANYTIME, 'budget', 60, [
+    [BEANS_DRUM, 100], [PEPPER, 40], [ONION, 20], [PALM, 25], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Soak, peel and grind the beans to a thick paste without adding much water.',
+    'Wrap in leaves or tins and steam for 40 minutes until firm.',
+    'Fry onions and ground pepper in palm oil with crayfish and seasoning; serve over the ekuru.',
+  ], true),
+  r('Moin Moin & Eko', 'South-West', B, 'moderate', 70, [
+    [BEANS_DRUM, 80], [PEPPER, 25], [ONION, 15], [VEG_OIL, 20], [CRAY, 5], [EGG, 0.5], [MAIZE_FLOUR, 50], [SUGAR, 5],
+  ], [
+    'Make moin moin: grind peeled beans with pepper and onions, add oil and crayfish, and steam in wraps with egg.',
+    'Cook the maize flour into a thick pap with a little sugar and wrap to set (eko).',
+    'Serve the moin moin with the eko.',
+  ], true),
+  r('Efo Elegusi & Amala', 'South-West', NOON, 'moderate', 50, [
+    [AMALA, 100], ['Efo Shoko / Tete (Spinach)', 120], [EGUSI, 20], [PALM, 25], [PEPPER, 30], [ONION, 15], [CRAY, 5],
+    [CATFISH_DRY, 30], [CUBE, 0.5],
+  ], [
+    'Fry onions and pepper in palm oil, add the egusi paste in clumps and cook 10 minutes.',
+    'Add crayfish, smoked fish and seasoning, then the washed efo; cook 3 minutes.',
+    'Stir amala flour into hot water until smooth and serve with the soup.',
+  ], true),
+  r('Ila Alasepo (Okro Stew) & Amala', 'South-West', NOON, 'moderate', 45, [
+    [AMALA, 100], ['Fresh Okro', 100], [PALM, 25], [PEPPER, 25], [ONION, 15], ['Ponmo (Cow Skin)', 40], [CATFISH_DRY, 30],
+    ['Locust Beans (Iru / Dawadawa)', 5], [CUBE, 0.5],
+  ], [
+    'Fry onions, pepper and iru in palm oil for 10 minutes.',
+    'Add the ponmo, smoked fish and seasoning with a little water; simmer 10 minutes.',
+    'Add the chopped okro and cook 5 minutes; serve with amala made with hot water.',
+  ]),
+  // Niger Delta and Efik / Ibibio
+  r('Onunu (Mashed Yam & Plantain) with Fish Sauce', 'South-South', ANYTIME, 'moderate', 45, [
+    [YAM, 150], ['Unripe Plantain', 1.5], [PALM, 25], [CATFISH_DRY, 35], [PEPPER, 25], [ONION, 15], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the yam and unripe plantain until soft and mash together with a little palm oil.',
+    'Fry onions and pepper in palm oil, add the smoked fish, crayfish and seasoning.',
+    'Serve the sauce with the mash.',
+  ]),
+  r('Fisherman Soup & Boiled Plantain', 'South-South', LD, 'rich', 50, [
+    ['Unripe Plantain', 2], [CAT, 120], [PALM, 25], ['Periwinkle (Shelled)', 20], [PEPPER, 25], [ONION, 15], [SCENT, 5], [CRAY, 5],
+    [CUBE, 0.5],
+  ], [
+    'Boil the unripe plantain until soft.',
+    'Boil pepper, onions, palm oil and seasoning with water for 10 minutes; add the catfish and periwinkle.',
+    'Cook gently 15 minutes, add scent leaf and serve with the plantain.',
+  ]),
+  r('Ekpang Nkukwo-Style Cocoyam & Ugu', 'South-South', LD, 'moderate', 60, [
+    ['Cocoyam (Ede / Ede Ofe)', 250], [UGU, 80], [PALM, 30], [CATFISH_DRY, 35], ['Periwinkle (Shelled)', 15], [PEPPER, 20],
+    [ONION, 15], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Grate the cocoyam and mix with a little water and salt.',
+    'Wrap spoonfuls in ugu leaves and arrange in a pot with palm oil, pepper, onions, crayfish, smoked fish and periwinkle.',
+    'Add a little water and simmer on low heat for 40 minutes.',
+  ]),
+  r('Afia Efere (Efik White Soup) & Poundo Yam', 'South-South', NOON, 'rich', 50, [
+    [POUNDO, 120], [CAT, 120], [SOUP_SPICE, 0.125], [SCENT, 5], ['Periwinkle (Shelled)', 15], [PEPPER, 15], [ONION, 15], [CRAY, 5],
+    [CUBE, 0.5],
+  ], [
+    'Boil the catfish with onions, seasoning and pepper soup spice for 10 minutes.',
+    'Add the periwinkle, crayfish and pepper and simmer 10 minutes; finish with scent leaf.',
+    'Stir poundo flour into boiling water until smooth and serve with the soup.',
+  ]),
 ];
+
+/** Which home cuisine a dish belongs to; dishes eaten everywhere are left out. Stored in catalog_recipes.cuisine. */
+export const CUISINE_OF: Record<string, string> = {
+  'Efo Riro & Poundo Yam with Ponmo & Smoked Fish': 'Yoruba', 'Gbegiri, Ewedu & Amala with Ponmo': 'Yoruba',
+  'Ewa Agoyin & Agege Bread': 'Yoruba', 'Akara & Agege Bread': 'Yoruba', 'Ofada Rice & Ayamase-Style Pepper Sauce': 'Yoruba',
+  'Adalu (Beans & Sweet Corn Porridge)': 'Yoruba', 'Beans Porridge & Agege Bread': 'Yoruba',
+  'Yam & Beans Porridge (Ewa ati Isu)': 'Yoruba', 'Efo Riro & Eba (Garri)': 'Yoruba', 'Ogbono Soup & Amala with Ponmo': 'Yoruba',
+  'Ikokore-Style Yam Porridge with Smoked Fish': 'Yoruba', 'Ekuru (Steamed Beans) & Pepper Sauce': 'Yoruba',
+  'Moin Moin & Eko': 'Yoruba', 'Efo Elegusi & Amala': 'Yoruba', 'Ila Alasepo (Okro Stew) & Amala': 'Yoruba',
+  'Ogbono Soup & Eba with Beef': 'Igbo', 'Oha Soup & Fufu': 'Igbo', 'Bitterleaf Soup (Ofe Onugbu) & Fufu': 'Igbo',
+  'Abacha (African Salad) with Smoked Fish': 'Igbo', 'Unripe Plantain Porridge with Smoked Fish': 'Igbo',
+  'Boiled Yam & Garden Egg Sauce': 'Igbo', 'Ofe Nsala (White Soup) & Poundo Yam': 'Igbo', 'Ofe Egusi & Akpu (Fufu)': 'Igbo',
+  'Ofe Akwu (Palm Fruit Stew) & Rice': 'Igbo', 'Ji Mmiri Oku (Yam in Pepper Soup)': 'Igbo',
+  'Ede Ofe (Cocoyam Porridge) with Smoked Fish': 'Igbo', 'Nkwobi-Style Ponmo in Palm Oil Sauce': 'Igbo',
+  'Tuwo Masara & Miyan Kuka': 'Hausa', 'Wara Stew & White Rice': 'Hausa', 'Fura da Nono': 'Hausa', 'Kosai & Koko': 'Hausa',
+  'Waina (Rice Cakes) with Yaji': 'Hausa', 'Masa & Miyan Taushe': 'Hausa', 'Tuwo Shinkafa & Miyan Kuka': 'Hausa',
+  'Tuwo Shinkafa & Miyan Taushe': 'Hausa', 'Dan Wake with Yaji & Oil': 'Hausa', 'Dambu Shinkafa (Shredded Rice) with Veg': 'Hausa',
+  'Shinkafa da Wake (Rice & Beans) with Mai & Yaji': 'Hausa',
+  'Banga Soup & Starch with Catfish': 'Niger Delta', 'Ukodo (Yam & Goat Meat Pepper Soup)': 'Niger Delta',
+  'Banga Rice with Catfish': 'Niger Delta', 'Onunu (Mashed Yam & Plantain) with Fish Sauce': 'Niger Delta',
+  'Fisherman Soup & Boiled Plantain': 'Niger Delta',
+  'Afang Soup & Fufu': 'Efik / Ibibio', 'Edikang Ikong & Poundo Yam': 'Efik / Ibibio',
+  'Ekpang Nkukwo-Style Cocoyam & Ugu': 'Efik / Ibibio', 'Afia Efere (Efik White Soup) & Poundo Yam': 'Efik / Ibibio',
+};
 
 /**
  * The starter set as database rows (what the seed migration inserts, and what
@@ -722,6 +944,7 @@ export function starterCatalogRows(): { foods: CatalogFoodRow[]; recipes: Catalo
       prepMinutes: x.prepMinutes,
       batchFriendly: x.batchFriendly,
       region: x.region,
+      cuisine: CUISINE_OF[x.name] ?? null,
       notes: null,
       reviewNote: null,
       reviewedAt: stamp,

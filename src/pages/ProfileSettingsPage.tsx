@@ -9,6 +9,7 @@ import {
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
 import { DislikePicker } from '../components/DislikePicker';
+import { HomeCuisinePicker } from '../components/HomeCuisinePicker';
 import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { ChowieMemoryPanel } from '../components/ChowieMemoryPanel';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
@@ -136,6 +137,8 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const [dietType, setDietType] = useState<DietType>(seed.dietType);
   const [allergies, setAllergies] = useState<string[]>(seed.allergies);
   const [dislikes, setDislikes] = useState<string[]>(seed.dislikes);
+  const [homeCuisines, setHomeCuisines] = useState<string[]>(seed.homeCuisines);
+  const [includeHomeCuisines, setIncludeHomeCuisines] = useState(seed.includeHomeCuisines);
   const [pantryItems, setPantryItems] = useState<string[]>(seed.pantryItems);
   const [customPantryInput, setCustomPantryInput] = useState('');
   const [hexDraft, setHexDraft] = useState(customColor);
@@ -216,6 +219,8 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         dietType,
         allergies,
         dislikes,
+        homeCuisines,
+        includeHomeCuisines: includeHomeCuisines && homeCuisines.length > 0,
         pantryItems,
       });
       setSavedMsg(
@@ -626,6 +631,16 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         <div>
           <p className="text-xs font-semibold mb-2">Dislikes</p>
           <DislikePicker value={dislikes} onChange={setDislikes} />
+        </div>
+
+        <div>
+          <p className="text-xs font-semibold mb-2">Home cuisines (optional)</p>
+          <HomeCuisinePicker
+            value={homeCuisines}
+            include={includeHomeCuisines}
+            onChange={setHomeCuisines}
+            onIncludeChange={setIncludeHomeCuisines}
+          />
         </div>
 
         <div className="flex justify-end pt-2">

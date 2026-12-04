@@ -9,6 +9,7 @@
  * of the page: later profile updates never replace what the user has typed.
  */
 import { clampPlanDays, dayLabelsFor } from './planningDays.js';
+import { preferredCuisines } from './cuisines.js';
 import type { DietType, UserProfile } from '../types/chowkart';
 
 export type PlannerSeed = {
@@ -25,6 +26,7 @@ export type PlannerSeed = {
   allergies: string[];
   dislikes: string[];
   pantryItems: string[];
+  preferCuisines: string[];
 };
 
 /** Used only when there is no profile to read (loading finished, none found). */
@@ -53,6 +55,7 @@ export function plannerSeedFromProfile(profile: UserProfile | null | undefined):
     allergies: profile?.allergies || [],
     dislikes: profile?.dislikes || [],
     pantryItems: profile?.pantryItems || [],
+    preferCuisines: preferredCuisines(profile),
   };
 }
 
