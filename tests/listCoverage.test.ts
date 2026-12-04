@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
-import { applyCatalog } from '../src/lib/catalog.ts';
+import { applyCatalog, recipeIndex } from '../src/lib/catalog.ts';
 import { dayLabelsFor } from '../src/lib/planningDays.ts';
 import { buildGroceryFromMeals, generatePlan } from '../src/lib/plannerEngine.ts';
 import { listCoverage } from '../src/lib/listNeeds.ts';
@@ -29,14 +29,39 @@ test('every ingredient of every planned meal, proteins included, is on the list 
   applyCatalog([], []);
 });
 
-test('a meal whose recipe was renamed is flagged, not silently left off the list', () => {
+test('renaming a planned dish keeps its ingredients on the refilled list', () => {
   applyCatalog(foods, recipes);
   const r = plan(250000);
-  const dish = r.meals.find((m) => SAMPLE_MEAL_TEMPLATES.find((t) => t.name === m.name)!.ingredients.some((i) => i.itemName === 'Sardines (Tin)'))!;
+  assert.ok(r.meals.every((m) => m.recipeId));
+  const dish = r.meals.find((m) => SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId)!.ingredients.some((i) => i.itemName === 'Sardines (Tin)'))!;
   applyCatalog(foods, recipes.map((x) => (x.name === dish.name ? { ...x, name: `${x.name} (renamed)` } : x)));
-  const lines = buildGroceryFromMeals('p', 'u', r.meals, new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t])), PANTRY, 'mkt_mile1_ph');
-  const cov = listCoverage(lines, r.meals, SAMPLE_MEAL_TEMPLATES, PANTRY, [], '2026-12-04');
-  assert.deepEqual(cov.unresolvedMeals, [dish.name]);
+  const lines = buildGroceryFromMeals('p', 'u', r.meals, recipeIndex(), PANTRY, 'mkt_mile1_ph');
+  const qty = (items: { name: string; quantity: number }[]) => items.find((g) => g.name === 'Sardines (Tin)')?.quantity;
+  assert.equal(qty(lines), qty(r.groceryItems));
+  const foodLines = r.groceryItems.filter((g) => FOOD_CATALOG.some((f) => f.name === g.name));
+  assert.deepEqual(lines.map((g) => `${g.name} ${g.quantity}`).sort(), foodLines.map((g) => `${g.name} ${g.quantity}`).sort());
+  assert.deepEqual(listCoverage(lines, r.meals, SAMPLE_MEAL_TEMPLATES, PANTRY, [], '2026-12-04'), { unresolvedMeals: [], missingIngredients: [] });
+  applyCatalog([], []);
+});
+
+test('a list refilled once the catalogue has loaded is complete; before loading it would not be', () => {
+  applyCatalog(foods, recipes);
+  const r = plan(250000);
+  applyCatalog([], []);
+  const early = buildGroceryFromMeals('p', 'u', r.meals, recipeIndex(), PANTRY, 'mkt_mile1_ph');
+  assert.ok(listCoverage(early, r.meals, SAMPLE_MEAL_TEMPLATES, PANTRY, [], '2026-12-04').unresolvedMeals.length > 0);
+  applyCatalog(foods, recipes);
+  const loaded = buildGroceryFromMeals('p', 'u', r.meals, recipeIndex(), PANTRY, 'mkt_mile1_ph');
+  assert.deepEqual(listCoverage(loaded, r.meals, SAMPLE_MEAL_TEMPLATES, PANTRY, [], '2026-12-04'), { unresolvedMeals: [], missingIngredients: [] });
+  applyCatalog([], []);
+});
+
+test('a saved meal with no recipe id still finds its recipe by name', () => {
+  applyCatalog(foods, recipes);
+  const r = plan(100000);
+  const legacy = r.meals.map(({ recipeId: _drop, ...m }) => m);
+  const lines = buildGroceryFromMeals('p', 'u', legacy, recipeIndex(), PANTRY, 'mkt_mile1_ph');
+  assert.deepEqual(listCoverage(lines, legacy, SAMPLE_MEAL_TEMPLATES, PANTRY, [], '2026-12-04'), { unresolvedMeals: [], missingIngredients: [] });
   applyCatalog([], []);
 });
 

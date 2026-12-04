@@ -272,6 +272,11 @@ export function applyCatalog(foodRows: CatalogFoodRow[], recipeRows: CatalogReci
   version += 1;
 }
 
+/** Recipes keyed by id and by name: meals look theirs up by id, and by name only when saved without one. */
+export function recipeIndex(recipes: MealTemplate[] = SAMPLE_MEAL_TEMPLATES): Map<string, MealTemplate> {
+  return new Map(recipes.flatMap((r) => [[r.name, r], [r.id, r]] as [string, MealTemplate][]));
+}
+
 /** The recipe with this name, from the live catalogue. */
 export function findRecipe(name: string): MealTemplate | undefined {
   return SAMPLE_MEAL_TEMPLATES.find((t) => t.name === name);

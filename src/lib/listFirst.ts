@@ -1093,7 +1093,7 @@ export function annotateStockPantry(
   if (Object.keys(stockOnHand).length === 0) return;
   const needed = new Map<string, number>();
   for (const meal of meals) {
-    const t = templateByName.get(meal.name);
+    const t = (meal.recipeId && templateByName.get(meal.recipeId)) || templateByName.get(meal.name);
     if (!t) continue;
     const scale = meal.servings / Math.max(1, t.baseServings);
     for (const ing of t.ingredients) needed.set(ing.itemName, (needed.get(ing.itemName) || 0) + ing.baseQty * scale);
@@ -1104,7 +1104,7 @@ export function annotateStockPantry(
   if (covered.length === 0) return;
   const effectivePantry = [...pantryItems, ...covered];
   for (const meal of meals) {
-    const t = templateByName.get(meal.name);
+    const t = (meal.recipeId && templateByName.get(meal.recipeId)) || templateByName.get(meal.name);
     if (t) Object.assign(meal, mealFieldsFromTemplate(t, meal.servings, effectivePantry, marketId, allPrices));
   }
 }

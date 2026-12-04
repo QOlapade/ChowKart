@@ -57,7 +57,7 @@ import type {
 } from '../types/chowkart';
 import { useAuth } from './AuthContext';
 import { useCatalog } from './CatalogContext';
-import { findRecipe } from '../lib/catalog';
+import { recipeIndex, findRecipe } from '../lib/catalog';
 
 
 // ── Database helpers (Supabase) ────────────────────────────────────────────
@@ -234,7 +234,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [plans, activePlanId, scopeUserId]);
 
   // Re-read prices whenever the food catalogue changes (new foods bring their own typical prices).
-  const { version: catalogVersion } = useCatalog();
+  const { version: catalogVersion, whenLoaded: catalogLoaded } = useCatalog();
   const refreshMarketsAndPrices = useCallback(async () => {
     if (!isOnline) {
       const cached = await getOfflineMarketPrices();
@@ -1113,9 +1113,10 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const acctTicket = planGuardRef.current.captureAccount();
       const previousMeals = meals;
       const previousItems = groceryItems;
+      await catalogLoaded();
       const { stockOnHand } = plannerStock();
-      const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
-      const annotatedMeals = nextMeals.map((m) => ({ ...m }));
+      const templateByName = recipeIndex();
+      const annotatedMeals = nextMeals.map((m) => ({ ...m, recipeId: m.recipeId || templateByName.get(m.name)?.id }));
       annotateStockPantry(
         annotatedMeals,
         templateByName,
@@ -1172,7 +1173,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw err;
       }
     },
-    [groceryItems, isGuest, isOnline, marketPrices, meals, persistPlanTotals, plannerStock, user]
+    [catalogLoaded, groceryItems, isGuest, isOnline, marketPrices, meals, persistPlanTotals, plannerStock, user]
   );
 
   const replacePlannedMeal = useCallback(

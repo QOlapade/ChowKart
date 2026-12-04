@@ -223,6 +223,8 @@ export interface PlannedMeal {
   dayLabel: string;
   period: MealPeriod;
   name: string;
+  /** The recipe's id (db_… for catalogue rows); meals saved before this existed have none. */
+  recipeId?: string | null;
   servings: number;
   ingredients: string[];
   pantryIngredients: string[];

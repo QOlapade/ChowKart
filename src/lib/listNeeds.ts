@@ -1,4 +1,5 @@
 import type { MealTemplate } from '../types/chowkart';
+import { recipeIndex } from './catalog.js';
 import { availableQty, convertQty, type StockItem } from './kitchenStock.js';
 
 export interface ListLine {
@@ -25,18 +26,18 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  */
 export function lineNeeds(
   lines: ListLine[],
-  meals: { name: string; servings: number }[],
+  meals: { name: string; recipeId?: string | null; servings: number }[],
   recipes: MealTemplate[],
   stock: StockItem[],
   today: string
 ): Map<string, LineNeed> {
-  const byName = new Map(recipes.map((r) => [r.name, r]));
+  const byName = recipeIndex(recipes);
   const out = new Map<string, LineNeed>();
   for (const line of lines) {
     let needed = 0;
     let convertible = true;
     for (const m of meals) {
-      const recipe = byName.get(m.name);
+      const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name);
       const ing = recipe?.ingredients.find((i) => i.itemName === line.name);
       if (!recipe || !ing) continue;
       const q = convertQty(line.name, (ing.baseQty * m.servings) / Math.max(1, recipe.baseServings), ing.unit, line.unit);
@@ -71,19 +72,19 @@ export interface ListCoverage {
 /** Checks that every ingredient of every planned meal is on the list, in the pantry, or in kitchen stock. */
 export function listCoverage(
   lines: { name: string }[],
-  meals: { name: string; servings: number }[],
+  meals: { name: string; recipeId?: string | null; servings: number }[],
   recipes: MealTemplate[],
   pantryItems: string[],
   stock: StockItem[],
   today: string
 ): ListCoverage {
-  const byName = new Map(recipes.map((r) => [r.name, r]));
+  const byName = recipeIndex(recipes);
   const onList = new Set(lines.map((l) => l.name));
   const pantry = new Set(pantryItems.map((p) => p.toLowerCase()));
   const unresolved = new Set<string>();
   const needed = new Map<string, { qty: number; unit: string }>();
   for (const m of meals) {
-    const recipe = byName.get(m.name);
+    const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name);
     if (!recipe) {
       unresolved.add(m.name);
       continue;

@@ -229,11 +229,9 @@ export const GroceryListPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Atelier Header */}
-      {(coverage.unresolvedMeals.length > 0 || coverage.missingIngredients.length > 0) && (
+      {coverage.unresolvedMeals.length > 0 && (
         <p role="alert" className="rounded-2xl border border-[var(--ck-danger)] p-3 text-xs font-medium text-[var(--ck-danger)]">
-          This list is not complete.
-          {coverage.unresolvedMeals.length > 0 && ` The recipe for ${coverage.unresolvedMeals.join(', ')} could not be found, so its ingredients are not counted. Swap the meal or regenerate the plan.`}
-          {coverage.missingIngredients.length > 0 && ` Not on the list: ${coverage.missingIngredients.join(', ')}. Add them, or mark them in your pantry.`}
+          This list is not complete: {coverage.unresolvedMeals.join(', ')} is no longer in the recipe catalogue, so its ingredients are not counted. Swap the meal or regenerate the plan.
         </p>
       )}
 
