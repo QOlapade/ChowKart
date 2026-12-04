@@ -93,6 +93,7 @@ export const STARTER_FOODS: StarterFood[] = [
   f('Sardines (Tin)', ['sardine', 'sardines'], 'Proteins', 'tin', 125, 1000, 1300, ['protein'], 730, ['fish'], FISH),
   f('Evaporated Milk (Small Tin)', ['milk', 'evaporated milk', 'peak milk'], 'Proteins', 'tin', 160, 700, 900, ['protein'], 365, ['dairy'], ANIMAL),
   f('Wara (Local Soft Cheese)', ['wara', 'wagashi', 'beske', 'cheese'], 'Proteins', 'pieces', 150, 400, 600, ['protein'], 3, ['dairy'], ANIMAL),
+  f('Tea Bags (Lipton, 25-Pack)', ['tea', 'lipton', 'tea bag'], 'Other Essentials', 'pack', 25, 1100, 1500, [], 365),
 ];
 
 /** Sizes of the core-catalogue foods the starter recipes also use. */
@@ -103,6 +104,7 @@ const CORE_SIZE: Record<string, number> = {
   'Red Palm Oil (75cl Bottle)': 750, 'Groundnut / Vegetable Oil (75cl)': 750, 'Eggs (Fresh Poultry)': 1,
   'Titus / Mackerel Fish': 450, 'Chicken (Frozen Cuts)': 1000, 'Ground Crayfish': 60, 'Seasoning Cubes & Salt Pack': 10,
   'Tomato Paste (70g Sachet)': 70, 'Roasted Groundnut & Milk Sachet': 1,
+  'Egusi (Ground Melon Seeds)': 120, 'Fresh Okro': 300,
 };
 
 export const STARTER_SIZE: Record<string, number> = {
@@ -150,6 +152,15 @@ const r = (
 ): StarterRecipe => ({ name, region, periods, budgetTier, prepMinutes, batchFriendly, ingredients, steps });
 
 const LD: MealPeriod[] = ['Lunch', 'Dinner'];
+const B: MealPeriod[] = ['Breakfast'];
+const ANYTIME: MealPeriod[] = ['Breakfast', 'Lunch', 'Dinner'];
+const EGUSI = 'Egusi (Ground Melon Seeds)';
+const CATFISH_DRY = 'Smoked Catfish (Dried)';
+const SUGAR = 'Sugar (500g Pack)';
+const MILK = 'Evaporated Milk (Small Tin)';
+const BEANS_DRUM = 'Black-Eyed Beans (Drum)';
+const SPAG = 'Spaghetti (500g Pack)';
+const CURRY = 'Curry & Thyme (Sachets)';
 /** Swallow meals (eba, amala, poundo, fufu, starch, tuwo) are heavy: lunch only. */
 const NOON: MealPeriod[] = ['Lunch'];
 
@@ -469,6 +480,193 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Sweeten lightly and add the milk.',
     'Serve with a slice of pawpaw and the groundnut on the side.',
   ]),
+
+  // More everyday dishes: breakfasts, rice/beans/yam meals and soups, so a month does not repeat itself.
+  r('Fried Dodo & Scrambled Egg', 'South-West', B, 'budget', 20, [
+    [DODO, 2], [EGG, 2], [PEPPER, 15], [ONION, 15], [VEG_OIL, 25], [CUBE, 0.5],
+  ], [
+    'Slice the ripe plantain and fry in hot oil until golden; drain.',
+    'Fry onions and pepper in a little oil, pour in the beaten eggs and stir until set.',
+    'Serve the eggs with the dodo.',
+  ]),
+  r('Boiled Unripe Plantain & Egg Sauce', 'South-East', B, 'budget', 30, [
+    ['Unripe Plantain', 2], [EGG, 2], [TOMATO, 80], [PEPPER, 20], [ONION, 15], [VEG_OIL, 20], [CUBE, 0.5],
+  ], [
+    'Peel the unripe plantain, cut into chunks and boil with salt until soft.',
+    'Fry onions, chopped tomatoes and pepper in oil until the water dries.',
+    'Pour in the beaten eggs and stir until set; serve over the plantain.',
+  ]),
+  r('Bread, Tea & Fried Egg', 'Nationwide', B, 'budget', 10, [
+    [BREAD, 120], ['Tea Bags (Lipton, 25-Pack)', 1], [SUGAR, 10], [MILK, 20], [EGG, 1], [VEG_OIL, 10],
+  ], [
+    'Brew the tea, then add the milk and sugar.',
+    'Fry the egg in a little oil with a pinch of salt.',
+    'Serve the egg and the sliced bread with the tea.',
+  ]),
+  r('Fried Spaghetti & Egg', 'Nationwide', B, 'budget', 20, [
+    [SPAG, 100], [EGG, 1], [TOMATO, 50], [PEPPER, 20], [ONION, 15], [VEG_OIL, 20], [CUBE, 0.5],
+  ], [
+    'Boil the spaghetti until just soft and drain.',
+    'Fry onions, tomatoes and pepper in oil; scramble in the egg.',
+    'Toss in the spaghetti and seasoning and fry 3 minutes.',
+  ]),
+  r('Boiled Yam & Sardine Sauce', 'Nationwide', ANYTIME, 'budget', 30, [
+    [YAM, 250], ['Sardines (Tin)', 40], [TOMATO, 80], [PEPPER, 20], [ONION, 20], [VEG_OIL, 20], [CUBE, 0.5],
+  ], [
+    'Peel the yam, cut into slices and boil with salt until soft.',
+    'Fry onions, tomatoes and pepper in oil until the oil floats.',
+    'Stir in the sardine and simmer 3 minutes; serve with the yam.',
+  ]),
+  r('Hot Pap, Boiled Egg & Bread', 'Nationwide', B, 'budget', 15, [
+    [PAP, 1], [EGG, 1], [BREAD, 100], [SUGAR, 10], [MILK, 20],
+  ], [
+    'Mix the pap with a little cold water, then pour in boiling water while stirring until it sets.',
+    'Sweeten and add the milk.',
+    'Serve with the boiled egg and sliced bread.',
+  ]),
+  r('Custard & Moi Moi', 'Nationwide', B, 'moderate', 70, [
+    ['Custard Powder (400g)', 40], [MILK, 30], [SUGAR, 10], [BEANS_DRUM, 80], [PEPPER, 25], [ONION, 15], [VEG_OIL, 15],
+    [CRAY, 5], [EGG, 0.5],
+  ], [
+    'Soak and peel the beans, then blend smooth with pepper and onions.',
+    'Mix in oil, crayfish and seasoning; pour into wraps with a slice of boiled egg and steam 45 minutes.',
+    'Make the custard with hot water, add the milk and sugar, and serve with the moi moi.',
+  ], true),
+  r('Boiled Corn with Coconut & Groundnut', 'Nationwide', B, 'budget', 30, [
+    ['Fresh Maize (Cob)', 2], ['Coconut', 0.25], [GNUT_MILK, 0.5],
+  ], [
+    'Boil the corn in salted water for 20 minutes until tender.',
+    'Break the coconut into pieces.',
+    'Serve the corn with the coconut and groundnut.',
+  ]),
+  r('Fried Sweet Potato & Akara', 'Nationwide', B, 'budget', 40, [
+    ['Sweet Potatoes', 250], [BEANS_DRUM, 60], [PEPPER, 10], [ONION, 10], [VEG_OIL, 35],
+  ], [
+    'Peel the sweet potato, slice and fry until golden.',
+    'Blend peeled beans with pepper and onions, whisk until light and fry spoonfuls into akara.',
+    'Serve together.',
+  ]),
+  r('Beans Porridge & Agege Bread', 'South-West', ANYTIME, 'budget', 70, [
+    [OLOYIN, 90], [PALM, 20], [PEPPER, 25], [ONION, 20], [CRAY, 5], [BREAD, 120], [CUBE, 0.5],
+  ], [
+    'Boil the beans with half the onions until very soft.',
+    'Heat the palm oil, fry the rest of the onions and the pepper, then stir in the crayfish and seasoning.',
+    'Fold into the beans and simmer 10 minutes; serve with the bread.',
+  ], true),
+  r('Jollof Rice & Boiled Egg', 'Nationwide', LD, 'budget', 45, [
+    [RICE, 130], [TOMATO, 100], [PEPPER, 40], [ONION, 25], [VEG_OIL, 30], [PASTE, 17.5], [EGG, 1], [CUBE, 0.5],
+    [CURRY, 0.25],
+  ], [
+    'Blend tomatoes, pepper and half the onions; boil down until thick.',
+    'Fry the paste and the rest of the onions in oil, add the pepper base, curry and seasoning and fry 12 minutes.',
+    'Add the washed rice and water, cover tightly and steam on low heat until soft.',
+    'Boil the eggs and serve with the rice.',
+  ], true),
+  r('Jollof Rice & Fried Chicken', 'Nationwide', LD, 'moderate', 60, [
+    [RICE, 130], [TOMATO, 100], [PEPPER, 40], [ONION, 25], [VEG_OIL, 40], [PASTE, 17.5], [CHICKEN, 150], [CUBE, 0.5],
+    [CURRY, 0.25],
+  ], [
+    'Boil the chicken with onions and seasoning until tender, then fry until golden.',
+    'Blend tomatoes, pepper and half the onions; boil down until thick.',
+    'Fry the paste and the rest of the onions in oil, add the pepper base and the chicken stock and bring to the boil.',
+    'Add the washed rice, cover tightly and steam on low heat until soft; serve with the chicken.',
+  ], true),
+  r('Yam & Beans Porridge (Ewa ati Isu)', 'South-West', LD, 'budget', 60, [
+    [YAM, 200], [OLOYIN, 60], [PALM, 25], [PEPPER, 25], [ONION, 20], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the beans until half soft.',
+    'Add the diced yam and cook until both are soft and the pot thickens.',
+    'Stir in palm oil, blended pepper, onions, crayfish and seasoning; simmer 10 minutes.',
+  ], true),
+  r('Rice, Beans & Fried Dodo', 'Nationwide', LD, 'budget', 60, [
+    [RICE, 80], [OLOYIN, 60], [TOMATO, 60], [PEPPER, 30], [ONION, 20], [VEG_OIL, 25], [DODO, 1], [CUBE, 0.5],
+  ], [
+    'Boil the beans until nearly soft, add the rice and cook together until done.',
+    'Fry onions, tomatoes and pepper in oil until the oil floats; stir into the rice and beans.',
+    'Fry the sliced plantain and serve on the side.',
+  ], true),
+  r('White Rice & Tomato Stew with Fried Titus', 'Nationwide', LD, 'moderate', 45, [
+    [RICE, 130], [TITUS, 120], [TOMATO, 100], [PEPPER, 30], [ONION, 25], [VEG_OIL, 25], [PASTE, 10], [CUBE, 0.5],
+  ], [
+    'Season the titus and fry until crisp.',
+    'Blend tomatoes and pepper, boil down, then fry with onions and paste in oil until the oil floats.',
+    'Boil the rice; serve with the stew and fish.',
+  ], true),
+  r('Spaghetti & Egg Stew', 'Nationwide', LD, 'budget', 30, [
+    [SPAG, 120], [EGG, 1], [TOMATO, 80], [PEPPER, 25], [ONION, 20], [VEG_OIL, 20], [CUBE, 0.5],
+  ], [
+    'Boil the spaghetti until just soft and drain.',
+    'Fry onions, tomatoes and pepper in oil until the oil floats; add the seasoning.',
+    'Boil the eggs, slice into the stew and serve over the spaghetti.',
+  ]),
+  r('Chicken Pepper Soup & Boiled Yam', 'South-South', LD, 'moderate', 50, [
+    [YAM, 250], [CHICKEN, 150], ['Pepper Soup Spice (Sachet)', 0.125], [PEPPER, 15], [ONION, 15], ['Ginger & Garlic', 10],
+    ['Scent Leaf (Nchanwu / Efirin)', 5], [CUBE, 0.5],
+  ], [
+    'Steam the chicken with onions, ginger, garlic and seasoning.',
+    'Add water, pepper and pepper soup spice and cook until the chicken is tender.',
+    'Boil the yam separately; add scent leaf to the soup and serve with the yam.',
+  ]),
+  r('Banga Rice with Catfish', 'South-South', LD, 'moderate', 60, [
+    [RICE, 120], ['Palm Fruit Concentrate (Banga Tin)', 80], ['Fresh Catfish', 130], ['Scent Leaf (Nchanwu / Efirin)', 5],
+    [PEPPER, 20], [ONION, 15], [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Clean the catfish with hot water and salt.',
+    'Boil the banga concentrate with water for 20 minutes until the oil rises.',
+    'Add pepper, onions, crayfish, seasoning and the catfish; cook gently 15 minutes, then add scent leaf.',
+    'Boil the rice and serve with the banga soup.',
+  ], true),
+  r('Moi Moi with Fried Fish & Hot Pap', 'Nationwide', LD, 'moderate', 70, [
+    [BEANS_DRUM, 100], [PEPPER, 30], [ONION, 15], [VEG_OIL, 30], [CRAY, 5], [EGG, 0.5], [TITUS, 80], [PAP, 1], [CUBE, 0.5],
+  ], [
+    'Soak and peel the beans, blend smooth with pepper and onions, then mix in oil, crayfish and seasoning.',
+    'Pour into wraps with a slice of boiled egg and steam for 45 minutes.',
+    'Season and fry the titus; make the pap with hot water and serve everything together.',
+  ], true),
+  r('Egusi Soup & Eba (Garri)', 'Nationwide', NOON, 'moderate', 50, [
+    [GARRI, 120], [EGUSI, 30], [PALM, 25], [PEPPER, 20], [ONION, 15], [UGU, 50], [CRAY, 5], [CATFISH_DRY, 30], [CUBE, 0.5],
+  ], [
+    'Fry the onions and pepper in palm oil for 5 minutes.',
+    'Mix the egusi with a little water into a paste, drop in clumps and cook without stirring for 10 minutes.',
+    'Add crayfish, smoked fish, seasoning and some water; simmer 10 minutes, then add the sliced ugu.',
+    'Make eba with hot water and serve with the soup.',
+  ], true),
+  r('Egusi Soup & Poundo Yam with Beef', 'Nationwide', NOON, 'rich', 55, [
+    ['Poundo Yam Flour (1kg)', 120], [EGUSI, 30], ['Beef (With Bone)', 100], [PALM, 25], [PEPPER, 20], [ONION, 15], [UGU, 50],
+    [CRAY, 5], [CUBE, 0.5],
+  ], [
+    'Boil the beef with onions and seasoning until soft; keep the stock.',
+    'Fry the onions and pepper in palm oil, add the egusi paste in clumps and cook 10 minutes.',
+    'Add the beef, stock and crayfish; simmer 10 minutes, then add the sliced ugu.',
+    'Stir poundo flour into boiling water until smooth; serve with the soup.',
+  ], true),
+  r('Efo Riro & Eba (Garri)', 'South-West', NOON, 'moderate', 45, [
+    [GARRI, 110], ['Efo Shoko / Tete (Spinach)', 150], [PALM, 25], [PEPPER, 40], [ONION, 20], ['Locust Beans (Iru / Dawadawa)', 5],
+    [CRAY, 5], [CATFISH_DRY, 30], [CUBE, 0.5],
+  ], [
+    'Blend the pepper with half the onions and boil it down until thick.',
+    'Fry the rest of the onions and the iru in palm oil, add the pepper and fry 10 minutes.',
+    'Add the smoked fish, crayfish and seasoning, then the washed efo; cook 3 minutes.',
+    'Make eba with hot water and serve with the efo.',
+  ], true),
+  r('Okro Soup with Smoked Fish & Poundo Yam', 'South-South', NOON, 'moderate', 40, [
+    ['Poundo Yam Flour (1kg)', 120], ['Fresh Okro', 100], [PALM, 20], [PEPPER, 20], [ONION, 15], [CRAY, 5], [CATFISH_DRY, 40],
+    ['Locust Beans (Iru / Dawadawa)', 5], [CUBE, 0.5],
+  ], [
+    'Chop or grate the okro.',
+    'Boil water with the smoked fish, pepper, onions, iru and seasoning for 10 minutes.',
+    'Add palm oil, crayfish and the okro; cook 5 minutes without covering.',
+    'Stir poundo flour into boiling water until smooth; serve with the soup.',
+  ]),
+  r('Ogbono Soup & Amala with Ponmo', 'South-West', NOON, 'moderate', 45, [
+    ['Amala Flour (Elubo Isu)', 100], ['Ogbono (Ground)', 20], [PALM, 20], ['Ponmo (Cow Skin)', 50], [UGU, 50], [PEPPER, 20],
+    [ONION, 15], [CRAY, 5], ['Stockfish (Okporoko)', 10], [CUBE, 0.5],
+  ], [
+    'Boil the ponmo and stockfish with onions and seasoning until soft.',
+    'Melt the palm oil on low heat, take it off the fire and stir in the ogbono until dissolved.',
+    'Add the stock, pepper, crayfish, ponmo and fish; simmer 10 minutes, then stir in the sliced ugu.',
+    'Stir amala flour into hot water until smooth and serve with the soup.',
+  ], true),
 ];
 
 /**

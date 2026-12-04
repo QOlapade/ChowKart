@@ -708,7 +708,8 @@ function fastWeekScore(
   maxTotal: number
 ): number {
   const varietyWeight = ctx.wantStretch ? 2000 : ctx.wantBatch ? 3500 : 10000;
-  const costPenalty = ctx.wantStretch ? maxTotal * 5 : maxTotal / 1000;
+  // Cost counts enough that each day takes the cheapest way to add a new dish, so the first days don't use up the room the others need.
+  const costPenalty = ctx.wantStretch ? maxTotal * 5 : maxTotal / 3;
   return (
     uniqueCount * varietyWeight +
     favSum * (ctx.wantStretch ? 100 : 300) +
