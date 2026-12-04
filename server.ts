@@ -7,6 +7,7 @@ import { chowieHealth, handleChowieChat } from './server/chowie.js';
 import { handleDeleteAccount } from './server/account.js';
 import { extractClientIp, MAX_CHOWIE_BODY_BYTES } from './server/chowieSecurity.js';
 import { corsHeadersFor } from './server/cors.js';
+import { handleSupportNotify, MAX_SUPPORT_NOTIFY_BODY_BYTES } from './server/supportNotify.js';
 
 // Local server for `npm run dev` / `npm start`. On Vercel the same Chowie
 // logic runs as functions in api/ and the site is served as static files.
@@ -105,7 +106,31 @@ async function startServer() {
     }
   );
 
+  app.post(
+    '/api/support/notify',
+    (req: Request, res: Response, next: NextFunction) => {
+      const ct = (req.headers['content-type'] || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(415).json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Content-Type must be application/json.', notified: false });
+        return;
+      }
+      next();
+    },
+    express.json({ limit: MAX_SUPPORT_NOTIFY_BODY_BYTES }),
+    async (req: Request, res: Response) => {
+      const ip = extractClientIp(
+        (name) => req.headers[name.toLowerCase()],
+        req.socket.remoteAddress || req.ip || 'unknown'
+      );
+      const result = await handleSupportNotify({ ip, body: req.body });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(result.status).json(result.json);
+    }
+  );
+
   // Return JSON errors for malformed or oversized API payloads instead of HTML stack traces.
+
   app.use('/api', (err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (!err || typeof err !== 'object') {
       next(err);
