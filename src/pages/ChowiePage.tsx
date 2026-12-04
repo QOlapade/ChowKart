@@ -4,7 +4,6 @@ import {
   Check,
   MessageSquarePlus,
   RefreshCw,
-  Send,
   Trash2,
   X,
 } from 'lucide-react';
@@ -28,6 +27,7 @@ import { apiUrl } from '../lib/apiBase';
 import { dayLabelsFor } from '../lib/planningDays';
 import { assertDbMutation, fromRow, supabase, throwDbError, toRow } from '../lib/supabase';
 import { formatNaira } from '../lib/plannerEngine';
+import { ChowieComposer } from '../components/ChowieComposer';
 import { ChowieMarkdown } from '../components/ChowieMarkdown';
 import type {
   ChowieMessage,
@@ -64,18 +64,12 @@ export const ChowiePage: React.FC = () => {
   const [threads, setThreads] = useState<ChowieThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChowieMessage[]>([]);
-  const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
   const [lastFailedTurn, setLastFailedTurn] = useState<FailedChowieTurn | null>(null);
   const [applyingActionMsgId, setApplyingActionMsgId] = useState<string | null>(null);
   const [chowieOff, setChowieOff] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const q = searchParams.get('q');
-    if (q) setInput(q);
-  }, [searchParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,8 +199,8 @@ export const ChowiePage: React.FC = () => {
   };
 
   const sendMessage = useCallback(
-    async (textOverride?: string, options?: { isRetry?: boolean }) => {
-      const content = (textOverride ?? input).trim();
+    async (text: string, options?: { isRetry?: boolean; clearInput?: () => void }) => {
+      const content = text.trim();
       if (!content || sending || chowieOff) return;
       if (!isOnline) {
         setLastError('Chowie requires an internet connection. Your saved grocery list works offline.');
@@ -227,7 +221,7 @@ export const ChowiePage: React.FC = () => {
 
       setLastError(null);
       setLastFailedTurn(null);
-      if (!textOverride) setInput('');
+      options?.clearInput?.();
       setSending(true);
 
       let threadId = plan.targetThreadId;
@@ -366,7 +360,6 @@ export const ChowiePage: React.FC = () => {
       activePlan?.id,
       activeThreadId,
       getIdToken,
-      input,
       isGuest,
       isOnline,
       lastFailedTurn,
@@ -379,6 +372,11 @@ export const ChowiePage: React.FC = () => {
   );
 
   const { version: catalogVersion } = useCatalog();
+
+  const sendFromComposer = useCallback(
+    (text: string, clearInput: () => void) => void sendMessage(text, { clearInput }),
+    [sendMessage]
+  );
 
   const effectiveSafety: SafetyProfile = useMemo(
     () => ({
@@ -795,30 +793,7 @@ export const ChowiePage: React.FC = () => {
         </div>
 
         {!chowieOff && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void sendMessage();
-          }}
-          className="p-3.5 sm:p-4 border-t border-[var(--ck-border)] bg-[var(--ck-surface)] flex items-center gap-2.5"
-        >
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Chowie (e.g. What can I cook with ₦3,000?)"
-            className="flex-1 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-4 py-2.5 text-sm min-h-[46px] focus:outline-none focus:border-[var(--ck-primary)]"
-          />
-          <button
-            type="submit"
-            disabled={sending || !input.trim()}
-            aria-label="Send message to Chowie"
-            className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] font-semibold text-sm min-h-[46px] inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <Send className="w-4 h-4" />
-            <span className="hidden sm:inline">Send</span>
-          </button>
-        </form>
+        <ChowieComposer sending={sending} initialText={searchParams.get('q') ?? ''} onSend={sendFromComposer} />
         )}
       </section>
     </div>
