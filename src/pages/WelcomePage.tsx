@@ -94,8 +94,8 @@ export const WelcomePage: React.FC = () => {
               {/* Clean 3-Stat Anchor */}
               <div className="grid grid-cols-3 gap-4 pt-5 border-t border-[var(--ck-border)] max-w-lg">
                 <div>
-                  <p className="font-mono-num text-xl font-bold">37</p>
-                  <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">States & FCT Covered</p>
+                  <p className="font-mono-num text-xl font-bold">36 + FCT</p>
+                  <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">States Covered</p>
                 </div>
                 <div>
                   <p className="font-mono-num text-xl font-bold">₦-First</p>
