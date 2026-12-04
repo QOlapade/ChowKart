@@ -374,7 +374,7 @@ test('P0.5: npm start boots cleanly without ERR_MODULE_NOT_FOUND and serves /api
       ...process.env,
       NODE_ENV: 'production',
       PORT: String(port),
-      OPENAI_MODEL: 'gpt-4o-mini-test-boot',
+      ANTHROPIC_MODEL: 'claude-sonnet-5-5-test-boot',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -424,7 +424,7 @@ test('P0.5: npm start boots cleanly without ERR_MODULE_NOT_FOUND and serves /api
     assert.ok(healthJson, `Timed out waiting for npm start on port ${port}.\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`);
     assert.equal(healthJson.ok, true);
     assert.equal(healthJson.service, 'chowkart-api');
-    assert.equal(healthJson.chowieModel, 'gpt-4o-mini-test-boot');
+    assert.equal(healthJson.chowieModel, 'claude-sonnet-5-5-test-boot');
   } finally {
     killTree('SIGTERM');
     await new Promise<void>((resolve) => {

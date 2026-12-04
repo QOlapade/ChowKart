@@ -5,12 +5,12 @@ Shop smart, chow better. ChowKart turns a naira budget into a grocery list price
 - **Frontend:** React 19, Vite, Tailwind CSS 4, installable PWA
 - **Login and database:** Supabase (email/password, Google, password reset; Postgres with row-level security)
 - **Hosting:** Vercel (static site + the Chowie function in `api/`)
-- **AI:** Chowie chat via the OpenAI Responses API (server side only)
+- **AI:** Chowie chat via the Anthropic Messages API (server side only; default model `claude-sonnet-5-5`)
 
 ## Run locally
 
 1. Install: `npm install --legacy-peer-deps`
-2. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_ANON_KEY` (Supabase → Project settings → API) and, for Chowie, `OPENAI_API_KEY`.
+2. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_ANON_KEY` (Supabase → Project settings → API) and, for Chowie, `ANTHROPIC_API_KEY`.
 3. Start: `npm run dev` (app and Chowie API on http://localhost:3000)
 
 ## Database
@@ -37,6 +37,6 @@ The Vercel project builds with `npm run build` and serves `dist/`. Set these env
 | Variable | Where it's used |
 |---|---|
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Browser (login + data) and Chowie (checks the user's sign-in) |
-| `OPENAI_API_KEY`, `OPENAI_MODEL` | Chowie function only |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Chowie function only. The key turns Chowie on; remove it and redeploy to turn Chowie off. `ANTHROPIC_MODEL` defaults to `claude-sonnet-5-5`. |
 
 In Supabase → Authentication → URL Configuration, set the **Site URL** to the Vercel address and add `https://<your-domain>/**` to the redirect URLs, so confirmation, Google and password-reset links come back to the app.
