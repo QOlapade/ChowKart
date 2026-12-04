@@ -132,7 +132,8 @@ test('P0.3: 100%-stock-covered plan (₦0 needed) marks requestedPlanFits true w
     'Seasoning Cubes & Salt Pack': 10,
     'Tomato Paste (70g Sachet)': 10,
     'Roasted Groundnut & Milk Sachet': 10,
-    'Sweet Oranges / Watermelon Slice': 10,
+    'Sweet Oranges': 10,
+    'Watermelon Slice': 10,
   };
 
   const res = generatePlan(
