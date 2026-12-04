@@ -213,6 +213,7 @@ function costBasket(
  * then a spread across the price range so bigger budgets still get richer dishes.
  */
 const SHORTLIST_PER_PERIOD = 9;
+const isPreferred = (t: MealTemplate, input: PlannerInput) => Boolean(t.cuisine && input.preferCuisines?.includes(t.cuisine));
 export function shortlistMeals(
   pool: MealTemplate[],
   input: PlannerInput,
@@ -239,6 +240,7 @@ export function shortlistMeals(
     const picked: MealTemplate[] = [];
     const add = (t: MealTemplate) => { if (!picked.includes(t) && picked.length < perPeriod) picked.push(t); };
     options.filter((t) => t.ownRecipe).forEach((t) => picked.push(t)); // always try the user's own
+    options.filter((t) => isPreferred(t, input)).slice(0, 5).forEach(add);
     options.filter((t) => t.ingredients.some((i) => wanted.has(i.itemName))).slice(0, 3).forEach(add);
     if (wantQuick) {
       options.filter((t) => (t.prepMinutes ?? 35) <= 25).slice(0, 4).forEach(add);
@@ -438,7 +440,8 @@ function buildFastSearchContext(
       slotIds,
       qtys,
       plateMask,
-      isFavoured: FAVOURED_MEALS.includes(t.name) || t.ownRecipe ? 1 : 0,
+      // A chosen home cuisine counts as eight favourites, so it wins ties on variety unless it costs a lot more.
+      isFavoured: isPreferred(t, input) ? 8 : FAVOURED_MEALS.includes(t.name) || t.ownRecipe ? 1 : 0,
       isQuick: (t.prepMinutes ?? 35) <= 25 ? 1 : 0,
       isBatch: t.batchFriendly ? 1 : 0,
       protScore: proteinScore([t]),

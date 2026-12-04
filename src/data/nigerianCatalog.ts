@@ -997,6 +997,7 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     allergenTags: ['eggs'],
     dislikeTags: ['beans', 'palm oil'],
     budgetTier: 'budget',
+    cuisine: 'Yoruba',
     imagePath: '/src/assets/images/meal_beans_plantain_1795900705708.jpg',
   },
   {
@@ -1125,6 +1126,7 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     allergenTags: ['shellfish', 'fish'],
     dislikeTags: ['palm oil'],
     budgetTier: 'budget',
+    cuisine: 'Yoruba',
   },
   {
     id: 'meal_spaghetti_jollof',
@@ -1260,6 +1262,7 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     allergenTags: ['fish', 'shellfish'],
     dislikeTags: ['fish', 'okro'],
     budgetTier: 'budget',
+    cuisine: 'Yoruba',
   },
   {
     id: 'meal_veg_jollof_vegan',

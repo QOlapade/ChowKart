@@ -167,6 +167,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
     return generatePlan(
       {
         ...plannerStock(),
+        preferCuisines: seed.preferCuisines,
         ...deferredPreviewArgs,
         locationArea: '',
         marketName: '',
@@ -180,6 +181,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed }> = ({ seed }) => {
     marketPrices,
     markets,
     plannerStock,
+    seed.preferCuisines,
     stock, // re-estimate when kitchen stock changes
   ]);
 

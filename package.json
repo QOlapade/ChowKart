@@ -33,6 +33,7 @@
     "test:marketsplit": "tsx --test tests/marketSplit.test.ts",
     "test:mealimage": "tsx --test tests/mealImage.test.ts",
     "test:dishes": "tsx --test tests/moreDishes.test.ts",
+    "test:cuisines": "tsx --test tests/homeCuisines.test.ts",
     "test:mealorder": "tsx --test tests/mealOrder.test.ts",
     "test:api": "tsx --test tests/apiEsmImports.test.ts",
     "test:chowie": "tsx --test tests/chowieSecurity.test.ts",

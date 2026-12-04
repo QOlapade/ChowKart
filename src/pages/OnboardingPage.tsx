@@ -11,6 +11,7 @@ import {
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
 import { DislikePicker } from '../components/DislikePicker';
+import { HomeCuisinePicker } from '../components/HomeCuisinePicker';
 import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
@@ -138,6 +139,8 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const [dietType, setDietType] = useState<DietType>(seed.dietType);
   const [allergies, setAllergies] = useState<string[]>(seed.allergies);
   const [dislikes, setDislikes] = useState<string[]>(seed.dislikes);
+  const [homeCuisines, setHomeCuisines] = useState<string[]>(seed.homeCuisines);
+  const [includeHomeCuisines, setIncludeHomeCuisines] = useState(seed.includeHomeCuisines);
   const [pantryItems, setPantryItems] = useState<string[]>(
     seed.pantryItems.length > 0 ? seed.pantryItems : ['Seasoning Cubes & Salt Pack']
   );
@@ -200,6 +203,8 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         dietType,
         allergies,
         dislikes,
+        homeCuisines,
+        includeHomeCuisines: includeHomeCuisines && homeCuisines.length > 0,
         pantryItems,
         onboardingCompleted: true,
       });
@@ -559,6 +564,16 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                 <div>
                   <p className="text-xs font-semibold mb-2">Dislikes</p>
                   <DislikePicker value={dislikes} onChange={setDislikes} />
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold mb-2">Home cuisines (optional)</p>
+                  <HomeCuisinePicker
+                    value={homeCuisines}
+                    include={includeHomeCuisines}
+                    onChange={setHomeCuisines}
+                    onIncludeChange={setIncludeHomeCuisines}
+                  />
                 </div>
 
                 <div className="flex justify-between pt-2">

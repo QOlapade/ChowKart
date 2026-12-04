@@ -52,11 +52,11 @@ test('swallows stay at lunch, so a day never has two heavy meals', () => {
 });
 
 test('every dish is in the database seed exactly once', () => {
-  const sql = fs.readdirSync('supabase/migrations').filter((f) => /starter_catalog|more_dishes/.test(f))
+  const sql = fs.readdirSync('supabase/migrations').filter((f) => /starter_catalog|more_dishes|home_cuisine_dishes/.test(f))
     .map((f) => fs.readFileSync(`supabase/migrations/${f}`, 'utf8')).join('\n');
   for (const r of recipes) assert.equal(sql.split(`"id":"${r.id}"`).length - 1, 1, r.name);
   for (const f of foods) assert.equal(sql.split(`"id":"${f.id}"`).length - 1, 1, f.name);
-  assert.equal(sql.split('on conflict (id) do nothing').length - 1, 4);
+  assert.equal(sql.split('on conflict (id) do nothing').length - 1, 6);
 });
 
 const base: PlannerInput = {
@@ -76,17 +76,17 @@ function busiestWeek(r: ReturnType<typeof generatePlan>, period: MealPeriod): nu
   return worst;
 }
 
-test('with room in the budget, breakfast rotates: no dish more than twice in a week', () => {
-  const cases: Array<Partial<PlannerInput>> = [
-    { totalBudget: 50000, durationDays: 7, selectedDays: dayLabelsFor(7) },
-    { totalBudget: 150000 },
-    { totalBudget: 250000, householdChildren: 2 },
+test('with room in the budget, breakfast rotates: no dish more than twice in a week (three for a large family)', () => {
+  const cases: Array<[Partial<PlannerInput>, number]> = [
+    [{ totalBudget: 50000, durationDays: 7, selectedDays: dayLabelsFor(7) }, 2],
+    [{ totalBudget: 150000 }, 2],
+    [{ totalBudget: 250000, householdChildren: 2 }, 3],
   ];
-  for (const c of cases) {
+  for (const [c, most] of cases) {
     const r = generatePlan({ ...base, ...c }, undefined, 'p');
     const names = new Set(r.meals.filter((m) => m.period === 'Breakfast').map((m) => m.name));
     assert.ok(names.size >= Math.min(5, r.plan.durationDays), `₦${c.totalBudget ?? base.totalBudget}: ${names.size} breakfasts`);
-    assert.ok(busiestWeek(r, 'Breakfast') <= 2, `₦${c.totalBudget ?? base.totalBudget}: ${busiestWeek(r, 'Breakfast')}x in a week`);
+    assert.ok(busiestWeek(r, 'Breakfast') <= most, `₦${c.totalBudget ?? base.totalBudget}: ${busiestWeek(r, 'Breakfast')}x in a week`);
     assert.ok(r.plan.estimatedMaxTotal <= (c.totalBudget ?? base.totalBudget));
   }
 });

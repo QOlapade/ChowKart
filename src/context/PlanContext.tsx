@@ -16,6 +16,7 @@ import {
 } from '../lib/accountScope';
 import { planCooking, restoreCooking } from '../lib/kitchenStock';
 import { annotateStockPantry, LOGISTICS_ITEM_NAME } from '../lib/listFirst';
+import { preferredCuisines } from '../lib/cuisines';
 import { compareMeals } from '../lib/mealOrder';
 import { removeGroceryLine, replaceGroceryLine, updateGroceryLine } from '../lib/groceryEdits';
 import { mergeMarketPrices } from '../lib/marketPrices';
@@ -610,7 +611,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const acctTicket = planGuardRef.current.captureAccount();
       const uid = user?.uid || 'guest';
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
-      const generated = generatePlan({ ...plannerStock(), ...input, userId: uid }, marketPrices);
+      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), ...input, userId: uid }, marketPrices);
       if (generated.noCompatibleMeals) {
         throw new Error(
           'No meals match your allergies, diet and dislikes yet. Please adjust your selections and try again.'
@@ -677,7 +678,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         overBudgetByMax: generated.overBudgetByMax,
       };
     },
-    [isGuest, marketPrices, plannerStock, user]
+    [isGuest, marketPrices, plannerStock, profile, user]
   );
 
   const queueOfflineEdit = useCallback(
@@ -1250,6 +1251,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const fresh = generatePlan(
         {
           ...plannerStock(),
+          preferCuisines: preferredCuisines(profile),
           userId: activePlan.userId,
           totalBudget: activePlan.totalBudget,
           durationDays: 1,
@@ -1279,7 +1281,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextMeals = [...remaining, ...rotatedMeals].sort(compareMeals);
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
-    [activePlan, marketPrices, meals, plannerStock, syncMealsAndGroceries]
+    [activePlan, marketPrices, meals, plannerStock, profile, syncMealsAndGroceries]
   );
 
   const regenerateEntirePlan = useCallback(
