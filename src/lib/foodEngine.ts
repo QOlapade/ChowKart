@@ -350,21 +350,20 @@ function pickTimetable(
     const yesterdayFried = slots.some((s) => s.dayIndex === day - 1 && s.period !== 'Breakfast' && s.dish.fried);
     for (const period of ['Lunch', 'Dinner'] as const) {
       const yesterday = slots.find((s) => s.dayIndex === day - 1 && s.period === period);
-      const slotFits = mains.filter((d) => fitsSlot(d.t, period));
-      // At most one beans meal a day (breakfast included) whenever another dish can go here.
-      const beansToday = breakfastFamily === 'beans' || todayFamily === 'beans';
-      const noBeans = beansToday ? slotFits.filter((d) => d.family !== 'beans') : slotFits;
-      const beansOk = noBeans.length ? noBeans : slotFits;
-      // Never the same staple three days running at this meal time when something else fits.
+      // Hard rules, most important first; each applies only while something still fits.
+      const usedToday = new Set(slots.filter((s) => s.dayIndex === day).map((s) => s.dish.t.id));
       const twoBack = slots.find((s) => s.dayIndex === day - 2 && s.period === period);
       const oneBack = slots.find((s) => s.dayIndex === day - 1 && s.period === period);
       const streakFamily = twoBack && oneBack && twoBack.dish.family === oneBack.dish.family ? oneBack.dish.family : null;
-      const noStreak = streakFamily ? beansOk.filter((d) => d.family !== streakFamily) : beansOk;
-      const streakOk = noStreak.length ? noStreak : beansOk;
-      // Never the same dish twice in a day.
-      const usedToday = new Set(slots.filter((s) => s.dayIndex === day).map((s) => s.dish.t.id));
-      const notToday = streakOk.filter((d) => !usedToday.has(d.t.id));
-      const fits = notToday.length ? notToday : streakOk;
+      const beansToday = breakfastFamily === 'beans' || todayFamily === 'beans';
+      const narrow = (list: Dish[], keep: (d: Dish) => boolean) => {
+        const kept = list.filter(keep);
+        return kept.length ? kept : list;
+      };
+      let fits = mains.filter((d) => fitsSlot(d.t, period));
+      fits = narrow(fits, (d) => !usedToday.has(d.t.id)); // never the same dish twice in a day
+      fits = narrow(fits, (d) => !(beansToday && d.family === 'beans')); // one beans meal a day
+      fits = narrow(fits, (d) => d.family !== streakFamily); // no staple three days running here
       const tiers: Array<[(d: Dish) => boolean, RelaxedRule['rule'] | null]> = [
         [
           (d) => !recentlyUsed(d, day, variety.window) && (uses.get(d.t.id) || 0) < maxMainUses && !(d.limited && limitedUses >= 2),
@@ -671,8 +670,12 @@ export function planWithFoodEngine(
   type Pools = { breakfasts: Dish[]; mains: Dish[] };
   const capBreakfasts = Math.ceil(days / Math.min(6, Math.max(1, Math.ceil(days / 5))));
   const options: { level: 2 | 3; pools: Pools }[] = [{ level: 2, pools: { breakfasts, mains } }];
-  for (const n of [14, 12, 10, 9, 8, 7, 6, 5, 4, 3]) {
-    const level: 2 | 3 = n * Math.ceil((days / 7) * VARIETY[2].perWeek - 1e-9) >= days * 2 ? 2 : 3;
+  // Quadri (5 Dec): a small budget mixes meat days and cheaper days, it does not repeat the same
+  // few dishes. So the pool never shrinks below what the weekly caps need; if even that does not
+  // fit, the caller plans fewer days (kitchen stock often closes the gap).
+  const minMains = Math.ceil((days * 2) / Math.max(1, Math.ceil((days / 7) * VARIETY[2].perWeek - 1e-9)));
+  for (const n of [14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3].filter((k) => k >= minMains)) {
+    const level: 2 | 3 = 2;
     // Enough breakfasts that none repeats past its cap.
     options.push({ level, pools: frugalPools(Math.max(capBreakfasts, Math.min(6, Math.round(n / 2))), n) });
   }
@@ -684,28 +687,6 @@ export function planWithFoodEngine(
     const floor = costOf(tryPlan(-4, cheapest, MIN_PORTION_GRAMS, o.level, 0, 0, o.pools).slots, MIN_PORTION_GRAMS).max;
     cheapestVaried = Math.min(cheapestVaried, floor);
     if (floor <= budget) fitting.push({ ...o, floor });
-  }
-  if (!fitting.length) {
-    // Right at the floor: also try the plainly cheapest dishes and a few other shuffles.
-    const cheapestOf = (list: Dish[], n: number) => [
-      ...new Set([...[...list].sort((a, b) => servingCost(a) - servingCost(b)).slice(0, n), ...list.filter((d) => d.useFirst)]),
-    ];
-    const lastTries: { level: 2 | 3; pools: Pools }[] = [];
-    for (const n of [5, 4, 3]) {
-      lastTries.push({ level: 3, pools: { breakfasts: cheapestOf(breakfasts, capBreakfasts), mains: cheapestOf(mains, n) } });
-      lastTries.push({ level: 3, pools: { breakfasts: cheapestOf(breakfasts, 2), mains: cheapestOf(mains, n) } });
-      lastTries.push({ level: 3, pools: frugalPools(2, n) });
-    }
-    for (const o of lastTries) {
-      for (let reroll = 1; reroll <= 4; reroll += 1) {
-        const floor = costOf(tryPlan(-4, cheapest, MIN_PORTION_GRAMS, o.level, 0, reroll, o.pools).slots, MIN_PORTION_GRAMS).max;
-        cheapestVaried = Math.min(cheapestVaried, floor);
-        if (floor <= budget) {
-          fitting.push({ ...o, floor, shift: reroll });
-          break;
-        }
-      }
-    }
   }
   fitting.sort((x, y) => variety(y) - variety(x) || x.floor - y.floor);
   for (const { level, pools, shift = 0 } of fitting.slice(0, 2)) {

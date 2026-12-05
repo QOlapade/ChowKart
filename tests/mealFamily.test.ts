@@ -90,11 +90,13 @@ test("Quadri's ₦100k plan: no staple three days running at a meal time, and lu
   assert.ok(shared <= 3, `lunch and dinner share a protein on ${shared} days`);
 });
 
-test("the plan names the rules it loosened at ₦100k, and none where they all fit", () => {
+test("at ₦100k the plan says what it gave up (meat in some mains, or days), and nothing where it all fits", () => {
   const tight = generatePlan(quadri, undefined, 'p');
   assert.ok(tight.plan.estimatedMaxTotal <= 100000);
-  assert.ok(tight.relaxedRules.length > 0);
-  assert.match(tight.varietyNote ?? '', /^To stay within ₦100,000, .*A higher budget gives more variety\.$/);
+  // Quadri (5 Dec): a small budget mixes meat days and cheaper days rather than repeating dishes,
+  // and covers fewer days if even that does not fit. Either way the plan says so.
+  assert.ok(tight.relaxedRules.length > 0 || tight.budgetMessage);
+  assert.match(`${tight.varietyNote ?? ''} ${tight.budgetMessage ?? ''}`, /lunches and dinners have meat or fish|would need at least/);
   const roomy = generatePlan({ ...quadri, totalBudget: 150000 }, undefined, 'p');
   assert.deepEqual(roomy.relaxedRules, []);
   assert.equal(roomy.varietyNote, null);

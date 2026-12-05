@@ -45,7 +45,8 @@ test('plain rice-and-stew dishes carry the staple flag in the catalogue', () => 
 test("Quadri's ₦100k Yoruba plan: a staple at most 10 times, any other dish at most 7, unless the plan says it loosened the caps", () => {
   const r = generatePlan(quadri, undefined, 'p');
   const flagged = staples();
-  assert.equal(r.plan.durationDays, 30);
+  // Fewer days rather than repeats when even the cheapest varied month does not fit (Quadri, 5 Dec).
+  assert.ok(r.plan.durationDays === 30 || /would need at least/.test(r.budgetMessage ?? ''));
   assert.ok(r.plan.estimatedMaxTotal <= quadri.totalBudget, String(r.plan.estimatedMaxTotal));
   const over = [...uses(r)].filter(([name, n]) => n > (flagged.has(name) ? 10 : 7));
   assert.ok(over.length === 0 || r.relaxedRules.some((x) => x.rule === 'dish-caps') && /repeat more than usual/.test(r.varietyNote ?? ''), over.map(([n, k]) => `${n}: ${k}`).join(', '));

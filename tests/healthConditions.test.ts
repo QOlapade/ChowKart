@@ -31,7 +31,8 @@ const base = plan([]);
 for (const c of HEALTH_CONDITIONS) {
   test(`${c}: avoided foods are gone, limited dishes drop, and the plan stays within budget`, () => {
     const r = plan([c]);
-    assert.equal(r.plan.durationDays, 30);
+    // A small budget covers fewer days rather than repeating a few dishes (Quadri, 5 Dec), and says so.
+    assert.ok(r.plan.durationDays === 30 || /would need at least/.test(r.budgetMessage ?? ''), r.budgetMessage ?? '');
     assert.ok(r.plan.estimatedMaxTotal <= BUDGET, `${r.plan.estimatedMaxTotal}`);
     assert.ok(SAMPLE_MEAL_TEMPLATES.some((t) => hasAvoidedFood(t, [c])), 'the catalogue has dishes with the avoided food');
     assert.equal(count(r, (t) => hasAvoidedFood(t, [c])), 0);
@@ -46,7 +47,7 @@ for (const c of HEALTH_CONDITIONS) {
 
 test('limited dishes that the budget still needs are named in a notice', () => {
   const r = plan(['diabetes']);
-  assert.match(r.healthNote ?? '', /₦100,000/);
+  if (count(r, (t) => isLimitedDish(t, ['diabetes'])) > 0) assert.match(r.healthNote ?? '', /₦100,000/);
   assert.equal(plan(['hypertension']).healthNote, null);
 });
 
