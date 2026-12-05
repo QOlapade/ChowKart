@@ -15,8 +15,8 @@
  *  - Kitchen stock comes off the list, and the money it saves goes back into
  *    the plan: bigger meat portions first, then better dishes (Quadri, 5 Dec).
  *
- * Returns null when even the cheapest version does not fit, so the caller can
- * fall back to the list-first planner (which shortens the plan instead).
+ * Returns null when even the cheapest version does not fit; the caller then
+ * plans fewer days with the engine and says what the full period needs.
  */
 
 import type { GroceryItem, MarketPrice, MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
@@ -112,6 +112,8 @@ interface Dish {
   /** Rules 10 and 20: rotate cooking methods, not too many fried meals. */
   fried: boolean;
   limited: boolean;
+  /** Uses food from the kitchen that should be cooked first. */
+  useFirst: boolean;
   bonus: number;
 }
 
@@ -156,7 +158,12 @@ function analyse(
   useFirst: Set<string>
 ): Dish {
   const base = Math.max(1, t.baseServings);
-  const pantry = new Set(input.pantryItems.map((p) => p.toLowerCase()));
+  // Pantry staples and kitchen stock count as free when choosing dishes, so the plan cooks what is
+  // already at home (the list still buys anything the stock runs short of).
+  const pantry = new Set([
+    ...input.pantryItems.map((p) => p.toLowerCase()),
+    ...Object.entries(input.stockOnHand || {}).filter(([, q]) => q > 0).map(([k]) => k.toLowerCase()),
+  ]);
   const own: OwnProteinLine[] = [];
   let baseCost = 0;
   let ownCost = 0;
@@ -191,11 +198,12 @@ function analyse(
     veg: mealPlate(names).has('vegFruit'),
     fried: /fried|fry|dodo|akara|kosai|dan wake|chips/i.test(t.name),
     limited: isLimitedDish(t, input.healthConditions),
+    useFirst: names.some((n) => useFirst.has(n)),
     bonus:
-      (wantQuick && (t.prepMinutes ?? 35) <= 25 ? 1.5 : 0) +
-      (input.cookingStyle === 'batch' && t.batchFriendly ? 1.5 : 0) +
+      (wantQuick && (t.prepMinutes ?? 35) <= 25 ? 5 : 0) +
+      (input.cookingStyle === 'batch' && t.batchFriendly ? 3 : 0) +
       (t.ownRecipe ? 3 : 0) +
-      (t.cuisine && preferCuisines.has(t.cuisine) ? 1.5 : 0) +
+      (t.cuisine && preferCuisines.has(t.cuisine) ? 4.5 : 0) +
       (names.some((n) => useFirst.has(n)) ? 2 : 0),
   };
 }
@@ -322,6 +330,7 @@ function pickTimetable(
           d.bonus +
           (d.fruit && fruitBreakfasts < 3 ? (d.fruit === lastFruit ? 0.5 : 1.5) : 0) -
           (uses.get(d.t.id) || 0) * 0.7 +
+          (d.useFirst && !(uses.get(d.t.id) || 0) && day <= 1 ? 12 : 0) +
           Math.min(0, opts.tilt) * 1.2 * z;
         return { d, score, i };
       });
@@ -341,7 +350,21 @@ function pickTimetable(
     const yesterdayFried = slots.some((s) => s.dayIndex === day - 1 && s.period !== 'Breakfast' && s.dish.fried);
     for (const period of ['Lunch', 'Dinner'] as const) {
       const yesterday = slots.find((s) => s.dayIndex === day - 1 && s.period === period);
-      const fits = mains.filter((d) => fitsSlot(d.t, period));
+      const slotFits = mains.filter((d) => fitsSlot(d.t, period));
+      // At most one beans meal a day (breakfast included) whenever another dish can go here.
+      const beansToday = breakfastFamily === 'beans' || todayFamily === 'beans';
+      const noBeans = beansToday ? slotFits.filter((d) => d.family !== 'beans') : slotFits;
+      const beansOk = noBeans.length ? noBeans : slotFits;
+      // Never the same staple three days running at this meal time when something else fits.
+      const twoBack = slots.find((s) => s.dayIndex === day - 2 && s.period === period);
+      const oneBack = slots.find((s) => s.dayIndex === day - 1 && s.period === period);
+      const streakFamily = twoBack && oneBack && twoBack.dish.family === oneBack.dish.family ? oneBack.dish.family : null;
+      const noStreak = streakFamily ? beansOk.filter((d) => d.family !== streakFamily) : beansOk;
+      const streakOk = noStreak.length ? noStreak : beansOk;
+      // Never the same dish twice in a day.
+      const usedToday = new Set(slots.filter((s) => s.dayIndex === day).map((s) => s.dish.t.id));
+      const notToday = streakOk.filter((d) => !usedToday.has(d.t.id));
+      const fits = notToday.length ? notToday : streakOk;
       const tiers: Array<[(d: Dish) => boolean, RelaxedRule['rule'] | null]> = [
         [
           (d) => !recentlyUsed(d, day, variety.window) && (uses.get(d.t.id) || 0) < maxMainUses && !(d.limited && limitedUses >= 2),
@@ -366,7 +389,10 @@ function pickTimetable(
         const kind = d.ownKind ?? side?.kind ?? null;
         const z = (mainCost(d, side) - mean) / sd;
         let score = rand() * 1.2 + d.bonus + opts.tilt * 1.5 * z;
+        // Food that is about to go off is cooked on the first days.
+        if (d.useFirst && !(uses.get(d.t.id) || 0) && day <= 1) score += 12;
         if (d.ownGrams > 0) score += 1;
+        if (d.limited) score -= 5;
         if (d.veg) score += 0.8;
         if (d.fried && (todayFried || yesterdayFried)) score -= 1.5;
         if (todayFamily && d.family === todayFamily) score -= 3;
@@ -482,7 +508,9 @@ export function planWithFoodEngine(
   dayLabels: string[],
   days: number,
   pool: MealTemplate[],
-  allTemplates: MealTemplate[]
+  allTemplates: MealTemplate[],
+  /** Filled when the engine returns null: its cheapest plan for these days (no meat sides, loosest variety). */
+  info?: { cheapest: number }
 ): FoodEnginePlan | null {
   if (days < 1 || pool.length === 0) return null;
   const servings = householdServings(input.householdAdults, input.householdChildren);
@@ -519,8 +547,16 @@ export function planWithFoodEngine(
   const targetLow = input.focusMode === 'stretch_budget' ? 0.7 : BUDGET_TARGET_LOW;
   const stock = input.stockOnHand || {};
   const seed = hashSeed(planId);
-  const tryPlan = (tilt: number, sides: SideProtein[], portionGuess: number, varietyLevel: 0 | 1 | 2 | 3, meatShare = 1, reroll = 0) =>
-    pickTimetable(days, breakfasts, mains, { tilt, sides, portionGuess, varietyLevel, meatShare }, input, allPrices, seededRandom(seed + reroll * 7919));
+  const tryPlan = (
+    tilt: number,
+    sides: SideProtein[],
+    portionGuess: number,
+    varietyLevel: 0 | 1 | 2 | 3,
+    meatShare = 1,
+    reroll = 0,
+    pools: { breakfasts: Dish[]; mains: Dish[] } = { breakfasts, mains },
+  ) =>
+    pickTimetable(days, pools.breakfasts, pools.mains, { tilt, sides, portionGuess, varietyLevel, meatShare }, input, allPrices, seededRandom(seed + reroll * 7919));
   const costOf = (slots: Slot[], g: number) => {
     const meals = buildMeals(slots, g, input, planId, dayLabels, servings, allPrices);
     return { g, meals, ...priceList(meals, input, planId, templates, allPrices, stock) };
@@ -532,6 +568,7 @@ export function planWithFoodEngine(
   let wentDown = false;
   let wentUp = false;
   let minimumSeen = Number.POSITIVE_INFINITY;
+  let cheapestVaried = Number.POSITIVE_INFINITY;
   for (let round = 0; round < 14; round += 1) {
     const portionGuess = sides === normalSides ? 100 : MIN_PORTION_GRAMS;
     const { slots, relaxed } = tryPlan(tilt, sides, portionGuess, varietyLevel);
@@ -578,26 +615,125 @@ export function planWithFoodEngine(
   const cheapest = cheapSides.length ? cheapSides : normalSides;
   // Meat coverage is not monotonic in the share (dish choice shifts with it), so try a grid
   // and keep the plan that fits with the most meat-or-fish mains.
+  // Try the normal relaxed variety first, then the loosest; at each, skip the grid when even
+  // no-meat does not fit.
   let fit: { meals: PlannedMeal[]; relaxed: RelaxedRule[]; max: number; withMeat: number } | null = null;
-  for (let attempt = 0; attempt < 21 * 4; attempt += 1) {
-    const step = attempt % 21;
-    const reroll = Math.floor(attempt / 21);
-    if (reroll > 0 && fit && fit.withMeat >= fit.meals.filter((m) => m.period !== 'Breakfast').length * 0.9) break;
-    const { slots, relaxed } = tryPlan(-4, cheapest, MIN_PORTION_GRAMS, 2, step / 20, reroll);
-    const c = costOf(slots, MIN_PORTION_GRAMS);
-    if (c.max > budget) continue;
-    const withMeat = c.meals.filter((m) => m.period !== 'Breakfast' && m.tags.some(isPortionTag)).length;
-    if (!fit || withMeat > fit.withMeat || (withMeat === fit.withMeat && c.max > fit.max)) {
-      fit = { meals: c.meals, relaxed, max: c.max, withMeat };
+  // Very tight budgets: rotate a small set of cheap dishes that share ingredients, so the
+  // list buys fewer different things, rather than repeat the same two or three all month.
+  const servingCost = (d: Dish) => d.baseCost + d.ownPricePerGram * Math.min(d.ownGrams, MIN_PORTION_GRAMS);
+  const haveAlready = new Set([
+    ...input.pantryItems.map((p) => p.toLowerCase()),
+    ...Object.keys(stock).filter((k) => (stock[k] || 0) > 0).map((k) => k.toLowerCase()),
+  ]);
+  const firstBuy = (itemName: string, unit: string) =>
+    lookupItemPrice(itemName, input.marketId, unit, allPrices).unitPriceMax;
+  const frugalPools = (nBreakfast: number, nMain: number) => {
+    const bought = new Set(haveAlready);
+    const pick = (list: Dish[], n: number, slotsToFill: number) => {
+      const chosen: Dish[] = [];
+      const usesEach = slotsToFill / Math.max(1, Math.min(n, list.length));
+      while (chosen.length < Math.min(n, list.length)) {
+        let best: Dish | null = null;
+        let bestScore = Number.POSITIVE_INFINITY;
+        for (const d of list) {
+          if (chosen.includes(d)) continue;
+          let extra = 0;
+          for (const ing of d.t.ingredients) if (!bought.has(ing.itemName.toLowerCase())) extra += firstBuy(ing.itemName, ing.unit);
+          // Keep the staples varied: each dish already chosen from the same family costs 35% more.
+          const sameFamily = chosen.filter((c) => c.family === d.family).length;
+          const score = (servingCost(d) * servings * usesEach + extra) * (1 + 0.35 * sameFamily) * (d.limited ? 4 : 1);
+          if (score < bestScore) {
+            bestScore = score;
+            best = d;
+          }
+        }
+        if (!best) break;
+        chosen.push(best);
+        for (const ing of best.t.ingredients) bought.add(ing.itemName.toLowerCase());
+      }
+      return chosen;
+    };
+    const b = pick(breakfasts, nBreakfast, days);
+    const m = pick(mains, nMain, days * 2);
+    for (const d of [...breakfasts, ...mains]) {
+      if (d.useFirst && !b.includes(d) && !m.includes(d)) (breakfasts.includes(d) ? b : m).push(d);
+    }
+    for (const period of ['Lunch', 'Dinner'] as const) {
+      // At least two dishes for each meal time, so lunch and dinner never have to match.
+      const spare = [...mains].filter((d) => fitsSlot(d.t, period) && !m.includes(d)).sort((x, y) => servingCost(x) - servingCost(y));
+      while (m.filter((d) => fitsSlot(d.t, period)).length < 2 && spare.length) m.push(spare.shift()!);
+    }
+    return { breakfasts: b, mains: m };
+  };
+  // Then the widest rotation of cheap dishes that still covers the whole period. Every option
+  // is priced and the most varied one that fits wins; below about nine mains the caps loosen
+  // and the plan says dishes repeat more than usual.
+  type Pools = { breakfasts: Dish[]; mains: Dish[] };
+  const capBreakfasts = Math.ceil(days / Math.min(6, Math.max(1, Math.ceil(days / 5))));
+  const options: { level: 2 | 3; pools: Pools }[] = [{ level: 2, pools: { breakfasts, mains } }];
+  for (const n of [14, 12, 10, 9, 8, 7, 6, 5, 4, 3]) {
+    const level: 2 | 3 = n * Math.ceil((days / 7) * VARIETY[2].perWeek - 1e-9) >= days * 2 ? 2 : 3;
+    // Enough breakfasts that none repeats past its cap.
+    options.push({ level, pools: frugalPools(Math.max(capBreakfasts, Math.min(6, Math.round(n / 2))), n) });
+  }
+  const variety = (o: { level: 2 | 3; pools: Pools }) =>
+    Math.min(o.pools.mains.length, 30) * 3 + Math.min(o.pools.breakfasts.length, 8) + (o.level === 2 ? 6 : 0) -
+    [...o.pools.mains, ...o.pools.breakfasts].filter((d) => d.limited).length * 4;
+  const fitting: { level: 2 | 3; pools: Pools; floor: number; shift?: number }[] = [];
+  for (const o of options) {
+    const floor = costOf(tryPlan(-4, cheapest, MIN_PORTION_GRAMS, o.level, 0, 0, o.pools).slots, MIN_PORTION_GRAMS).max;
+    cheapestVaried = Math.min(cheapestVaried, floor);
+    if (floor <= budget) fitting.push({ ...o, floor });
+  }
+  if (!fitting.length) {
+    // Right at the floor: also try the plainly cheapest dishes and a few other shuffles.
+    const cheapestOf = (list: Dish[], n: number) => [
+      ...new Set([...[...list].sort((a, b) => servingCost(a) - servingCost(b)).slice(0, n), ...list.filter((d) => d.useFirst)]),
+    ];
+    const lastTries: { level: 2 | 3; pools: Pools }[] = [];
+    for (const n of [5, 4, 3]) {
+      lastTries.push({ level: 3, pools: { breakfasts: cheapestOf(breakfasts, capBreakfasts), mains: cheapestOf(mains, n) } });
+      lastTries.push({ level: 3, pools: { breakfasts: cheapestOf(breakfasts, 2), mains: cheapestOf(mains, n) } });
+      lastTries.push({ level: 3, pools: frugalPools(2, n) });
+    }
+    for (const o of lastTries) {
+      for (let reroll = 1; reroll <= 4; reroll += 1) {
+        const floor = costOf(tryPlan(-4, cheapest, MIN_PORTION_GRAMS, o.level, 0, reroll, o.pools).slots, MIN_PORTION_GRAMS).max;
+        cheapestVaried = Math.min(cheapestVaried, floor);
+        if (floor <= budget) {
+          fitting.push({ ...o, floor, shift: reroll });
+          break;
+        }
+      }
     }
   }
-  if (!fit) return null;
+  fitting.sort((x, y) => variety(y) - variety(x) || x.floor - y.floor);
+  for (const { level, pools, shift = 0 } of fitting.slice(0, 2)) {
+    const rerolls = pools.mains === mains ? 4 : 2;
+    for (let attempt = 0; attempt < 21 * rerolls; attempt += 1) {
+      const step = attempt % 21;
+      const reroll = Math.floor(attempt / 21);
+      if (reroll > 0 && fit && fit.withMeat >= fit.meals.filter((m) => m.period !== 'Breakfast').length * 0.9) break;
+      const { slots, relaxed } = tryPlan(-4, cheapest, MIN_PORTION_GRAMS, level, step / 20, reroll + shift, pools);
+      const c = costOf(slots, MIN_PORTION_GRAMS);
+      if (c.max > budget) continue;
+      const withMeat = c.meals.filter((m) => m.period !== 'Breakfast' && m.tags.some(isPortionTag)).length;
+      if (!fit || withMeat > fit.withMeat || (withMeat === fit.withMeat && c.max > fit.max)) {
+        fit = { meals: c.meals, relaxed, max: c.max, withMeat };
+      }
+    }
+    if (fit) break;
+  }
+  if (!fit) {
+    if (info) info.cheapest = cheapestVaried;
+    return null;
+  }
   const plan = finish(fit.meals, MIN_PORTION_GRAMS, fit.relaxed, fit.max);
   const mainMeals = fit.meals.filter((m) => m.period !== 'Breakfast');
   plan.relaxedRules = [...plan.relaxedRules.filter((r) => r.rule !== 'main-protein'), { rule: 'main-protein', count: mainMeals.length - plan.mainsWithMeat }];
   plan.varietyNote =
-    `To stay within ${formatNaira(budget)}, ${plan.mainsWithMeat} of ${mainMeals.length} lunches and dinners have meat or fish; the rest use beans or egg` +
-    (fit.relaxed.length ? ', and some dishes repeat more than usual' : '') +
+    `To stay within ${formatNaira(budget)}, ${plan.mainsWithMeat} of ${mainMeals.length} lunches and dinners have meat or fish; the rest are beans, egg or meatless dishes` +
+    (plan.relaxedRules.some((r) => r.rule !== 'main-protein') ? ', and some dishes repeat more than usual' : '') +
     `. About ${formatThousands(minimumSeen)} covers meat in every one. A higher budget gives more variety.`;
   return plan;
 
@@ -606,6 +742,11 @@ export function planWithFoodEngine(
       annotateStockPantry(meals, templates, input.pantryItems, stock, input.marketId, allPrices);
     }
     const { items } = priceList(meals, input, planId, templates, allPrices, stock);
+    // Name the loosened cap whenever a dish goes past 10 (staple) or 7 uses in 30 days.
+    const recipeUses = new Map<string, number>();
+    for (const m of meals) if (m.recipeId) recipeUses.set(m.recipeId, (recipeUses.get(m.recipeId) || 0) + 1);
+    const overCap = [...recipeUses].some(([id, n]) => n > Math.ceil((days * (templates.get(id)?.staple ? 10 : 7)) / 30));
+    if (overCap && !relaxed.some((r) => r.rule === 'dish-caps')) relaxed = [...relaxed, { rule: 'dish-caps', count: 1 } as RelaxedRule];
     return {
       groceryItems: items,
       meals,
@@ -614,7 +755,7 @@ export function planWithFoodEngine(
       rescueOptions: [],
       noCompatibleMeals: false,
       requestedPlanFits: true,
-      minimumBudgetNeeded: Math.min(cheapest, minimumSeen),
+      minimumBudgetNeeded: Math.min(cheapest, minimumSeen, cheapestVaried),
       budgetMessage: null,
       cuisineNote: null,
       relaxedRules: relaxed,

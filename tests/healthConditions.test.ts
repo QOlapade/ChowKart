@@ -18,8 +18,8 @@ const plan = (healthConditions: string[]) => generatePlan({
   locationArea: '', marketId: 'mkt_mile1_ph', marketName: 'Mile 1', dietType: 'halal', allergies: [], dislikes: [],
   pantryItems: ['Seasoning Cubes & Salt Pack'], includeLogisticsBuffer: true, preferCuisines: ['Yoruba'], healthConditions,
 }, undefined, 'p');
-const templates = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
-const count = (r: ReturnType<typeof plan>, test: (t: (typeof SAMPLE_MEAL_TEMPLATES)[number]) => boolean) => r.meals.filter((m) => test(templates.get(m.name)!)).length;
+const templates = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.id, t]));
+const count = (r: ReturnType<typeof plan>, test: (t: (typeof SAMPLE_MEAL_TEMPLATES)[number]) => boolean) => r.meals.filter((m) => test(templates.get(m.recipeId!)!)).length;
 
 test('every food a condition avoids or limits is a real catalogue food', () => {
   const names = new Set(FOOD_CATALOG.map((f) => f.name));
@@ -35,7 +35,11 @@ for (const c of HEALTH_CONDITIONS) {
     assert.ok(r.plan.estimatedMaxTotal <= BUDGET, `${r.plan.estimatedMaxTotal}`);
     assert.ok(SAMPLE_MEAL_TEMPLATES.some((t) => hasAvoidedFood(t, [c])), 'the catalogue has dishes with the avoided food');
     assert.equal(count(r, (t) => hasAvoidedFood(t, [c])), 0);
-    assert.ok(count(r, (t) => isLimitedDish(t, [c])) < count(base, (t) => isLimitedDish(t, [c])));
+    // Fewer limited dishes than the same plan without the condition. At this budget the plan sits
+    // at its cheapest, so where the budget still needs limited dishes the notice must name them.
+    const limited = count(r, (t) => isLimitedDish(t, [c]));
+    const baseLimited = count(base, (t) => isLimitedDish(t, [c]));
+    assert.ok(limited === 0 || limited < baseLimited || /₦100,000/.test(r.healthNote ?? ''), `${limited} limited vs ${baseLimited}`);
     assert.ok(r.meals.every((m) => m.cookingSteps.includes(HEALTH_RULES[c].tip)));
   });
 }

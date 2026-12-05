@@ -647,11 +647,35 @@ export function generatePlan(
   // The food engine first: a varied timetable with meat or fish in every main meal,
   // sized to the budget. If even its cheapest version does not fit, the list-first
   // planner shortens the plan instead.
-  const engine =
+  const engineInfo = { cheapest: Number.POSITIVE_INFINITY };
+  let engine =
     planWithFoodEngine(input, priced, planId, dayLabels, requestedDays, restrictedPool, SAMPLE_MEAL_TEMPLATES) ??
-    (restrictedPool !== compatibleMeals
-      ? planWithFoodEngine(input, priced, planId, dayLabels, requestedDays, compatibleMeals, SAMPLE_MEAL_TEMPLATES)
-      : null);
+    planWithFoodEngine(input, priced, planId, dayLabels, requestedDays, compatibleMeals, SAMPLE_MEAL_TEMPLATES, engineInfo);
+  // Below the cheapest varied plan for the whole period: the engine plans fewer days
+  // (still varied) and says what the whole period needs. The engine plans every budget.
+  if (!engine && Number.isFinite(engineInfo.cheapest)) {
+    const needed = Math.round(engineInfo.cheapest);
+    let d = Math.min(requestedDays - 1, Math.floor((requestedDays * input.totalBudget) / engineInfo.cheapest));
+    for (; d >= 1; d -= 1) {
+      const shorter = planWithFoodEngine(input, priced, planId, dayLabels.slice(0, d), d, compatibleMeals, SAMPLE_MEAL_TEMPLATES);
+      if (!shorter) continue;
+      const mains = shorter.meals.filter((m) => m.period !== 'Breakfast');
+      engine = {
+        ...shorter,
+        requestedPlanFits: false,
+        minimumBudgetNeeded: needed,
+        varietyNote:
+          shorter.mainsWithMeat < mains.length
+            ? `${shorter.mainsWithMeat} of ${mains.length} lunches and dinners have meat or fish; the rest are beans, egg or meatless dishes.`
+            : shorter.varietyNote,
+        budgetMessage:
+          `The requested ${requestedDays}-day plan (breakfast, lunch and dinner each day) would need at least ${formatNaira(needed)} at sample prices (upper end of the range). ` +
+          `This plan covers ${d} ${d === 1 ? 'day' : 'days'} with 3 meals each day within your ${formatNaira(input.totalBudget)} instead.`,
+      };
+      break;
+    }
+    // Not even one full day fits: the list-first planner offers the closest option (fewer meals a day).
+  }
   let result = engine ?? planListFirst(input, priced, planId, dayLabels, requestedDays, restrictedPool);
   let cuisineNote: string | null =
     engine && restrictedPool !== compatibleMeals && !engine.meals.every((m) => restrictedPool.some((t) => t.id === m.recipeId))
