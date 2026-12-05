@@ -11,6 +11,9 @@
     "api/chowie/chat.ts": {
       "maxDuration": 30
     },
+    "api/chowie/plan.ts": {
+      "maxDuration": 60
+    },
     "api/account/delete.ts": {
       "maxDuration": 15
     },

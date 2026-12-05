@@ -41,7 +41,7 @@ export function logisticsBufferAmounts(foodMin: number, foodMax: number): { min:
   };
 }
 
-function appendLogistics(
+export function appendLogistics(
   groceryItems: GroceryItem[],
   planId: string,
   userId: string,
