@@ -109,6 +109,8 @@ interface Dish {
   fruit: string | null;
   /** Has vegetables or fruit (rule 17). */
   veg: boolean;
+  /** Has a protein food (meat, fish, egg, beans, milk or groundnut), as the balance check counts it. */
+  protein: boolean;
   /** Rules 10 and 20: rotate cooking methods, not too many fried meals. */
   fried: boolean;
   limited: boolean;
@@ -196,6 +198,7 @@ function analyse(
     egg: names.some((n) => /^eggs\b/i.test(n)),
     fruit: names.find((n) => FRUIT.test(n)) ?? null,
     veg: mealPlate(names).has('vegFruit'),
+    protein: ownGrams > 0 || mealPlate(names).has('protein'),
     fried: /fried|fry|dodo|akara|kosai|dan wake|chips/i.test(t.name),
     limited: isLimitedDish(t, input.healthConditions),
     useFirst: names.some((n) => useFirst.has(n)),
@@ -281,9 +284,10 @@ function pickTimetable(
 
   let sideSlots = 0;
   const sideDue = () => Math.floor((sideSlots + 1) * opts.meatShare + 1e-9) > Math.floor(sideSlots * opts.meatShare + 1e-9);
-  const chooseSide = (d: Dish, avoidKind: ProteinKind | null): SideProtein | null => {
+  const chooseSide = (d: Dish, avoidKind: ProteinKind | null, needProtein = false): SideProtein | null => {
     if (d.ownGrams > 0 || opts.sides.length === 0) return null;
-    if (opts.meatShare < 1 && !sideDue()) return null;
+    // When meat cannot go in every main, a day with no other protein gets it first.
+    if (opts.meatShare < 1 && !needProtein && !sideDue()) return null;
     const ranked = [...opts.sides].sort(
       (a, b) =>
         (kindUses.get(a.kind) || 0) + (a.kind === avoidKind ? 2 : 0) -
@@ -342,7 +346,9 @@ function pickTimetable(
     }
 
     // Lunch, then dinner
-    const breakfastFamily = slots.find((s) => s.dayIndex === day && s.period === 'Breakfast')?.dish.family ?? null;
+    const breakfastSlot = slots.find((s) => s.dayIndex === day && s.period === 'Breakfast');
+    const breakfastFamily = breakfastSlot?.dish.family ?? null;
+    let dayHasProtein = Boolean(breakfastSlot?.dish.protein);
     let todayFamily: MealFamily | null = null;
     let todayKind: ProteinKind | null = null;
     let todaySwallow = false;
@@ -364,6 +370,7 @@ function pickTimetable(
       fits = narrow(fits, (d) => !usedToday.has(d.t.id)); // never the same dish twice in a day
       fits = narrow(fits, (d) => !(beansToday && d.family === 'beans')); // one beans meal a day
       fits = narrow(fits, (d) => d.family !== streakFamily); // no staple three days running here
+      fits = narrow(fits, (d) => !todayFamily || d.family !== todayFamily); // lunch and dinner differ (no rice twice)
       const tiers: Array<[(d: Dish) => boolean, RelaxedRule['rule'] | null]> = [
         [
           (d) => !recentlyUsed(d, day, variety.window) && (uses.get(d.t.id) || 0) < maxMainUses && !(d.limited && limitedUses >= 2),
@@ -384,7 +391,9 @@ function pickTimetable(
       if (!pool.length) continue;
       const minKind = Math.min(...[...kindUses.values()]);
       const scored = pool.map((d, i) => {
-        const side = chooseSide(d, todayKind);
+        // Dinner is the last chance for a protein today: a dish without one gets the meat side.
+        const needProtein = period === 'Dinner' && !dayHasProtein && !d.protein;
+        const side = chooseSide(d, todayKind, needProtein);
         const kind = d.ownKind ?? side?.kind ?? null;
         const z = (mainCost(d, side) - mean) / sd;
         let score = rand() * 1.2 + d.bonus + opts.tilt * 1.5 * z;
@@ -392,6 +401,10 @@ function pickTimetable(
         if (d.useFirst && !(uses.get(d.t.id) || 0) && day <= 1) score += 12;
         if (d.ownGrams > 0) score += 1;
         if (d.limited) score -= 5;
+        if (period === 'Dinner' && !dayHasProtein && (d.protein || side)) score += 3;
+        // Spread repeats out rather than cycling the same few dishes every few days.
+        const last = lastDay.get(d.t.id);
+        if (last !== undefined && day - last <= 4) score -= 2.5 - 0.5 * (day - last - 1);
         if (d.veg) score += 0.8;
         if (d.fried && (todayFried || yesterdayFried)) score -= 1.5;
         if (todayFamily && d.family === todayFamily) score -= 3;
@@ -415,6 +428,7 @@ function pickTimetable(
       if (best.d.ownGrams === 0) sideSlots += 1;
       todayFamily = best.d.family;
       todayKind = best.kind;
+      dayHasProtein = dayHasProtein || best.d.protein || Boolean(best.side);
       todaySwallow = todaySwallow || best.d.family === 'swallow';
       todayFried = todayFried || best.d.fried;
     }

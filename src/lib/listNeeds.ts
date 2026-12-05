@@ -1,6 +1,7 @@
 import type { MealTemplate } from '../types/chowkart';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog.js';
 import { availableQty, convertQty, type StockItem } from './kitchenStock.js';
+import { baseDishName } from './mealPortions.js';
 
 /** Recipes keyed by id and by name: meals look theirs up by id, and by name only when saved without one. */
 export function recipeIndex(recipes: MealTemplate[] = SAMPLE_MEAL_TEMPLATES): Map<string, MealTemplate> {
@@ -42,7 +43,7 @@ export function lineNeeds(
     let needed = 0;
     let convertible = true;
     for (const m of meals) {
-      const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name);
+      const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name) || byName.get(baseDishName(m.name));
       const ing = recipe?.ingredients.find((i) => i.itemName === line.name);
       if (!recipe || !ing) continue;
       const q = convertQty(line.name, (ing.baseQty * m.servings) / Math.max(1, recipe.baseServings), ing.unit, line.unit);
@@ -89,7 +90,7 @@ export function listCoverage(
   const unresolved = new Set<string>();
   const needed = new Map<string, { qty: number; unit: string }>();
   for (const m of meals) {
-    const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name);
+    const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name) || byName.get(baseDishName(m.name));
     if (!recipe) {
       unresolved.add(m.name);
       continue;

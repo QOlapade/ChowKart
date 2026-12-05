@@ -28,7 +28,7 @@ import type {
   MealTemplate,
 } from '../types/chowkart';
 import { FOOD_GROUPS, type FoodGroup } from './nutrition';
-import { withPortions } from './mealPortions';
+import { baseDishName, withPortions } from './mealPortions';
 
 export type CatalogStatus = 'private' | 'submitted' | 'approved' | 'rejected';
 
@@ -285,7 +285,7 @@ export function findRecipe(name: string): MealTemplate | undefined {
  */
 export function recipeForMeal(meal: { name: string; recipeId?: string | null; tags?: readonly string[] }): MealTemplate | undefined {
   const base =
-    (meal.recipeId && SAMPLE_MEAL_TEMPLATES.find((t) => t.id === meal.recipeId)) || findRecipe(meal.name);
+    (meal.recipeId && SAMPLE_MEAL_TEMPLATES.find((t) => t.id === meal.recipeId)) || findRecipe(meal.name) || findRecipe(baseDishName(meal.name));
   return base ? withPortions(base, meal.tags) : undefined;
 }
 

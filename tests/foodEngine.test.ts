@@ -138,3 +138,23 @@ test('a dish without its own meat gets a side, shown in its name', () => {
     assert.equal(readPortions(m.tags).length, 1);
   }
 });
+
+test('tight budgets: every day still has a protein, and lunch and dinner are different kinds of dish', async () => {
+  const { planBalance } = await import('../src/lib/nutrition.ts');
+  for (const totalBudget of [100_000, 120_000]) {
+    const r = generatePlan({ ...base, totalBudget, marketId: 'mkt_mile1_ph', pantryItems: ['Seasoning Cubes & Salt Pack', 'Rice (Local / Long Grain)'] }, undefined, 'plan_live');
+    const noProtein = planBalance(r.meals).filter((d) => d.missing.includes('protein'));
+    assert.deepEqual(noProtein.map((d) => d.dayLabel), [], `₦${totalBudget}`);
+    for (let d = 0; d < r.plan.durationDays; d += 1) {
+      const lunch = r.meals.find((m) => m.dayIndex === d && m.period === 'Lunch');
+      const dinner = r.meals.find((m) => m.dayIndex === d && m.period === 'Dinner');
+      if (lunch && dinner) assert.notEqual(mealFamily(recipeOf(lunch)), mealFamily(recipeOf(dinner)), `₦${totalBudget} day ${d + 1}: ${lunch.name} / ${dinner.name}`);
+    }
+  }
+});
+
+test('meals with a side still resolve to their recipe by name', async () => {
+  const { baseDishName } = await import('../src/lib/mealPortions.ts');
+  assert.equal(baseDishName('Plain Jollof Rice + Panla Fish'), 'Plain Jollof Rice');
+  assert.equal(baseDishName('Plain Jollof Rice'), 'Plain Jollof Rice');
+});
