@@ -20,6 +20,7 @@ import { preferredCuisines } from '../lib/cuisines';
 import { compareMeals } from '../lib/mealOrder';
 import { removeGroceryLine, replaceGroceryLine, updateGroceryLine } from '../lib/groceryEdits';
 import { mergeMarketPrices } from '../lib/marketPrices';
+import { planWithChowie } from '../lib/chowiePlanClient';
 import { useStock } from './StockContext';
 import {
   cacheMarketPricesOffline,
@@ -152,10 +153,15 @@ interface PlanContextValue {
   undoLabel: string | null;
   planNotice: string | null;
   setActivePlanId: (planId: string) => void;
-  createAndActivatePlan: (input: Omit<PlannerInput, 'userId'>) => Promise<{
+  /** With `useChowie`, Chowie picks the meals (signed in and online), else the built-in planner does. */
+  createAndActivatePlan: (
+    input: Omit<PlannerInput, 'userId'>,
+    options?: { useChowie?: boolean }
+  ) => Promise<{
     plan: Plan;
     isOverBudget: boolean;
     overBudgetByMax: number;
+    plannedBy: 'chowie' | 'planner';
   }>;
   updateGroceryItem: (itemId: string, patch: Partial<GroceryItem>, undoDesc?: string) => Promise<void>;
   addCustomGroceryItem: (item: {
@@ -194,7 +200,7 @@ interface PlanContextValue {
 const PlanContext = createContext<PlanContextValue | null>(null);
 
 export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isGuest, profile } = useAuth();
+  const { user, isGuest, profile, getIdToken } = useAuth();
   const { stock, plannerStock, setQuantities, addFromPurchase, removeFromPurchase } = useStock();
   const isOnline = useOnlineStatus();
 
@@ -611,12 +617,33 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const createAndActivatePlan = useCallback(
-    async (input: Omit<PlannerInput, 'userId'>) => {
+    async (input: Omit<PlannerInput, 'userId'>, options?: { useChowie?: boolean }) => {
       const acctTicket = planGuardRef.current.captureAccount();
       const uid = user?.uid || 'guest';
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
-      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid }, marketPrices);
-      setPlanNotice([generated.cuisineNote, generated.varietyNote, generated.healthNote].filter(Boolean).join(' ') || null);
+      const fullInput: PlannerInput = { ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid };
+      let generated: ReturnType<typeof generatePlan> | null = null;
+      let plannedBy: 'chowie' | 'planner' = 'planner';
+      let chowieFallback: string | null = null;
+      if (options?.useChowie && user && !isGuest && isOnline) {
+        const token = await getIdToken();
+        const outcome = token
+          ? await planWithChowie(fullInput, token, marketPrices)
+          : { ok: false as const, message: 'Sign in again to let Chowie plan.' };
+        if (outcome.ok) {
+          generated = outcome.result;
+          plannedBy = 'chowie';
+          setPlanNotice(outcome.note || null);
+        } else {
+          chowieFallback = `${outcome.message} ChowKart's planner made this plan instead.`;
+        }
+      }
+      if (!generated) {
+        generated = generatePlan(fullInput, marketPrices);
+        setPlanNotice(
+          [chowieFallback, generated.cuisineNote, generated.varietyNote, generated.healthNote].filter(Boolean).join(' ') || null
+        );
+      }
       if (generated.noCompatibleMeals) {
         throw new Error(
           'No meals match your allergies, diet and dislikes yet. Please adjust your selections and try again.'
@@ -635,6 +662,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
             plan: generated.plan,
             isOverBudget: generated.isOverBudget,
             overBudgetByMax: generated.overBudgetByMax,
+            plannedBy,
           };
         }
         dataScopeRef.current = 'guest';
@@ -649,6 +677,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           plan: generated.plan,
           isOverBudget: generated.isOverBudget,
           overBudgetByMax: generated.overBudgetByMax,
+          plannedBy,
         };
       }
 
@@ -681,9 +710,10 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         plan: generated.plan,
         isOverBudget: generated.isOverBudget,
         overBudgetByMax: generated.overBudgetByMax,
+        plannedBy,
       };
     },
-    [isGuest, marketPrices, plannerStock, profile, user]
+    [getIdToken, isGuest, isOnline, marketPrices, plannerStock, profile, user]
   );
 
   const queueOfflineEdit = useCallback(

@@ -59,7 +59,8 @@
     "test:health": "tsx --test tests/healthConditions.test.ts",
     "test:chowiemd": "tsx --test tests/chowieMarkdown.test.ts",
     "test:rotation": "tsx --test tests/planRotation.test.ts",
-    "test:chowiehealth": "tsx --test tests/chowieHealthAndRefusal.test.ts"
+    "test:chowiehealth": "tsx --test tests/chowieHealthAndRefusal.test.ts",
+    "test:chowieplan": "tsx --test tests/chowiePlan.test.ts"
   },
   "dependencies": {
     "@capacitor/app": "^7.1.2",
