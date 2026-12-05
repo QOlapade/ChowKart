@@ -1,5 +1,6 @@
 import { FOOD_CATALOG } from '../data/nigerianCatalog.js';
 import type { DietType, FoodCatalogItem, MealPeriod, MealTemplate } from '../types/chowkart';
+import { avoidingCondition, savedHealthConditions } from './healthConditions.js';
 
 /**
  * Deterministic dietary, allergen, and dislike safety engine shared by the
@@ -11,6 +12,8 @@ export interface SafetyProfile {
   dietType: DietType;
   allergies: string[];
   dislikes: string[];
+  /** Saved health conditions (e.g. "diabetes"); foods a condition avoids are treated as unsafe. */
+  healthConditions?: string[];
 }
 
 export interface SafetyCheckResult {
@@ -136,6 +139,7 @@ export function normalizeSafetyProfile(profile: Partial<SafetyProfile> | undefin
     dietType: profile?.dietType || 'none',
     allergies: normalizeSafetyList(profile?.allergies),
     dislikes: normalizeSafetyList(profile?.dislikes),
+    healthConditions: savedHealthConditions({ healthConditions: profile?.healthConditions }),
   };
 }
 
@@ -228,7 +232,8 @@ export function checkFoodSafety(
   if (
     safety.dietType === 'none' &&
     safety.allergies.length === 0 &&
-    safety.dislikes.length === 0
+    safety.dislikes.length === 0 &&
+    !safety.healthConditions?.length
   ) {
     return { safe: true };
   }
@@ -288,6 +293,12 @@ export function checkFoodSafety(
     }
   }
 
+  // 4. Health conditions (foods a saved condition says to avoid, e.g. sugar for diabetes)
+  const condition = avoidingCondition(searchableTexts, safety.healthConditions);
+  if (condition) {
+    return { safe: false, reason: `"${trimmed}" is a food to avoid with ${condition.toLowerCase()}.` };
+  }
+
   return { safe: true };
 }
 
@@ -304,7 +315,8 @@ export function checkMealSafety(
   if (
     safety.dietType === 'none' &&
     safety.allergies.length === 0 &&
-    safety.dislikes.length === 0
+    safety.dislikes.length === 0 &&
+    !safety.healthConditions?.length
   ) {
     return { safe: true };
   }

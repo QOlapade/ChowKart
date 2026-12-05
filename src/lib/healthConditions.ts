@@ -54,6 +54,17 @@ export function hasAvoidedFood(t: Pick<MealTemplate, 'ingredients'>, conditions:
   return rulesFor(conditions).some((r) => t.ingredients.some((i) => r.avoid.includes(i.itemName)));
 }
 
+/**
+ * The label of the first saved condition that avoids this food, or null.
+ * Matches the catalogue name or any of its local names, ignoring case.
+ */
+export function avoidingCondition(foodNames: readonly string[], conditions: readonly string[] | undefined): string | null {
+  const names = new Set(foodNames.map((n) => String(n || '').trim().toLowerCase()).filter(Boolean));
+  if (names.size === 0) return null;
+  const rule = rulesFor(conditions).find((r) => r.avoid.some((a) => names.has(a.toLowerCase())));
+  return rule ? rule.label : null;
+}
+
 /** True when the recipe has a food or cooking method this condition should limit. */
 export function isLimitedDish(t: Pick<MealTemplate, 'name' | 'ingredients'>, conditions: readonly string[] | undefined): boolean {
   return rulesFor(conditions).some((r) => r.limitDish?.test(t.name) || t.ingredients.some((i) => r.limit.includes(i.itemName)));

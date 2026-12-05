@@ -389,8 +389,17 @@ export const ChowiePage: React.FC = () => {
         ...(profile?.dislikes || []),
         ...(activePlan?.dislikes || []),
       ]),
+      healthConditions: profile?.healthConditions || [],
     }),
-    [activePlan?.allergies, activePlan?.dietType, activePlan?.dislikes, profile?.allergies, profile?.dietType, profile?.dislikes]
+    [
+      activePlan?.allergies,
+      activePlan?.dietType,
+      activePlan?.dislikes,
+      profile?.allergies,
+      profile?.dietType,
+      profile?.dislikes,
+      profile?.healthConditions,
+    ]
   );
 
   const getBlockedProposalReason = useCallback(

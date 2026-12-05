@@ -9,6 +9,13 @@ import {
   normalizeSafetyList,
   type SafetyProfile,
 } from '../src/lib/dietarySafety.js';
+import {
+  HEALTH_DISCLAIMER,
+  HEALTH_RULES,
+  avoidingCondition,
+  healthTips,
+  savedHealthConditions,
+} from '../src/lib/healthConditions.js';
 import { groupStock, todayISO, type StockItem } from '../src/lib/kitchenStock.js';
 import { lineNeeds, mealCounts } from '../src/lib/listNeeds.js';
 import {
@@ -305,7 +312,10 @@ export async function loadChowieContext(
         .filter(Boolean)
     )
   );
-  const safety: SafetyProfile = { dietType: diet, allergies, dislikes };
+  const healthConditions = savedHealthConditions({
+    healthConditions: Array.isArray(profile.health_conditions) ? (profile.health_conditions as string[]) : [],
+  });
+  const safety: SafetyProfile = { dietType: diet, allergies, dislikes, healthConditions };
 
   // Safe recipes from the user's full catalogue (core + starter + personal) grouped by period.
   const safeRecipes = catalogRecipes.filter((tpl) => checkMealSafety(tpl, safety, catalogFoods).safe);
@@ -341,8 +351,10 @@ export async function loadChowieContext(
     allergies,
     dislikes,
     prices
+  ).filter((sw) => !avoidingCondition([sw.toItem], healthConditions));
+  const choices = affordableChoices(marketId, diet, allergies, dislikes, prices).filter(
+    (c) => !avoidingCondition([c.itemName], healthConditions)
   );
-  const choices = affordableChoices(marketId, diet, allergies, dislikes, prices);
 
   const data: Record<string, unknown> = {
     today,
@@ -359,6 +371,16 @@ export async function loadChowieContext(
       dietType: diet,
       allergies,
       dislikes,
+      healthConditions:
+        healthConditions.length > 0
+          ? {
+              conditions: healthConditions.map((c) => HEALTH_RULES[c].label),
+              avoid: [...new Set(healthConditions.flatMap((c) => HEALTH_RULES[c].avoid))],
+              limit: [...new Set(healthConditions.flatMap((c) => HEALTH_RULES[c].limit))],
+              tips: healthTips(healthConditions),
+              note: HEALTH_DISCLAIMER,
+            }
+          : null,
       alwaysInKitchen: pantryItems,
       foodNotes: profile.food_notes || '',
     },

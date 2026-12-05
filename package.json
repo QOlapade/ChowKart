@@ -58,7 +58,8 @@
     "test:coverage": "tsx --test tests/listCoverage.test.ts",
     "test:health": "tsx --test tests/healthConditions.test.ts",
     "test:chowiemd": "tsx --test tests/chowieMarkdown.test.ts",
-    "test:rotation": "tsx --test tests/planRotation.test.ts"
+    "test:rotation": "tsx --test tests/planRotation.test.ts",
+    "test:chowiehealth": "tsx --test tests/chowieHealthAndRefusal.test.ts"
   },
   "dependencies": {
     "@capacitor/app": "^7.1.2",
