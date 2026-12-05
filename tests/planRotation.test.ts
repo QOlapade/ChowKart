@@ -30,7 +30,7 @@ const week = (r: Result, w: number) =>
 const staples = () => new Set(SAMPLE_MEAL_TEMPLATES.filter((t) => t.staple).map((t) => t.name));
 const uses = (r: Result) => {
   const count = new Map<string, number>();
-  for (const m of r.meals) count.set(m.name, (count.get(m.name) || 0) + 1);
+  for (const m of r.meals) { const n = SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId)?.name ?? m.name; count.set(n, (count.get(n) || 0) + 1); }
   return count;
 };
 
@@ -45,7 +45,8 @@ test('plain rice-and-stew dishes carry the staple flag in the catalogue', () => 
 test("Quadri's ₦100k Yoruba plan: a staple at most 10 times, any other dish at most 7, unless the plan says it loosened the caps", () => {
   const r = generatePlan(quadri, undefined, 'p');
   const flagged = staples();
-  assert.equal(r.plan.durationDays, 30);
+  // Fewer days rather than repeats when even the cheapest varied month does not fit (Quadri, 5 Dec).
+  assert.ok(r.plan.durationDays === 30 || /would need at least/.test(r.budgetMessage ?? ''));
   assert.ok(r.plan.estimatedMaxTotal <= quadri.totalBudget, String(r.plan.estimatedMaxTotal));
   const over = [...uses(r)].filter(([name, n]) => n > (flagged.has(name) ? 10 : 7));
   assert.ok(over.length === 0 || r.relaxedRules.some((x) => x.rule === 'dish-caps') && /repeat more than usual/.test(r.varietyNote ?? ''), over.map(([n, k]) => `${n}: ${k}`).join(', '));
@@ -64,7 +65,9 @@ test('the caps scale with the plan length: a 7-day plan repeats nothing more tha
   const r = generatePlan({ ...quadri, totalBudget: 30000, durationDays: 7, selectedDays: dayLabelsFor(7) }, undefined, 'p');
   assert.ok(r.plan.estimatedMaxTotal <= 30000);
   const flagged = staples();
-  for (const [name, n] of uses(r)) assert.ok(n <= (flagged.has(name) ? 3 : 2), `${name}: ${n}`);
+  const over = [...uses(r)].filter(([name, n]) => n > (flagged.has(name) ? 3 : 2));
+  // At ₦30k a week the cheapest few dishes cover every meal; then the plan must say the caps loosened.
+  assert.ok(over.length === 0 || r.relaxedRules.some((x) => x.rule === 'dish-caps') && /repeat more than usual/.test(r.varietyNote ?? ''), over.map(([n, k]) => `${n}: ${k}`).join(', '));
 });
 
 test('with more room (₦115k) the caps still hold and back-to-back repeats stay rare', () => {

@@ -54,12 +54,12 @@ const AUTH_TIMEOUT_MS = 8000;
 const ANTHROPIC_TIMEOUT_MS = 15000;
 const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2026-10-21';
-export const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
+const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
 /** Sonnet 5.5 counts thinking toward this ceiling. Up-front thinking is turned off. */
 const CHOWIE_MAX_TOKENS = 4096;
 
 /** Checks a Supabase access token with Supabase Auth; distinguishes unconfigured server vs invalid token. */
-export async function verifySupabaseToken(
+async function verifySupabaseToken(
   token: string,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<
@@ -341,17 +341,13 @@ export interface AnthropicMessage {
   stop_reason?: string;
 }
 
-export type AnthropicCallResult =
+type AnthropicCallResult =
   | { ok: true; data: AnthropicMessage }
   | { ok: false; kind: 'timeout' | 'rate_limited' | 'upstream' };
 
-export async function callAnthropic(
-  payload: Record<string, unknown>,
-  key: string,
-  timeoutMs: number = ANTHROPIC_TIMEOUT_MS
-): Promise<AnthropicCallResult> {
+async function callAnthropic(payload: Record<string, unknown>, key: string): Promise<AnthropicCallResult> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), ANTHROPIC_TIMEOUT_MS);
   try {
     const res = await fetch(ANTHROPIC_MESSAGES_URL, {
       method: 'POST',

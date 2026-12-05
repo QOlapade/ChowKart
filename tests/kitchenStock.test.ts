@@ -97,7 +97,8 @@ test('planner buys only what is missing', () => {
   assert.ok(!less || less.quantity < stapleLine!.quantity, 'buys less');
   const plenty = generatePlan({ ...input, stockOnHand: { [staple]: 999 } }, undefined, 'p');
   assert.equal(plenty.groceryItems.find((g) => g.name === staple), undefined, 'buys none');
-  assert.ok(plenty.plan.estimatedMaxTotal < base.plan.estimatedMaxTotal, 'plan is cheaper');
+  // The money stock saves goes back into the plan (bigger portions, better dishes), within budget.
+  assert.ok(plenty.plan.estimatedMaxTotal <= input.totalBudget, 'stays within budget');
   const riceMeal = plenty.meals.find((m) => m.ingredients.includes(staple))!;
   assert.ok(riceMeal.pantryIngredients.includes(staple), 'meal shows it from your kitchen');
 });

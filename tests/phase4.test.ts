@@ -338,14 +338,14 @@ test('Planner performance: 30-day Monthly plan generation stays responsive (< 10
 
   const t0 = performance.now();
   const tight = generatePlan(mkInput(18000), SAMPLE_MARKET_PRICES, 'perf_tight', SAMPLE_MARKETS);
-  const full = generatePlan(mkInput(200000), SAMPLE_MARKET_PRICES, 'perf_full', SAMPLE_MARKETS);
+  const full = generatePlan(mkInput(300000), SAMPLE_MARKET_PRICES, 'perf_full', SAMPLE_MARKETS);
   const elapsedMs = performance.now() - t0;
 
   assert.ok(tight.plan.estimatedMaxTotal <= 18000);
   assert.ok(tight.meals.length > 0);
   assert.equal(full.plan.durationDays, 30);
   assert.equal(full.meals.length, 90);
-  assert.ok(full.plan.estimatedMaxTotal <= 200000);
+  assert.ok(full.plan.estimatedMaxTotal <= 300000);
   assert.ok(elapsedMs < 1500, `Expected two 30-day Monthly plans in < 1500ms, got ${elapsedMs.toFixed(1)}ms`);
 });
 

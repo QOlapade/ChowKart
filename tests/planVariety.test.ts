@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
-import { applyCatalog } from '../src/lib/catalog.ts';
+import { applyCatalog, recipeForMeal } from '../src/lib/catalog.ts';
 import { convertQty, defaultUnitFor, stockOnHand, useFirstItems, type StockItem } from '../src/lib/kitchenStock.ts';
 import { dayLabelsFor } from '../src/lib/planningDays.ts';
 import { generatePlan, type PlannerInput } from '../src/lib/plannerEngine.ts';
@@ -72,7 +72,7 @@ test('kitchen stock is counted once: every stocked item is covered, none bought 
   const byName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
   const need = new Map<string, number>();
   for (const m of res.meals) {
-    const t = byName.get(m.name)!;
+    const t = recipeForMeal(m)!;
     const scale = m.servings / Math.max(1, t.baseServings);
     for (const ing of t.ingredients) {
       const q = convertQty(ing.itemName, ing.baseQty * scale, ing.unit, defaultUnitFor(ing.itemName)) ?? 0;

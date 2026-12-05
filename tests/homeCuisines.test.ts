@@ -62,16 +62,16 @@ const base: PlannerInput = {
   dietType: 'none', allergies: [], dislikes: [], pantryItems: [], includeLogisticsBuffer: true,
 };
 const share = (r: ReturnType<typeof generatePlan>, cuisine: string) => {
-  const by = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t.cuisine]));
-  return r.meals.filter((m) => by.get(m.name) === cuisine).length / r.meals.length;
+  const by = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.id, t.cuisine]));
+  return r.meals.filter((m) => by.get(m.recipeId!) === cuisine).length / r.meals.length;
 };
 
 test('with the toggle on, unchosen home cuisines are left out and the plan stays in budget', () => {
   for (const cuisine of ['Hausa', 'Igbo', 'Yoruba']) {
     const on = generatePlan({ ...base, preferCuisines: [cuisine] }, undefined, 'p');
-    const by = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t.cuisine]));
+    const by = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.id, t.cuisine]));
     const unchosen = on.meals.filter((m) => {
-      const tag = by.get(m.name);
+      const tag = by.get(m.recipeId!);
       return tag && tag !== cuisine;
     });
     if (on.cuisineNote) {
@@ -79,8 +79,9 @@ test('with the toggle on, unchosen home cuisines are left out and the plan stays
     } else {
       assert.equal(unchosen.length, 0, `${cuisine}: ${[...new Set(unchosen.map((m) => m.name))].join(', ')}`);
     }
-    // Repetition rules outrank cuisine preference, and the cheap protein dishes are general, so Igbo sits near an eighth at ₦150k.
-    assert.ok(share(on, cuisine) >= 0.12, `${cuisine}: ${share(on, cuisine)}`);
+    // Repetition rules and meat in every main outrank cuisine preference, and the cheap protein
+    // dishes are general, so at ₦150k Igbo dishes are a smaller share (most Igbo soups cost more).
+    assert.ok(share(on, cuisine) >= 0.07, `${cuisine}: ${share(on, cuisine)}`);
     assert.ok(on.plan.estimatedMaxTotal <= base.totalBudget);
     assert.equal(on.meals.length, 90);
   }

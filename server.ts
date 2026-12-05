@@ -4,7 +4,6 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chowieHealth, handleChowieChat } from './server/chowie.js';
-import { handleChowiePlan, MAX_CHOWIE_PLAN_BODY_BYTES } from './server/chowiePlan.js';
 import { handleDeleteAccount } from './server/account.js';
 import { extractClientIp, MAX_CHOWIE_BODY_BYTES } from './server/chowieSecurity.js';
 import { corsHeadersFor } from './server/cors.js';
@@ -99,32 +98,6 @@ async function startServer() {
         ip,
         body: req.body,
       });
-      res.setHeader('Cache-Control', 'no-store');
-      if (result.headers) {
-        for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
-      }
-      res.status(result.status).json(result.json);
-    }
-  );
-
-  app.post(
-    '/api/chowie/plan',
-    (req: Request, res: Response, next: NextFunction) => {
-      const ct = (req.headers['content-type'] || '').toLowerCase();
-      if (!ct.includes('application/json')) {
-        res.setHeader('Cache-Control', 'no-store');
-        res.status(415).json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Content-Type must be application/json.' });
-        return;
-      }
-      next();
-    },
-    express.json({ limit: MAX_CHOWIE_PLAN_BODY_BYTES }),
-    async (req: Request, res: Response) => {
-      const ip = extractClientIp(
-        (name) => req.headers[name.toLowerCase()],
-        req.socket.remoteAddress || req.ip || 'unknown'
-      );
-      const result = await handleChowiePlan({ authorization: req.headers.authorization, ip, body: req.body });
       res.setHeader('Cache-Control', 'no-store');
       if (result.headers) {
         for (const [k, v] of Object.entries(result.headers)) res.setHeader(k, v);
