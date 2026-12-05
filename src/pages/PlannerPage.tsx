@@ -125,7 +125,6 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
   const [focusMode, setFocusMode] = useState<'balanced' | 'stretch_budget' | 'high_protein'>('balanced');
   const [cookingStyle, setCookingStyle] = useState<CookingStyle>('all');
   const [includeLogisticsBuffer, setIncludeLogisticsBuffer] = useState(true);
-  const [letChowiePlan, setLetChowiePlan] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -306,7 +305,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         cookingStyle,
         includeLogisticsBuffer,
         preferCuisines,
-      }, { useChowie: letChowiePlan && !isGuest });
+      });
       navigate('/grocery-list');
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Could not save your plan. Please try again.');
@@ -619,24 +618,6 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
               </div>
             </div>
 
-            {!isGuest && (
-              <label className="flex items-start gap-3 p-3.5 rounded-2xl border border-[var(--ck-border)] bg-[var(--ck-surface)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={letChowiePlan}
-                  onChange={(e) => setLetChowiePlan(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-[var(--ck-primary)]"
-                />
-                <span className="text-xs leading-relaxed">
-                  <strong className="block text-[var(--ck-text)]">Let Chowie plan my meals</strong>
-                  <span className="text-[var(--ck-text-muted)]">
-                    Chowie picks a varied, balanced timetable that makes good use of your budget. ChowKart then builds the
-                    grocery list from market prices. If Chowie can&apos;t plan, the built-in planner takes over.
-                  </span>
-                </span>
-              </label>
-            )}
-
             <label className="flex items-start gap-3 p-3.5 rounded-2xl border border-[var(--ck-border)] bg-[var(--ck-surface)] cursor-pointer">
               <input
                 type="checkbox"
@@ -884,7 +865,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                 disabled={saving || preview.noCompatibleMeals || isEmptyPreview || !budget.isValid || !adultsField.isValid || !childrenField.isValid || !daysField.isValid}
                 className="ck-btn-lift w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px] disabled:opacity-60"
               >
-                <span>{saving ? (letChowiePlan && !isGuest ? 'Chowie is planning…' : 'Saving Plan…') : 'Save & Open Grocery List'}</span>
+                <span>{saving ? 'Saving Plan…' : 'Save & Open Grocery List'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
               {saveError && (

@@ -28,6 +28,7 @@ import type {
   MealTemplate,
 } from '../types/chowkart';
 import { FOOD_GROUPS, type FoodGroup } from './nutrition';
+import { withPortions } from './mealPortions';
 
 export type CatalogStatus = 'private' | 'submitted' | 'approved' | 'rejected';
 
@@ -275,6 +276,17 @@ export function applyCatalog(foodRows: CatalogFoodRow[], recipeRows: CatalogReci
 /** The recipe with this name, from the live catalogue. */
 export function findRecipe(name: string): MealTemplate | undefined {
   return SAMPLE_MEAL_TEMPLATES.find((t) => t.name === name);
+}
+
+/**
+ * The recipe a planned meal cooks, by its recipe id first (a meal's name can
+ * carry an added protein, e.g. "Rice & Beans + Chicken"), with the meal's
+ * protein portions applied.
+ */
+export function recipeForMeal(meal: { name: string; recipeId?: string | null; tags?: readonly string[] }): MealTemplate | undefined {
+  const base =
+    (meal.recipeId && SAMPLE_MEAL_TEMPLATES.find((t) => t.id === meal.recipeId)) || findRecipe(meal.name);
+  return base ? withPortions(base, meal.tags) : undefined;
 }
 
 /** Recipe ingredient amounts typed for a whole pot → per-serving amounts are baseQty / baseServings. */

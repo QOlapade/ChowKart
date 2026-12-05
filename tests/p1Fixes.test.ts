@@ -227,9 +227,9 @@ test('#17A: cookingStyle (quick / batch) and focusMode (stretch_budget) influenc
   );
 
   const quickCount = (res: typeof quick) =>
-    res.meals.filter((m) => (byName.get(m.name)?.prepMinutes ?? 35) <= 25).length;
+    res.meals.filter((m) => (SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId)?.prepMinutes ?? 35) <= 25).length;
   const batchCount = (res: typeof batch) =>
-    res.meals.filter((m) => Boolean(byName.get(m.name)?.batchFriendly)).length;
+    res.meals.filter((m) => Boolean(SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId)?.batchFriendly)).length;
 
   assert.ok(
     quickCount(quick) > quickCount(batch),

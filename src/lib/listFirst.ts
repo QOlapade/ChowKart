@@ -9,6 +9,7 @@ import type {
 import { isLimitedDish } from './healthConditions.js';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
 import { mealFamily, mealProtein } from './mealFamily.js';
+import { withPortions } from './mealPortions.js';
 import { describeMissingGroups, mealPlate, planBalance, type PlateGroup } from './nutrition.js';
 import {
   buildGroceryFromMeals,
@@ -1202,8 +1203,9 @@ export function annotateStockPantry(
   if (Object.keys(stockOnHand).length === 0) return;
   const needed = new Map<string, number>();
   for (const meal of meals) {
-    const t = (meal.recipeId && templateByName.get(meal.recipeId)) || templateByName.get(meal.name);
-    if (!t) continue;
+    const found = (meal.recipeId && templateByName.get(meal.recipeId)) || templateByName.get(meal.name);
+    if (!found) continue;
+    const t = withPortions(found, meal.tags);
     const scale = meal.servings / Math.max(1, t.baseServings);
     for (const ing of t.ingredients) needed.set(ing.itemName, (needed.get(ing.itemName) || 0) + ing.baseQty * scale);
   }
@@ -1214,7 +1216,12 @@ export function annotateStockPantry(
   const effectivePantry = [...pantryItems, ...covered];
   for (const meal of meals) {
     const t = (meal.recipeId && templateByName.get(meal.recipeId)) || templateByName.get(meal.name);
-    if (t) Object.assign(meal, mealFieldsFromTemplate(t, meal.servings, effectivePantry, marketId, allPrices));
+    if (t) {
+      Object.assign(meal, {
+        ...mealFieldsFromTemplate(t, meal.servings, effectivePantry, marketId, allPrices, meal.tags),
+        name: meal.name,
+      });
+    }
   }
 }
 

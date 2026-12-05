@@ -158,10 +158,11 @@ test('P0.3: 100%-stock-covered plan (₦0 needed) marks requestedPlanFits true w
     'p-zero'
   );
 
-  assert.equal(res.minimumBudgetNeeded, 0);
+  // Stock covers the staples; the small budget left goes on meat (Quadri, 5 Dec: stock savings go back into the plan).
+  assert.ok(res.minimumBudgetNeeded <= 2000);
   assert.equal(res.requestedPlanFits, true);
   assert.equal(res.budgetMessage, null);
-  assert.equal(res.groceryItems.length, 0);
+  assert.ok(res.plan.estimatedMaxTotal <= 2000);
   assert.equal(res.meals.length, 9);
 });
 

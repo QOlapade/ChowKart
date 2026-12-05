@@ -14,6 +14,8 @@ after(() => applyCatalog([], []));
 
 const byName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
 const familyOf = (name: string) => mealFamily(byName.get(name)!);
+/** The recipe a planned meal cooks (its name can carry an added protein, e.g. "… + Chicken"). */
+const recipeOf = (m: { name: string; recipeId?: string | null }) => SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId) ?? byName.get(m.name)!;
 
 const BEANS = [
   'Akara & Agege Bread',
@@ -58,9 +60,9 @@ test("Quadri's ₦100k Yoruba plan: at most one beans meal a day, within budget,
   const byDay = new Map<number, string[]>();
   assert.ok(r.plan.estimatedMaxTotal <= 100000, String(r.plan.estimatedMaxTotal));
   for (const m of r.meals) {
-    uses.set(m.name, (uses.get(m.name) || 0) + 1);
+    uses.set(recipeOf(m).name, (uses.get(recipeOf(m).name) || 0) + 1);
     const list = byDay.get(m.dayIndex) ?? [];
-    list.push(familyOf(m.name));
+    list.push(mealFamily(recipeOf(m)));
     byDay.set(m.dayIndex, list);
   }
   const over = [...uses].filter(([name, n]) => n > (staples.has(name) ? 10 : 7));
@@ -69,21 +71,21 @@ test("Quadri's ₦100k Yoruba plan: at most one beans meal a day, within budget,
     const beans = families.filter((f) => f === 'beans').length;
     assert.ok(beans <= 1, `day ${day + 1}: ${beans} beans meals`);
   }
-  assert.ok((r.meals.filter((m) => familyOf(m.name) === 'beans').length) <= 30);
+  assert.ok((r.meals.filter((m) => mealFamily(recipeOf(m)) === 'beans').length) <= 30);
 });
 
 test("Quadri's ₦100k plan: no staple three days running at a meal time, and lunch and dinner rarely share a protein", async () => {
   const { mealProtein } = await import('../src/lib/mealFamily.ts');
   const r = generatePlan(quadri, undefined, 'p');
   for (const p of ['Breakfast', 'Lunch', 'Dinner']) {
-    const seq = r.meals.filter((m) => m.period === p).sort((a, b) => a.dayIndex - b.dayIndex).map((m) => familyOf(m.name));
+    const seq = r.meals.filter((m) => m.period === p).sort((a, b) => a.dayIndex - b.dayIndex).map((m) => mealFamily(recipeOf(m)));
     for (let i = 2; i < seq.length; i++) assert.ok(!(seq[i] === seq[i - 1] && seq[i] === seq[i - 2]), `${p} day ${i + 1}: ${seq[i]} x3`);
   }
   let shared = 0;
   for (let d = 0; d < r.plan.durationDays; d++) {
     const l = r.meals.find((m) => m.dayIndex === d && m.period === 'Lunch');
     const n = r.meals.find((m) => m.dayIndex === d && m.period === 'Dinner');
-    if (l && n && mealProtein(byName.get(l.name)!) !== 'none' && mealProtein(byName.get(l.name)!) === mealProtein(byName.get(n.name)!)) shared++;
+    if (l && n && mealProtein(recipeOf(l)) !== 'none' && mealProtein(recipeOf(l)) === mealProtein(recipeOf(n))) shared++;
   }
   assert.ok(shared <= 3, `lunch and dinner share a protein on ${shared} days`);
 });

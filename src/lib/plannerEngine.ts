@@ -20,10 +20,12 @@ import type {
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
 import { cuisineFallbackNeeded, cuisineRestrictedPool, CUISINE_FALLBACK_NOTE } from './cuisines.js';
 import { planListFirst, type RelaxedRule } from './listFirst.js';
+import { planWithFoodEngine } from './foodEngine.js';
 import { clampPlanDays, formatDayCount } from './planningDays.js';
 import { checkMealSafety } from './dietarySafety.js';
 import { hasAvoidedFood, healthNote, healthTips } from './healthConditions.js';
 import { findBestMarketPrice, normalizeFoodKey } from './marketPrices.js';
+import { portionTagsOf, withPortions } from './mealPortions.js';
 
 export interface PlannerInput {
   userId: string;
@@ -294,16 +296,20 @@ export function mealFieldsFromTemplate(
   servings: number,
   pantryItems: string[],
   marketId: string,
-  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
+  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES,
+  /** Tags of the meal being re-priced: its protein portions (lib/mealPortions) are kept. */
+  keepTags: readonly string[] = []
 ) {
+  const portions = portionTagsOf(keepTags);
+  const cooked = withPortions(template, portions);
   return {
     name: template.name,
     recipeId: template.id,
     servings,
-    ingredients: template.ingredients.map((i) => i.itemName),
-    ...priceMealTemplate(template, servings, pantryItems, marketId, allPrices),
+    ingredients: cooked.ingredients.map((i) => i.itemName),
+    ...priceMealTemplate(cooked, servings, pantryItems, marketId, allPrices),
     cookingSteps: template.cookingSteps,
-    tags: mealTagsFor(template),
+    tags: [...mealTagsFor(template), ...portions],
   };
 }
 
@@ -446,8 +452,9 @@ export function buildGroceryFromMeals(
   >();
 
   for (const meal of meals) {
-    const template = (meal.recipeId && mealTemplatesMap.get(meal.recipeId)) || mealTemplatesMap.get(meal.name);
-    if (!template) continue;
+    const found = (meal.recipeId && mealTemplatesMap.get(meal.recipeId)) || mealTemplatesMap.get(meal.name);
+    if (!found) continue;
+    const template = withPortions(found, meal.tags);
     const scale = meal.servings / Math.max(1, template.baseServings);
     for (const ing of template.ingredients) {
       if (pantryLower.has(ing.itemName.toLowerCase())) continue;
@@ -637,9 +644,21 @@ export function generatePlan(
   const priced = allPrices ?? SAMPLE_MARKET_PRICES;
   const prefer = input.preferCuisines?.filter(Boolean) ?? [];
   const restrictedPool = cuisineRestrictedPool(compatibleMeals, prefer);
-  let result = planListFirst(input, priced, planId, dayLabels, requestedDays, restrictedPool);
-  let cuisineNote: string | null = null;
+  // The food engine first: a varied timetable with meat or fish in every main meal,
+  // sized to the budget. If even its cheapest version does not fit, the list-first
+  // planner shortens the plan instead.
+  const engine =
+    planWithFoodEngine(input, priced, planId, dayLabels, requestedDays, restrictedPool, SAMPLE_MEAL_TEMPLATES) ??
+    (restrictedPool !== compatibleMeals
+      ? planWithFoodEngine(input, priced, planId, dayLabels, requestedDays, compatibleMeals, SAMPLE_MEAL_TEMPLATES)
+      : null);
+  let result = engine ?? planListFirst(input, priced, planId, dayLabels, requestedDays, restrictedPool);
+  let cuisineNote: string | null =
+    engine && restrictedPool !== compatibleMeals && !engine.meals.every((m) => restrictedPool.some((t) => t.id === m.recipeId))
+      ? CUISINE_FALLBACK_NOTE
+      : null;
   if (
+    !engine &&
     prefer.length &&
     (result.meals.length === 0 || result.durationDays < requestedDays)
   ) {

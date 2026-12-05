@@ -20,7 +20,6 @@ import { preferredCuisines } from '../lib/cuisines';
 import { compareMeals } from '../lib/mealOrder';
 import { removeGroceryLine, replaceGroceryLine, updateGroceryLine } from '../lib/groceryEdits';
 import { mergeMarketPrices } from '../lib/marketPrices';
-import { planWithChowie } from '../lib/chowiePlanClient';
 import { useStock } from './StockContext';
 import {
   cacheMarketPricesOffline,
@@ -60,7 +59,7 @@ import { useAuth } from './AuthContext';
 import { useCatalog } from './CatalogContext';
 import { savedHealthConditions } from '../lib/healthConditions';
 import { recipeIndex } from '../lib/listNeeds';
-import { findRecipe } from '../lib/catalog';
+import { recipeForMeal } from '../lib/catalog';
 
 
 // ── Database helpers (Supabase) ────────────────────────────────────────────
@@ -153,15 +152,10 @@ interface PlanContextValue {
   undoLabel: string | null;
   planNotice: string | null;
   setActivePlanId: (planId: string) => void;
-  /** With `useChowie`, Chowie picks the meals (signed in and online), else the built-in planner does. */
-  createAndActivatePlan: (
-    input: Omit<PlannerInput, 'userId'>,
-    options?: { useChowie?: boolean }
-  ) => Promise<{
+  createAndActivatePlan: (input: Omit<PlannerInput, 'userId'>) => Promise<{
     plan: Plan;
     isOverBudget: boolean;
     overBudgetByMax: number;
-    plannedBy: 'chowie' | 'planner';
   }>;
   updateGroceryItem: (itemId: string, patch: Partial<GroceryItem>, undoDesc?: string) => Promise<void>;
   addCustomGroceryItem: (item: {
@@ -200,7 +194,7 @@ interface PlanContextValue {
 const PlanContext = createContext<PlanContextValue | null>(null);
 
 export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isGuest, profile, getIdToken } = useAuth();
+  const { user, isGuest, profile } = useAuth();
   const { stock, plannerStock, setQuantities, addFromPurchase, removeFromPurchase } = useStock();
   const isOnline = useOnlineStatus();
 
@@ -617,33 +611,12 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const createAndActivatePlan = useCallback(
-    async (input: Omit<PlannerInput, 'userId'>, options?: { useChowie?: boolean }) => {
+    async (input: Omit<PlannerInput, 'userId'>) => {
       const acctTicket = planGuardRef.current.captureAccount();
       const uid = user?.uid || 'guest';
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
-      const fullInput: PlannerInput = { ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid };
-      let generated: ReturnType<typeof generatePlan> | null = null;
-      let plannedBy: 'chowie' | 'planner' = 'planner';
-      let chowieFallback: string | null = null;
-      if (options?.useChowie && user && !isGuest && isOnline) {
-        const token = await getIdToken();
-        const outcome = token
-          ? await planWithChowie(fullInput, token, marketPrices)
-          : { ok: false as const, message: 'Sign in again to let Chowie plan.' };
-        if (outcome.ok) {
-          generated = outcome.result;
-          plannedBy = 'chowie';
-          setPlanNotice(outcome.note || null);
-        } else {
-          chowieFallback = `${outcome.message} ChowKart's planner made this plan instead.`;
-        }
-      }
-      if (!generated) {
-        generated = generatePlan(fullInput, marketPrices);
-        setPlanNotice(
-          [chowieFallback, generated.cuisineNote, generated.varietyNote, generated.healthNote].filter(Boolean).join(' ') || null
-        );
-      }
+      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid }, marketPrices);
+      setPlanNotice([generated.cuisineNote, generated.varietyNote, generated.healthNote].filter(Boolean).join(' ') || null);
       if (generated.noCompatibleMeals) {
         throw new Error(
           'No meals match your allergies, diet and dislikes yet. Please adjust your selections and try again.'
@@ -662,7 +635,6 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
             plan: generated.plan,
             isOverBudget: generated.isOverBudget,
             overBudgetByMax: generated.overBudgetByMax,
-            plannedBy,
           };
         }
         dataScopeRef.current = 'guest';
@@ -677,7 +649,6 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           plan: generated.plan,
           isOverBudget: generated.isOverBudget,
           overBudgetByMax: generated.overBudgetByMax,
-          plannedBy,
         };
       }
 
@@ -710,10 +681,9 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         plan: generated.plan,
         isOverBudget: generated.isOverBudget,
         overBudgetByMax: generated.overBudgetByMax,
-        plannedBy,
       };
     },
-    [getIdToken, isGuest, isOnline, marketPrices, plannerStock, profile, user]
+    [isGuest, marketPrices, plannerStock, profile, user]
   );
 
   const queueOfflineEdit = useCallback(
@@ -1091,7 +1061,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!activePlan || !meal || meal.cookedAt) return { missing: [] };
       const acctTicket = planGuardRef.current.captureAccount();
       const previousMeals = meals;
-      const template = findRecipe(meal.name);
+      const template = recipeForMeal(meal);
       if (!template) return { missing: [] };
       const pantryLower = new Set((activePlan.pantryItems || []).map((p) => p.toLowerCase()));
       const cooking = planCooking(stock, template, meal.servings);
@@ -1237,7 +1207,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const clamped = Math.max(1, Math.min(20, newServings));
       const nextMeals = meals.map((m) => {
         if (m.id !== mealId) return m;
-        const tpl = findRecipe(m.name);
+        const tpl = recipeForMeal(m);
         if (!tpl) return { ...m, servings: clamped };
         return {
           ...m,
@@ -1290,7 +1260,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           preferCuisines: preferredCuisines(profile),
           healthConditions: savedHealthConditions(profile),
           userId: activePlan.userId,
-          totalBudget: activePlan.totalBudget,
+          // One day's share of the budget, so the fresh day matches the rest of the plan.
+          totalBudget: Math.round(activePlan.totalBudget / Math.max(1, activePlan.durationDays)),
           durationDays: 1,
           selectedDays: [dayLabel],
           householdAdults: activePlan.householdAdults,
