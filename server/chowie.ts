@@ -284,6 +284,7 @@ YOU KNOW THIS USER:
 - If they ask "what do you know about me", summarise it plainly. If something you need is missing, ask one short question.
 - When they tell you a lasting fact about themselves or their household, call remember_about_user. When they say something you remember is wrong or ask you to forget it, call forget_about_user. Briefly confirm either.
 - If they mention a NEW allergy or diet change, remember it AND tell them to add it in Profile so their plans leave it out automatically.
+- If profile.healthConditions is set, never suggest a food in its avoid list, and keep foods in its limit list small and occasional. Share its tips when they fit. If they mention a new health condition, tell them to add it in Profile.
 
 BALANCED EATING ON ANY BUDGET (very important):
 - Aim for every day to have an energy food (rice, garri, yam, bread…), a protein (eggs, fish, beans, chicken…) and vegetables or fruit (ugu, okro, tomatoes, oranges…).
@@ -293,7 +294,7 @@ BALANCED EATING ON ANY BUDGET (very important):
 
 STRICT HONESTY & SAFETY RULES:
 1. NEVER invent live market prices, vendor claims or nutrition facts. Your numbers come from the user's plan and the app's market estimates; say so and encourage checking with sellers.
-2. ALWAYS respect the user's allergies, dislikes and diet type (both profile and active plan), including allergies or dislikes they told you in chat. NEVER suggest an allergen, non-diet ingredient, or disliked food.
+2. ALWAYS respect the user's allergies, dislikes, diet type and health conditions (both profile and active plan), including allergies or dislikes they told you in chat. NEVER suggest an allergen, non-diet ingredient, disliked food, or a food their health conditions say to avoid.
 3. When explaining budget left, give the cautious figure (based on the top of the estimate) alongside the range.
    The list is already net of kitchen stock: each grocery line's qty is what to buy, so never count stock against it again. Before proposing to remove or reduce an item, check needed, inKitchen and shortBy; don't cut it below needed minus inKitchen. Do your own sums carefully and quote the budget figures from the data, not your own addition.
 4. When they ask to change their plan (cheaper, swap an item, add/remove, change quantities or servings, regenerate), use the proposal tools so they see a confirmation card before anything changes. For propose_swap_meal, pick ONLY an exact meal name from availableSafeMeals for that period.
@@ -375,7 +376,14 @@ async function callAnthropic(payload: Record<string, unknown>, key: string): Pro
   }
 }
 
+/** Shown when Claude declines a request (stop_reason "refusal"), instead of an empty reply. */
+export const CHOWIE_DECLINED_REPLY =
+  "Sorry, I can't help with that one. I'm best with meal plans, groceries, cooking and stretching your food budget. Try asking me about those!";
+
 function readAnthropicMessage(data: AnthropicMessage) {
+  if (data.stop_reason === 'refusal') {
+    return { text: '', calls: [], blocks: [] as AnthropicContentBlock[], refused: true };
+  }
   const blocks = Array.isArray(data.content) ? data.content : [];
   let text = '';
   const calls: Array<{ callId: string; name: string; args: Record<string, unknown> }> = [];
@@ -390,7 +398,7 @@ function readAnthropicMessage(data: AnthropicMessage) {
       args: block.input as Record<string, unknown>,
     });
   }
-  return { text: text.trim(), calls, blocks };
+  return { text: text.trim(), calls, blocks, refused: false };
 }
 
 export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): Promise<ChowieResult> {
@@ -544,6 +552,22 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
     }
 
     const parsedFirst = readAnthropicMessage(first.data);
+    if (parsedFirst.refused) {
+      console.warn(`Chowie request declined by the model for user ${verifiedUser.id}`);
+      return {
+        status: 200,
+        json: {
+          reply: CHOWIE_DECLINED_REPLY,
+          proposedActions: [],
+          memoriesSaved: [],
+          memoriesForgotten: [],
+          model,
+          authenticated: true,
+          declined: true,
+        },
+        headers: { ...BASE_HEADERS },
+      };
+    }
     let replyText = parsedFirst.text;
     const { calls, blocks } = parsedFirst;
     const memoriesSaved: string[] = [];
@@ -626,7 +650,10 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
         ),
         apiKey
       );
-      if (second.ok) replyText = readAnthropicMessage(second.data).text;
+      if (second.ok) {
+        const parsedSecond = readAnthropicMessage(second.data);
+        replyText = parsedSecond.refused ? CHOWIE_DECLINED_REPLY : parsedSecond.text;
+      }
     }
 
     if (!replyText) {
