@@ -25,7 +25,7 @@ import { clampPlanDays, formatDayCount } from './planningDays.js';
 import { checkMealSafety } from './dietarySafety.js';
 import { hasAvoidedFood, healthNote, healthTips } from './healthConditions.js';
 import { findBestMarketPrice, normalizeFoodKey } from './marketPrices.js';
-import { portionTagsOf, withPortions } from './mealPortions.js';
+import { baseDishName, portionTagsOf, withPortions } from './mealPortions.js';
 
 export interface PlannerInput {
   userId: string;
@@ -452,7 +452,8 @@ export function buildGroceryFromMeals(
   >();
 
   for (const meal of meals) {
-    const found = (meal.recipeId && mealTemplatesMap.get(meal.recipeId)) || mealTemplatesMap.get(meal.name);
+    const found =
+      (meal.recipeId && mealTemplatesMap.get(meal.recipeId)) || mealTemplatesMap.get(meal.name) || mealTemplatesMap.get(baseDishName(meal.name));
     if (!found) continue;
     const template = withPortions(found, meal.tags);
     const scale = meal.servings / Math.max(1, template.baseServings);
@@ -666,7 +667,8 @@ export function generatePlan(
         minimumBudgetNeeded: needed,
         varietyNote:
           shorter.mainsWithMeat < mains.length
-            ? `${shorter.mainsWithMeat} of ${mains.length} lunches and dinners have meat or fish; the rest are beans, egg or meatless dishes.`
+            ? `${shorter.mainsWithMeat} of ${mains.length} lunches and dinners have meat or fish; the rest are beans, egg or meatless dishes` +
+              (shorter.relaxedRules.some((r) => r.rule === 'dish-caps') ? ', and some dishes repeat more than usual.' : '.')
             : shorter.varietyNote,
         budgetMessage:
           `The requested ${requestedDays}-day plan (breakfast, lunch and dinner each day) would need at least ${formatNaira(needed)} at sample prices (upper end of the range). ` +

@@ -138,3 +138,43 @@ test('a dish without its own meat gets a side, shown in its name', () => {
     assert.equal(readPortions(m.tags).length, 1);
   }
 });
+
+test('tight budgets: every day still has a protein, and lunch and dinner are different kinds of dish', async () => {
+  const { planBalance } = await import('../src/lib/nutrition.ts');
+  for (const totalBudget of [100_000, 120_000]) {
+    const r = generatePlan({ ...base, totalBudget, marketId: 'mkt_mile1_ph', pantryItems: ['Seasoning Cubes & Salt Pack', 'Rice (Local / Long Grain)'] }, undefined, 'plan_live');
+    const noProtein = planBalance(r.meals).filter((d) => d.missing.includes('protein'));
+    assert.deepEqual(noProtein.map((d) => d.dayLabel), [], `₦${totalBudget}`);
+    for (let d = 0; d < r.plan.durationDays; d += 1) {
+      const lunch = r.meals.find((m) => m.dayIndex === d && m.period === 'Lunch');
+      const dinner = r.meals.find((m) => m.dayIndex === d && m.period === 'Dinner');
+      if (lunch && dinner) assert.notEqual(mealFamily(recipeOf(lunch)), mealFamily(recipeOf(dinner)), `₦${totalBudget} day ${d + 1}: ${lunch.name} / ${dinner.name}`);
+    }
+  }
+});
+
+test('meals with a side still resolve to their recipe by name', async () => {
+  const { baseDishName } = await import('../src/lib/mealPortions.ts');
+  assert.equal(baseDishName('Plain Jollof Rice + Panla Fish'), 'Plain Jollof Rice');
+  assert.equal(baseDishName('Plain Jollof Rice'), 'Plain Jollof Rice');
+});
+
+test('₦20k, 1 adult, 7 days with oil and seasoning at home: a full week with meat or fish in every lunch and dinner', () => {
+  const r = generatePlan(
+    {
+      ...base,
+      totalBudget: 20_000,
+      durationDays: 7,
+      selectedDays: dayLabelsFor(7),
+      householdAdults: 1,
+      marketId: 'mkt_mile1_ph',
+      pantryItems: ['Red Palm Oil (75cl Bottle)', 'Groundnut / Vegetable Oil (75cl)', 'Seasoning Cubes & Salt Pack', 'Ground Crayfish'],
+    },
+    undefined,
+    'plan_x',
+  );
+  assert.equal(r.meals.length, 21);
+  assert.equal(mains(r.meals).filter(hasMeat).length, 14);
+  assert.ok(r.plan.estimatedMaxTotal <= 20_000);
+  assert.ok(!/the rest are beans/.test(r.varietyNote ?? ''), r.varietyNote ?? '');
+});

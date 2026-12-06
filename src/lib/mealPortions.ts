@@ -67,3 +67,8 @@ export function withPortions<T extends MealTemplate>(template: T, tags: readonly
   if (portionTagsOf(tags).length === 0) return template;
   return { ...template, ingredients: ingredientsWithPortions(template, tags) };
 }
+
+/** "Jollof Rice + Chicken" → "Jollof Rice": the recipe name behind a meal that carries a meat or fish side. */
+export function baseDishName(mealName: string): string {
+  return mealName.replace(/ \+ [^+]+$/, '');
+}
