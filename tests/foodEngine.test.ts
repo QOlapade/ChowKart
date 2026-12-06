@@ -158,3 +158,23 @@ test('meals with a side still resolve to their recipe by name', async () => {
   assert.equal(baseDishName('Plain Jollof Rice + Panla Fish'), 'Plain Jollof Rice');
   assert.equal(baseDishName('Plain Jollof Rice'), 'Plain Jollof Rice');
 });
+
+test('₦20k, 1 adult, 7 days with oil and seasoning at home: a full week with meat or fish in every lunch and dinner', () => {
+  const r = generatePlan(
+    {
+      ...base,
+      totalBudget: 20_000,
+      durationDays: 7,
+      selectedDays: dayLabelsFor(7),
+      householdAdults: 1,
+      marketId: 'mkt_mile1_ph',
+      pantryItems: ['Red Palm Oil (75cl Bottle)', 'Groundnut / Vegetable Oil (75cl)', 'Seasoning Cubes & Salt Pack', 'Ground Crayfish'],
+    },
+    undefined,
+    'plan_x',
+  );
+  assert.equal(r.meals.length, 21);
+  assert.equal(mains(r.meals).filter(hasMeat).length, 14);
+  assert.ok(r.plan.estimatedMaxTotal <= 20_000);
+  assert.ok(!/the rest are beans/.test(r.varietyNote ?? ''), r.varietyNote ?? '');
+});
