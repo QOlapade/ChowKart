@@ -714,7 +714,8 @@ export function planWithFoodEngine(
   const mainCount = days * 2;
   const planScore = (f: Fit) =>
     f.withMeat + new Set(f.meals.filter((m) => m.period !== 'Breakfast').map((m) => m.recipeId)).size * (mainCount / 14);
-  for (const { level, pools, shift = 0 } of fitting) {
+  // The four most varied rotations are enough; trying every one made plans slow to build on phones.
+  for (const { level, pools, shift = 0 } of fitting.slice(0, 4)) {
     let best = null as Fit | null;
     const rerolls = pools.mains === mains ? 4 : 2;
     for (let attempt = 0; attempt < 21 * rerolls; attempt += 1) {
@@ -730,6 +731,8 @@ export function planWithFoodEngine(
       }
     }
     if (best && (!fit || planScore(best) > planScore(fit))) fit = best;
+    // Later rotations are less varied, so once every main has meat none of them can do better.
+    if (fit && fit.withMeat >= mainCount) break;
   }
   if (!fit) {
     if (info) info.cheapest = cheapestVaried;

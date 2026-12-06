@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ChefHat, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
@@ -55,6 +56,8 @@ export const MealsPage: React.FC = () => {
   };
 
   const [activeDayIdx, setActiveDayIdx] = useState(0);
+  // Tailwind's lg breakpoint.
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [detailMeal, setDetailMeal] = useState<PlannedMeal | null>(null);
   const [replaceModalMeal, setReplaceModalMeal] = useState<{
     meal: PlannedMeal;
@@ -303,7 +306,9 @@ export const MealsPage: React.FC = () => {
 
       <DayBalanceStrip />
 
-      {/* Mobile Day Selector Tabs */}
+      {/* Mobile Day Selector Tabs. Only the layout on screen is rendered: rendering both
+          (one hidden by CSS) drew every meal card of the month on each tap and froze phones. */}
+      {!isDesktop && (
       <div className="lg:hidden space-y-4">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {days.map((d, idx) => (
@@ -348,7 +353,10 @@ export const MealsPage: React.FC = () => {
         </div>
       </div>
 
+      )}
+
       {/* Desktop Weekly Timetable Layout */}
+      {isDesktop && (
       <div className="hidden lg:block space-y-8">
         {days.map((dayLabel, dayIndex) => (
           <section key={`${dayLabel}_${dayIndex}`} className="space-y-3.5">
@@ -377,6 +385,7 @@ export const MealsPage: React.FC = () => {
           </section>
         ))}
       </div>
+      )}
 
       {/* Meal Details Modal */}
       {detailMeal && (

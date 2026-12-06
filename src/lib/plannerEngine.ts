@@ -333,17 +333,38 @@ export function isMealCompatible(
   return checkMealSafety(meal, { dietType, allergies, dislikes }).safe && !hasAvoidedFood(meal, healthConditions);
 }
 
+type ItemPrice = {
+  unitPriceMin: number;
+  unitPriceMax: number;
+  priceSource: MarketPrice['verificationStatus'];
+  priceUpdatedAt: string;
+};
+
+/**
+ * Price lookups repeat thousands of times while one plan is built, and each one scans the
+ * catalogue. generatePlan turns this cache on for the length of its (synchronous) run, so the
+ * catalogue and prices cannot change underneath it.
+ */
+let lookupCache: { prices: MarketPrice[]; map: Map<string, ItemPrice> } | null = null;
+
 export function lookupItemPrice(
   itemName: string,
   marketId: string,
   unit: string,
   allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
-): {
-  unitPriceMin: number;
-  unitPriceMax: number;
-  priceSource: MarketPrice['verificationStatus'];
-  priceUpdatedAt: string;
-} {
+): ItemPrice {
+  if (lookupCache && lookupCache.prices === allPrices) {
+    const key = `${itemName}\u0000${marketId}\u0000${unit}`;
+    const hit = lookupCache.map.get(key);
+    if (hit) return { ...hit };
+    const fresh = lookupItemPriceUncached(itemName, marketId, unit, allPrices);
+    lookupCache.map.set(key, fresh);
+    return { ...fresh };
+  }
+  return lookupItemPriceUncached(itemName, marketId, unit, allPrices);
+}
+
+function lookupItemPriceUncached(itemName: string, marketId: string, unit: string, allPrices: MarketPrice[]): ItemPrice {
   const targetName = normalizeFoodKey(itemName);
   const catalogItem = FOOD_CATALOG.find((f) => normalizeFoodKey(f.name) === targetName);
   const priceRecord = findBestMarketPrice(itemName, marketId, unit, allPrices);
@@ -585,6 +606,21 @@ export function generatePlan(
   allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES,
   planIdOverride?: string,
   markets: Market[] = SAMPLE_MARKETS
+): GeneratedPlanResult {
+  if (lookupCache) return generatePlanUncached(input, allPrices, planIdOverride, markets);
+  lookupCache = { prices: allPrices, map: new Map() };
+  try {
+    return generatePlanUncached(input, allPrices, planIdOverride, markets);
+  } finally {
+    lookupCache = null;
+  }
+}
+
+function generatePlanUncached(
+  input: PlannerInput,
+  allPrices: MarketPrice[],
+  planIdOverride: string | undefined,
+  markets: Market[]
 ): GeneratedPlanResult {
   const planId = planIdOverride || `plan_${Date.now()}`;
   const requestedDays = clampPlanDays(input.durationDays);
