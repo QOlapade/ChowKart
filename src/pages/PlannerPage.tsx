@@ -1,4 +1,5 @@
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useDebouncedValue } from '../hooks/useMediaQuery';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, LocateFixed, Plus, Sparkles, Tag } from 'lucide-react';
 import {
@@ -170,7 +171,9 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
       includeLogisticsBuffer,
     ]
   );
-  const deferredPreviewArgs = useDeferredValue(previewArgs);
+  // Building a plan takes a moment on phones, so the preview waits until typing pauses instead
+  // of rebuilding on every keystroke.
+  const deferredPreviewArgs = useDebouncedValue(previewArgs, 450);
 
   const preview = useMemo(() => {
     return generatePlan(
