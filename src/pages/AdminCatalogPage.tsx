@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, Trash2, X, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCatalog, type FoodDraft, type RecipeDraft } from '../context/CatalogContext';
+import { recipeQualityIssues } from '../lib/recipeQuality';
 import { FoodForm, RecipeForm, inputCls, type SaveAction } from '../components/CatalogForms';
 import { StatusBadge } from './MyFoodsPage';
 import {
@@ -190,6 +191,14 @@ export const AdminCatalogPage: React.FC = () => {
 
   const decide = async (kind: 'food' | 'recipe', row: CatalogFoodRow | CatalogRecipeRow, status: CatalogStatus) => {
     let note: string | undefined;
+    if (kind === 'recipe' && status === 'approved') {
+      const recipe = row as CatalogRecipeRow;
+      const issues = recipeQualityIssues(recipe);
+      if (issues.length) {
+        flash(`Cannot publish “${recipe.name}”: ${issues.map((issue) => issue.message).join(' ')}`);
+        return;
+      }
+    }
     if (status === 'rejected') {
       const typed = window.prompt('Tell the user why (they will see this note):', row.reviewNote || '');
       if (typed === null) return;
