@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, Trash2, X, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCatalog, type FoodDraft, type RecipeDraft } from '../context/CatalogContext';
@@ -86,7 +87,8 @@ export const AdminCatalogPage: React.FC = () => {
   const { user, isAdmin } = useAuth();
   const uid = user?.uid ?? null;
   const { foods, recipes, saveFood, saveRecipe, deleteFood, deleteRecipe, review, refresh } = useCatalog();
-  const [tab, setTab] = useState<Tab>('review');
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => searchParams.get('tab') === 'access' ? 'access' : 'review');
   const [authors, setAuthors] = useState<Record<string, Author>>({});
   const [query, setQuery] = useState('');
   const [editFood, setEditFood] = useState<CatalogFoodRow | 'new' | null>(null);
