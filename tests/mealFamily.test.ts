@@ -41,7 +41,7 @@ test('plain rice and jollof are one rice family; boiled yam without beans stays 
   assert.equal(familyOf('Plain Jollof Rice'), 'rice');
   assert.equal(familyOf('Boiled Yam & Pepper Sauce'), 'yam');
   assert.equal(familyOf('Bread & Tea'), 'bread');
-  assert.equal(familyOf('Soaked Garri, Groundnut & Sugar'), 'garri');
+  assert.equal(familyOf('Okro & Ugu Soup with Eba (Garri)'), 'swallow');
   assert.equal(familyOf('Pepper-Fried Spaghetti'), 'noodles');
 });
 

@@ -265,12 +265,22 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
                     )}
                     {isAdmin && (
                       <Link
-                        to="/admin/catalog"
+                        to="/admin/catalog?tab=access"
                         onClick={() => setAccountMenuOpen(false)}
                         className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
                       >
                         <BookOpen className="w-4 h-4 text-[var(--ck-depth)]" />
                         <span>Food & Recipe Catalogue</span>
+                      </Link>
+                    )}
+                    {isAdmin && (
+                      <Link
+                        to="/admin/catalog"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
+                      >
+                        <ShieldCheck className="w-4 h-4 text-[var(--ck-depth)]" />
+                        <span>Manage users & Admin access</span>
                       </Link>
                     )}
                     {isAdmin && (
@@ -363,7 +373,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
             )}
             {isAdmin && (
               <NavLink
-                to="/admin/catalog"
+                to="/admin/catalog?tab=access"
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
               >
@@ -379,6 +389,24 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
               >
                 <LifeBuoy className="w-4 h-4" />
                 <span>Support Inbox</span>
+              </NavLink>
+            )}
+            <NavLink
+              to="/contact"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
+            >
+              <LifeBuoy className="w-4 h-4" />
+              <span>Help & Support</span>
+            </NavLink>
+            {isAdmin && (
+              <NavLink
+                to="/admin/catalog"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Manage users & Admin access</span>
               </NavLink>
             )}
             {!isGuest && (

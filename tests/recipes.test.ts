@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { generatePlan, lookupItemPrice, roundPracticalQty } from '../src/lib/plannerEngine.ts';
+import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
+import { recipeQualityIssues } from '../src/lib/recipeQuality.ts';
+import { applyCatalog } from '../src/lib/catalog.ts';
 
 /** Grams (or ml) in one market unit; must match the comment above SAMPLE_MEAL_TEMPLATES. */
 const GRAMS: Record<string, number> = {
@@ -148,4 +151,50 @@ test('swallows (eba, semo, amala, fufu…) only at lunch, so never two heavy mea
   } finally {
     applyCatalog([], []);
   }
+});
+
+
+test('all built-in core and starter recipes pass the approved pairing standard', () => {
+  const starter = starterCatalogRows();
+  const recipes = [
+    ...SAMPLE_MEAL_TEMPLATES.map((recipe) => ({ name: recipe.name, ingredients: recipe.ingredients })),
+    ...starter.recipes.map((recipe) => ({ name: recipe.name, ingredients: recipe.ingredients })),
+  ];
+  const failures = recipes.flatMap((recipe) => recipeQualityIssues(recipe).map((issue) => recipe.name + ': ' + issue.code));
+  assert.deepEqual(failures, [], failures.join('\n'));
+});
+
+test('legacy invalid database recipes are excluded from the shared recipe catalogue', () => {
+  const starter = starterCatalogRows();
+  const invalid = {
+    ...starter.recipes[0],
+    id: '99999999-0000-4000-b000-000000000001',
+    name: 'Pap and boiled egg',
+    ingredients: [
+      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Eggs (Fresh Poultry)', baseQty: 1, unit: 'pieces' },
+    ],
+  };
+  applyCatalog([], [invalid]);
+  try {
+    assert.ok(!SAMPLE_MEAL_TEMPLATES.some((recipe) => recipe.name === invalid.name));
+  } finally {
+    applyCatalog([], []);
+  }
+});
+
+test('recipe quality blocks pap with separate egg, fruit or plantain, and garri with groundnut', () => {
+  const ingredients = (...itemName: string[]) => itemName.map((name) => ({ itemName: name, baseQty: 1, unit: 'pieces' }));
+  const pap = 'Ogi / Akamu (Fresh Pap Wrap)';
+  const egg = 'Eggs (Fresh Poultry)';
+  const garri = 'Garri (Ijebu / Yellow)';
+  const groundnut = 'Groundnut (Raw, Shelled)';
+  assert.ok(recipeQualityIssues({ name: 'Pap and egg', ingredients: ingredients(pap, egg) }).some((x) => x.code === 'pap-with-egg'));
+  assert.ok(recipeQualityIssues({ name: 'Pap and fruit', ingredients: ingredients(pap, 'Pawpaw') }).some((x) => x.code === 'pap-with-fruit'));
+  assert.deepEqual(recipeQualityIssues({ name: 'Pap and plantain', ingredients: ingredients(pap, 'Ripe Plantain') }), []);
+  assert.ok(recipeQualityIssues({ name: 'Soaked garri and groundnut', ingredients: ingredients(garri, groundnut) }).some((x) => x.code === 'garri-with-groundnut'));
+  assert.deepEqual(recipeQualityIssues({ name: 'Moi Moi & Hot Pap', ingredients: ingredients('Black-Eyed Beans (Drum)', egg, pap) }), []);
+  assert.ok(recipeQualityIssues({ name: 'Moi Moi with boiled egg and pap', ingredients: ingredients('Black-Eyed Beans (Drum)', egg, pap) }).some((x) => x.code === 'pap-with-egg'));
+  assert.deepEqual(recipeQualityIssues({ name: 'Akara & Pap', ingredients: ingredients('Black-Eyed Beans (Drum)', pap) }), []);
+  assert.deepEqual(recipeQualityIssues({ name: 'Okro soup and eba', ingredients: ingredients('Fresh Okro', garri, 'Fresh Catfish') }), []);
 });

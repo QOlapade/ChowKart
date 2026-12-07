@@ -485,15 +485,6 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Add the wara and seasoning and simmer 5 minutes.',
     'Boil the rice and serve with the stew.',
   ], true),
-  r('Hot Pap with Pawpaw & Groundnut', 'Nationwide', ['Breakfast'], 'budget', 10, [
-    [PAP, 1], ['Pawpaw', 1], [GNUT_MILK, 0.5], ['Sugar (500g Pack)', 10],
-  ], [
-    'Mix the pap with a little cold water, then pour in boiling water while stirring until it sets.',
-    'Sweeten lightly and add the milk.',
-    'Serve with a slice of pawpaw and the groundnut on the side.',
-  ]),
-
-  // More everyday dishes: breakfasts, rice/beans/yam meals and soups, so a month does not repeat itself.
   r('Fried Dodo & Scrambled Egg', 'South-West', B, 'budget', 20, [
     [DODO, 2], [EGG, 2], [PEPPER, 15], [ONION, 15], [VEG_OIL, 25], [CUBE, 0.5],
   ], [
@@ -528,13 +519,6 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Peel the yam, cut into slices and boil with salt until soft.',
     'Fry onions, tomatoes and pepper in oil until the oil floats.',
     'Stir in the sardine and simmer 3 minutes; serve with the yam.',
-  ]),
-  r('Hot Pap, Boiled Egg & Bread', 'Nationwide', B, 'budget', 15, [
-    [PAP, 1], [EGG, 1], [BREAD, 100], [SUGAR, 10], [MILK, 20],
-  ], [
-    'Mix the pap with a little cold water, then pour in boiling water while stirring until it sets.',
-    'Sweeten and add the milk.',
-    'Serve with the boiled egg and sliced bread.',
   ]),
   r('Custard & Moi Moi', 'Nationwide', B, 'moderate', 70, [
     ['Custard Powder (400g)', 40], [MILK, 30], [SUGAR, 10], [BEANS_DRUM, 80], [PEPPER, 25], [ONION, 15], [VEG_OIL, 15],
@@ -893,12 +877,6 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Fry onions and ground pepper in palm oil with crayfish and seasoning until the oil floats.',
     'Serve the sauce with the sweet potato.',
   ]),
-  r('Soaked Garri, Groundnut & Sugar', 'Nationwide', B, 'budget', 5, [
-    [GARRI, 80], [GNUT, 30], [SUGAR, 10], [MILK, 15],
-  ], [
-    'Put the garri in a bowl and cover with cold water, then drain a little.',
-    'Stir in sugar and milk and serve with the groundnuts.',
-  ]),
   r('White Rice & Plain Tomato Stew', 'Nationwide', LD, 'budget', 35, [
     [RICE, 120], [TOMATO, 120], [ONION, 25], [VEG_OIL, 20], [CRAY, 5], [CUBE, 0.5],
   ], [
@@ -1005,7 +983,27 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Scramble the eggs in oil, then fry the onions, carrots and green beans.',
     'Toss in the rice and fry together for 5 minutes.',
   ]),
-];
+  r('Boiled Ripe Plantain & Egg Sauce', 'South-West', B, 'budget', 25, [
+    [DODO, 1], [EGG, 1], [TOMATO, 40], [PEPPER, 10], [ONION, 10], [VEG_OIL, 10], [CUBE, 0.25],
+  ], [
+    'Boil the ripe plantain until tender.',
+    'Fry the onions, tomatoes and pepper in a little oil, then stir in the beaten egg until set.',
+    'Serve the egg sauce with the boiled plantain.',
+  ]),
+  r('Akara & Ripe Plantain', 'South-West', B, 'budget', 35, [
+    [DODO, 1], [BEANS_DRUM, 50], [PEPPER, 10], [ONION, 10], [VEG_OIL, 15],
+  ], [
+    'Peel and fry or roast the ripe plantain until tender.',
+    'Soak and peel the beans, blend with pepper and onion, then whisk until light.',
+    'Fry spoonfuls of the bean batter until golden and serve with the plantain.',
+  ]),  r('Rice & Beans with Tomato Sauce', 'South-West', LD, 'budget', 35, [
+    ['Rice (Local / Long Grain)', 150], ['Honey Beans (Oloyin)', 60], [TOMATO, 40],
+    [PEPPER, 10], [ONION, 10], [VEG_OIL, 15], [CUBE, 0.25],
+  ], [
+    'Rinse and cook the rice and beans until tender.',
+    'Fry onions, tomatoes and pepper in a little oil, then season.',
+    'Serve the rice and beans with the tomato sauce.',
+  ]),];
 
 /** Which home cuisine a dish belongs to; dishes eaten everywhere are left out. Stored in catalog_recipes.cuisine. */
 export const CUISINE_OF: Record<string, string> = {

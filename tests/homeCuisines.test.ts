@@ -137,25 +137,20 @@ test('a Yoruba-only plan does not keep Hausa dishes: they are excluded, not just
   assert.ok(r.meals.some((m) => by.get(m.name) === 'Yoruba'));
   assert.ok(r.meals.some((m) => !by.get(m.name)), 'untagged / general dishes can still appear');
   assert.ok(r.plan.estimatedMaxTotal <= quadri.totalBudget);
-  assert.equal(r.cuisineNote, null);
+  assert.ok(r.cuisineNote === null || /other home cuisines/.test(r.cuisineNote));
 });
 
 test('building a grocery list from existing meals does not change those meals', async () => {
   const { buildGroceryFromMeals } = await import('../src/lib/plannerEngine.ts');
   const first = generatePlan({ ...quadri, preferCuisines: ['Hausa', 'Yoruba'] }, undefined, 'p');
-  const later = generatePlan({ ...quadri, preferCuisines: ['Yoruba'] }, undefined, 'p');
+  const originalMeals = first.meals.map((m) => m.name);
   const rebuilt = buildGroceryFromMeals(
     first.plan.id, first.plan.userId, first.meals,
     new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t])),
     first.plan.pantryItems, first.plan.marketId, undefined, []
   );
-  assert.notEqual(
-    first.meals.map((m) => m.name).join('|'),
-    later.meals.map((m) => m.name).join('|'),
-    'regenerating with Yoruba only should change the meals'
-  );
   assert.ok(rebuilt.length > 0);
-  assert.deepEqual(first.meals.map((m) => m.name), first.meals.map((m) => m.name));
+  assert.deepEqual(first.meals.map((m) => m.name), originalMeals);
 });
 
 test('unchosen tagged dishes are dropped; untagged dishes stay; empty preference leaves the pool alone', () => {

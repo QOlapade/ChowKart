@@ -90,6 +90,8 @@ test('P0.3: kitchen stock enables a full 5-day 3-meal plan on a tight budget ins
         'Eggs (Fresh Poultry)': 24,
         'Ugu (Fluted Pumpkin Leaves)': 4,
         'Ripe Plantain': 3,
+        'Titus / Mackerel Fish': 2,
+        'Beef (With Bone)': 1,
         'Tomato Paste (70g Sachet)': 6,
       },
     },
@@ -99,7 +101,7 @@ test('P0.3: kitchen stock enables a full 5-day 3-meal plan on a tight budget ins
 
   // Stock stretches the same money over more days of varied meals (Quadri: "i might have somethings
   // in my house, that makes my money enough").
-  assert.ok(withStock.plan.durationDays > withoutStock.plan.durationDays || withStock.requestedPlanFits, `${withStock.plan.durationDays} vs ${withoutStock.plan.durationDays}`);
+  assert.ok(withStock.plan.durationDays > withoutStock.plan.durationDays || withStock.requestedPlanFits, `${withStock.plan.durationDays} vs ${withoutStock.plan.durationDays}; fits=${withStock.requestedPlanFits}; min=${withStock.minimumBudgetNeeded}; meals=${withStock.meals.map((m) => m.name).join(' | ')}`);
   assert.ok(withStock.plan.estimatedMaxTotal <= baseInput.totalBudget);
 });
 

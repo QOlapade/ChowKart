@@ -117,15 +117,12 @@ test('the migration renames in place and adds siblings; it never deletes', async
   assert.equal((await db.query('select 1 from public.plans where market_id = $1', ['mkt_mile1_ph'])).rows.length, 1);
 });
 
-test('Sweet Oranges and Watermelon Slice are two foods, and the ogi recipe uses oranges only', () => {
+test('Sweet Oranges and Watermelon Slice remain separate catalogue foods', () => {
   const names = FOOD_CATALOG.map((f) => f.name);
   assert.ok(names.includes('Sweet Oranges'));
   assert.ok(names.includes('Watermelon Slice'));
   assert.ok(!names.some((n) => n.includes('Sweet Oranges /')));
-  const ogi = SAMPLE_MEAL_TEMPLATES.find((t) => t.name === 'Warm Ogi & Fresh Sweet Oranges')!;
-  const items = ogi.ingredients.map((i) => i.itemName);
-  assert.ok(items.includes('Sweet Oranges'));
-  assert.ok(!items.includes('Watermelon Slice'));
+  assert.ok(!SAMPLE_MEAL_TEMPLATES.some((recipe) => recipe.ingredients.some((i) => /pap|ogi|akamu/i.test(i.itemName)) && recipe.ingredients.some((i) => /orange|pawpaw|banana|watermelon/i.test(i.itemName))));
   for (const food of ['Sweet Oranges', 'Watermelon Slice']) {
     assert.ok(SAMPLE_MARKET_PRICES.some((p) => p.foodItemName === food), food);
   }

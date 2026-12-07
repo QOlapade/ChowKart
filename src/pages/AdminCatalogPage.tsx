@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, Trash2, X } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, Trash2, X, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCatalog, type FoodDraft, type RecipeDraft } from '../context/CatalogContext';
+import { recipeQualityIssues } from '../lib/recipeQuality';
 import { FoodForm, RecipeForm, inputCls, type SaveAction } from '../components/CatalogForms';
 import { StatusBadge } from './MyFoodsPage';
 import {
@@ -86,7 +88,8 @@ export const AdminCatalogPage: React.FC = () => {
   const { user, isAdmin } = useAuth();
   const uid = user?.uid ?? null;
   const { foods, recipes, saveFood, saveRecipe, deleteFood, deleteRecipe, review, refresh } = useCatalog();
-  const [tab, setTab] = useState<Tab>('review');
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => searchParams.get('tab') === 'access' ? 'access' : 'review');
   const [authors, setAuthors] = useState<Record<string, Author>>({});
   const [query, setQuery] = useState('');
   const [editFood, setEditFood] = useState<CatalogFoodRow | 'new' | null>(null);
@@ -188,6 +191,14 @@ export const AdminCatalogPage: React.FC = () => {
 
   const decide = async (kind: 'food' | 'recipe', row: CatalogFoodRow | CatalogRecipeRow, status: CatalogStatus) => {
     let note: string | undefined;
+    if (kind === 'recipe' && status === 'approved') {
+      const recipe = row as CatalogRecipeRow;
+      const issues = recipeQualityIssues(recipe);
+      if (issues.length) {
+        flash(`Cannot publish “${recipe.name}”: ${issues.map((issue) => issue.message).join(' ')}`);
+        return;
+      }
+    }
     if (status === 'rejected') {
       const typed = window.prompt('Tell the user why (they will see this note):', row.reviewNote || '');
       if (typed === null) return;
@@ -270,6 +281,15 @@ export const AdminCatalogPage: React.FC = () => {
         <StatusBadge status={row.status} />
       </div>
       {kind === 'recipe' && <MealThumb src={(row as CatalogRecipeRow).imageUrl} />}
+      {kind === 'recipe' && (() => {
+        const issues = recipeQualityIssues(row as CatalogRecipeRow);
+        return issues.length > 0 ? (
+          <div role="alert" className="rounded-xl border border-[var(--ck-danger)] bg-[var(--ck-danger-bg)] p-3 text-xs space-y-1">
+            <p className="font-semibold">Recipe quality review required</p>
+            {issues.map((issue) => <p key={issue.code}>{issue.message}</p>)}
+          </div>
+        ) : null;
+      })()}
       {kind === 'food' ? (
         <p className="text-xs text-[var(--ck-text-muted)]">
           {(row as CatalogFoodRow).category} · sold by the {(row as CatalogFoodRow).defaultUnit}
@@ -324,7 +344,12 @@ export const AdminCatalogPage: React.FC = () => {
             {foods.filter((f) => f.status === 'approved').length + coreFoodList.length} foods · {publishedRecipesCount + coreList.length} recipes · {submitted.length} waiting for review
           </p>
         </div>
-        <button type="button" onClick={() => void refresh()} className="px-3 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[40px]">Refresh</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => { setTab('access'); setEditFood(null); setEditRecipe(null); }} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[40px]">
+            <ShieldCheck className="w-4 h-4" /> Manage users & Admin access
+          </button>
+          <button type="button" onClick={() => void refresh()} className="px-3 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[40px]">Refresh</button>
+        </div>
       </header>
 
       {message && <p role="status" className="rounded-xl bg-[var(--ck-surface)] border border-[var(--ck-border)] px-4 py-3 text-sm">{message}</p>}
@@ -416,6 +441,12 @@ export const AdminCatalogPage: React.FC = () => {
                   <h3 className="font-semibold">{t.name}</h3>
                   <MealThumb src={t.imagePath} />
                   <p className="text-xs text-[var(--ck-text-muted)]">{t.periods.join(' · ')} · {t.ingredients.length} ingredients</p>
+                  {recipeQualityIssues(t).length > 0 && (
+                    <div role="alert" className="rounded-xl border border-[var(--ck-danger)] bg-[var(--ck-danger-bg)] p-3 text-xs space-y-1">
+                      <p className="font-semibold">Recipe quality review required</p>
+                      {recipeQualityIssues(t).map((issue) => <p key={issue.code}>{issue.message}</p>)}
+                    </div>
+                  )}
                   <button type="button" onClick={() => setEditRecipe(coreAsRow(t))} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]">
                     <Pencil className="w-3.5 h-3.5" /> Edit
                   </button>
