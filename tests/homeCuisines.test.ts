@@ -143,7 +143,6 @@ test('a Yoruba-only plan does not keep Hausa dishes: they are excluded, not just
 test('building a grocery list from existing meals does not change those meals', async () => {
   const { buildGroceryFromMeals } = await import('../src/lib/plannerEngine.ts');
   const first = generatePlan({ ...quadri, preferCuisines: ['Hausa', 'Yoruba'] }, undefined, 'p');
-  const later = generatePlan({ ...quadri, preferCuisines: ['Yoruba'] }, undefined, 'p');
   const rebuilt = buildGroceryFromMeals(
     first.plan.id, first.plan.userId, first.meals,
     new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t])),
