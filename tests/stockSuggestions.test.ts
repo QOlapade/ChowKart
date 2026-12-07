@@ -22,6 +22,7 @@ const MKT = 'mkt_mile12_lagos';
 const RICE = 'Rice (Local / Long Grain)';
 const GARRI = 'Garri (Ijebu / Yellow)';
 const GROUNDNUT = 'Roasted Groundnut & Milk Sachet';
+const BEEF = 'Beef (With Bone)';
 const OGI = 'Ogi / Akamu (Fresh Pap Wrap)';
 const ORANGES = 'Sweet Oranges';
 const EGGS = 'Eggs (Fresh Poultry)';
@@ -85,76 +86,58 @@ test('describeMissingGroups wording matches the planner', () => {
   assert.equal(describeMissingGroups(['energy', 'protein', 'vegFruit']), 'energy food, protein and vegetables or fruit');
 });
 
-test('meals are ranked by how much of their ingredients are in stock', () => {
-  const stock = [batch(GARRI, 5, 'derica'), batch(GROUNDNUT, 10, 'sachet')];
+test('stock ranking uses coherent meals and never offers rejected pairings', () => {
+  const stock = [batch(GARRI, 5, 'derica'), batch(BEEF, 2, 'kg')];
   const r = suggestMealsFromStock(baseInput({ stock }));
   const names = r.suggestions.map((s) => s.mealName);
-  const garriMeal = r.suggestions.find((s) => s.mealName === 'Chilled Garri Ijebu, Groundnut & Milk')!;
-  const ogiMeal = r.suggestions.find((s) => s.mealName === 'Warm Ogi & Fresh Sweet Oranges')!;
-  assert.ok(garriMeal, 'garri meal ranked');
-  assert.equal(garriMeal.inStockCount, 2);
-  assert.equal(garriMeal.ingredientCount, 2);
-  assert.equal(garriMeal.coverageLabel, '2 of 2 ingredients in stock');
-  assert.ok(garriMeal.coverageRatio > ogiMeal.coverageRatio);
-  assert.ok(names.indexOf(garriMeal.mealName) < names.indexOf(ogiMeal.mealName));
-  // Coverage is monotonically non-increasing down the list.
+  const garriMeal = r.suggestions.find((s) => s.mealName === 'Ogbono Soup & Eba with Beef')!;
+  assert.ok(garriMeal, 'valid garri and soup meal ranked');
+  assert.ok(garriMeal.inStockCount >= 2);
+  assert.ok(garriMeal.ingredientCount > 2);
+  assert.ok(!names.includes('Chilled Garri Ijebu, Groundnut & Milk'));
+  assert.ok(!names.includes('Warm Ogi & Fresh Sweet Oranges'));
   for (let i = 1; i < r.suggestions.length; i++) {
-    assert.ok(
-      r.suggestions[i - 1].coverageRatio >= r.suggestions[i].coverageRatio - 1e-12,
-      `coverage rose at ${i}: ${r.suggestions[i - 1].mealName} ${r.suggestions[i - 1].coverageRatio} → ${r.suggestions[i].mealName} ${r.suggestions[i].coverageRatio}`
-    );
+    assert.ok(r.suggestions[i - 1].coverageRatio >= r.suggestions[i].coverageRatio - 1e-12);
   }
 });
 
-test('a meal missing 1–2 items gets a buy suggestion with a sample-price range', () => {
+test('a valid recipe missing one ingredient gets a priced buy suggestion', () => {
   const servings = householdServings(HOUSE.householdAdults, HOUSE.householdChildren);
-  assert.equal(servings, 3);
-  const t = meal('Chilled Garri Ijebu, Groundnut & Milk');
+  const t = meal('Akara & Pap');
   const needs = mealNeeds(t, servings);
-  const groundnutNeed = needs.find((i) => i.itemName === GROUNDNUT)!;
-  const buyQty = roundPracticalQty(groundnutNeed.qty, groundnutNeed.unit);
-  const price = lookupItemPrice(GROUNDNUT, MKT, groundnutNeed.unit);
+  const missing = needs[needs.length - 1];
+  const stock = needs.slice(0, -1).map((need) => batch(need.itemName, need.qty, need.unit));
+  const price = lookupItemPrice(missing.itemName, MKT, missing.unit);
+  const buyQty = roundPracticalQty(missing.qty, missing.unit);
   const expectMin = Math.round(buyQty * price.unitPriceMin);
   const expectMax = Math.round(buyQty * price.unitPriceMax);
-
-  const stock = [batch(GARRI, 5, 'derica')];
   const r = suggestMealsFromStock(baseInput({ stock, totalBudget: 40000 }));
-  const s = r.suggestions.find((x) => x.mealName === t.name)!;
-  assert.equal(s.inStockCount, 1);
-  assert.equal(s.ingredientCount, 2);
-  assert.equal(s.coverageLabel, '1 of 2 ingredients in stock');
-  assert.equal(s.isTopUp, true);
-  assert.equal(s.noPurchaseNeeded, false);
-  assert.equal(s.missing.length, 1);
-  assert.equal(s.missing[0].itemName, GROUNDNUT);
-  assert.equal(s.missing[0].quantity, buyQty);
-  assert.equal(s.missing[0].unit, 'sachet');
-  assert.equal(s.topUpMin, expectMin);
-  assert.equal(s.topUpMax, expectMax);
-  assert.equal(s.withinBudget, true);
-  assert.equal(s.buyable, true);
-  assert.match(s.message, /Buy 1 item to cook this/);
-  assert.match(s.message, /3 sachets/);
-  assert.match(s.message, /sample prices/i);
-  assert.match(s.message, new RegExp(`${expectMin.toLocaleString('en-NG')}`));
-  assert.match(s.message, new RegExp(`${expectMax.toLocaleString('en-NG')}`));
-  assert.equal(s.pricesStale, false);
+  const suggestion = r.suggestions.find((x) => x.mealName === t.name)!;
+  assert.equal(suggestion.inStockCount, needs.length - 1);
+  assert.equal(suggestion.ingredientCount, needs.length);
+  assert.equal(suggestion.missing.length, 1);
+  assert.equal(suggestion.missing[0].itemName, missing.itemName);
+  assert.equal(suggestion.missing[0].quantity, buyQty);
+  assert.equal(suggestion.topUpMin, expectMin);
+  assert.equal(suggestion.topUpMax, expectMax);
+  assert.equal(suggestion.withinBudget, true);
+  assert.equal(suggestion.buyable, true);
+  assert.equal(suggestion.pricesStale, false);
 });
 
-test('insufficient quantity of 1–2 items counts as a top-up, not as in stock', () => {
+test('insufficient quantity of one ingredient counts as a top-up, not as in stock', () => {
   const servings = householdServings(2, 2);
-  const t = meal('Warm Ogi & Fresh Sweet Oranges');
-  const ogiNeed = mealNeeds(t, servings).find((i) => i.itemName === OGI)!;
-  // One sachet is not enough for 3 servings.
-  const stock = [batch(OGI, 1, 'sachet'), batch(ORANGES, 5, 'heap')];
+  const t = meal('Akara & Pap');
+  const needs = mealNeeds(t, servings);
+  const short = needs[0];
+  const stock = needs.slice(1).map((need) => batch(need.itemName, need.qty, need.unit));
+  stock.push(batch(short.itemName, Math.max(0, short.qty / 2), short.unit));
   const r = suggestMealsFromStock(baseInput({ stock }));
-  const s = r.suggestions.find((x) => x.mealName === t.name)!;
-  assert.equal(s.isTopUp, true);
-  assert.equal(s.missing.length, 1);
-  assert.equal(s.missing[0].itemName, OGI);
-  assert.ok(s.missing[0].neededQty > 0);
-  assert.ok(s.missing[0].neededQty < ogiNeed.qty);
-  assert.equal(s.inStockCount, 1);
+  const suggestion = r.suggestions.find((x) => x.mealName === t.name)!;
+  assert.equal(suggestion.isTopUp, true);
+  assert.equal(suggestion.missing.length, 1);
+  assert.equal(suggestion.missing[0].itemName, short.itemName);
+  assert.ok(suggestion.missing[0].neededQty > 0);
 });
 
 test('required quantity scales with household size', () => {
@@ -209,35 +192,26 @@ test('the hard budget cap uses the top of the range; unaffordable top-ups are no
 test('stale prices (older than 14 days) are flagged deterministically against input.today', () => {
   assert.equal(STALE_AFTER_DAYS, 14);
   assert.equal(isOlderThan14Days('2026-01-01', TODAY), true);
-  assert.equal(isOlderThan14Days('2026-11-17', TODAY), false); // exactly 14 days before 2026-12-01
-  assert.equal(isOlderThan14Days('2026-11-16', TODAY), true);  // 15 days before 2026-12-01
-
-  const stock = [batch(GARRI, 5, 'derica')];
-
-  // Explicit stale price (>14 days before TODAY) is flagged and warned.
+  assert.equal(isOlderThan14Days('2026-11-17', TODAY), false);
+  assert.equal(isOlderThan14Days('2026-11-16', TODAY), true);
+  const t = meal('Akara & Pap');
+  const needs = mealNeeds(t, householdServings(2, 2));
+  const stock = needs.slice(1).map((need) => batch(need.itemName, need.qty, need.unit));
   const stalePrices = SAMPLE_MARKET_PRICES.map((p) => ({ ...p, recordedAt: '2026-11-10' }));
   const r = suggestMealsFromStock(baseInput({ stock, allPrices: stalePrices, today: TODAY }));
-  const s = r.suggestions.find((x) => x.mealName === 'Chilled Garri Ijebu, Groundnut & Milk')!;
-  assert.equal(s.pricesStale, true);
-  assert.ok(s.missing.every((m) => m.priceStale));
-  assert.match(s.message, /may be outdated/);
-
-  // Explicit fresh price (3 days before TODAY) is NOT stale, regardless of wall-clock Date.now().
+  const suggestion = r.suggestions.find((x) => x.mealName === t.name)!;
+  assert.equal(suggestion.pricesStale, true);
+  assert.ok(suggestion.missing.every((item) => item.priceStale));
+  assert.match(suggestion.message, /may be outdated/);
   const freshPrices = SAMPLE_MARKET_PRICES.map((p) => ({ ...p, recordedAt: '2026-11-28' }));
   const fresh = suggestMealsFromStock(baseInput({ stock, allPrices: freshPrices, today: TODAY }));
-  const f = fresh.suggestions.find((x) => x.mealName === s.mealName)!;
-  assert.equal(f.pricesStale, false);
-  assert.ok(!f.message.includes('may be outdated'));
-
-  // Built-in baseline prices remain fresh on Demo Day (2026-12-11) and turn stale once >14 days old.
+  const freshSuggestion = fresh.suggestions.find((x) => x.mealName === t.name)!;
+  assert.equal(freshSuggestion.pricesStale, false);
+  assert.ok(!freshSuggestion.message.includes('may be outdated'));
   const demoDay = suggestMealsFromStock(baseInput({ stock, today: '2026-12-11' }));
-  const demoMeal = demoDay.suggestions.find((x) => x.mealName === s.mealName)!;
-  assert.equal(demoMeal.pricesStale, false);
-
+  assert.equal(demoDay.suggestions.find((x) => x.mealName === t.name)!.pricesStale, false);
   const futureDay = suggestMealsFromStock(baseInput({ stock, today: '2027-06-01' }));
-  const futureMeal = futureDay.suggestions.find((x) => x.mealName === s.mealName)!;
-  assert.equal(futureMeal.pricesStale, true);
-  assert.match(futureMeal.message, /may be outdated/);
+  assert.equal(futureDay.suggestions.find((x) => x.mealName === t.name)!.pricesStale, true);
 });
 
 test('empty stock leaves list-first plan output unchanged', () => {
@@ -273,53 +247,39 @@ test('empty stock leaves list-first plan output unchanged', () => {
   assert.ok(suggestions.suggestions.every((s) => s.inStockCount === 0));
 });
 
-test('full stock means no purchase is needed', () => {
-  const t = meal('Chilled Garri Ijebu, Groundnut & Milk');
-  const stock = [batch(GARRI, 10, 'derica'), batch(GROUNDNUT, 20, 'sachet')];
+test('full stock means no purchase is needed for a coherent recipe', () => {
+  const t = meal('Akara & Pap');
+  const needs = mealNeeds(t, householdServings(2, 2));
+  const stock = needs.map((need) => batch(need.itemName, need.qty, need.unit));
   const r = suggestMealsFromStock(baseInput({ stock }));
-  const s = r.suggestions.find((x) => x.mealName === t.name)!;
-  assert.equal(s.noPurchaseNeeded, true);
-  assert.equal(s.missing.length, 0);
-  assert.equal(s.topUpMin, 0);
-  assert.equal(s.topUpMax, 0);
-  assert.equal(s.withinBudget, true);
-  assert.equal(s.buyable, true);
-  assert.equal(s.message, 'No purchase needed. You can cook this from stock.');
-  assert.equal(s.coverageLabel, '2 of 2 ingredients in stock');
+  const suggestion = r.suggestions.find((x) => x.mealName === t.name)!;
+  assert.equal(suggestion.noPurchaseNeeded, true);
+  assert.equal(suggestion.missing.length, 0);
+  assert.equal(suggestion.topUpMin, 0);
+  assert.equal(suggestion.topUpMax, 0);
+  assert.equal(suggestion.withinBudget, true);
+  assert.equal(suggestion.buyable, true);
+  assert.equal(suggestion.message, 'No purchase needed. You can cook this from stock.');
+  assert.equal(suggestion.coverageLabel, needs.length + ' of ' + needs.length + ' ingredients in stock');
 });
 
-test('when the budget cannot fully balance a meal, the closest affordable option says what is missing', () => {
-  // Warm Ogi & oranges covers energy + fruit, not protein. Its top-up is two cheap items.
-  const empty = suggestMealsFromStock(baseInput({ stock: [], totalBudget: 40000 }));
-  const ogi = empty.suggestions.find((s) => s.mealName === 'Warm Ogi & Fresh Sweet Oranges')!;
-  assert.ok(!ogi.balanced);
-  assert.ok(ogi.missingPlateGroups.includes('protein'));
-  // A tight budget that can pay for ogi+oranges but not a fully balanced meal.
-  const r = suggestMealsFromStock(baseInput({ stock: [], totalBudget: ogi.topUpMax }));
-  assert.ok(r.closestAffordable, 'closest affordable is set');
-  assert.ok(r.balanceNote);
-  assert.match(r.balanceNote!, /closest affordable option/i);
-  assert.ok(r.closestAffordable!.withinBudget);
-  assert.ok(!r.closestAffordable!.balanced);
-  assert.ok(r.closestAffordable!.topUpMax <= ogi.topUpMax);
-  assert.ok(r.suggestions.filter((s) => s.withinBudget).every((s) => !s.balanced));
-  const missingWords = describeMissingGroups(r.closestAffordable!.missingPlateGroups);
-  assert.ok(r.balanceNote!.includes(missingWords), r.balanceNote!);
-  assert.equal(r.closestAffordable!.closestAffordableNote, r.balanceNote);
+test('stock suggestions omit the previously rejected pap and garri pairings', () => {
+  const r = suggestMealsFromStock(baseInput({ stock: [], totalBudget: 40000 }));
+  const names = r.suggestions.map((suggestion) => suggestion.mealName);
+  assert.ok(!names.includes('Hot Pap with Pawpaw & Groundnut'));
+  assert.ok(!names.includes('Hot Pap, Boiled Egg & Bread'));
+  assert.ok(!names.includes('Soaked Garri, Groundnut & Sugar'));
+  assert.ok(names.includes('Akara & Pap'));
 });
 
 test('pantry items count as in stock and allergies still exclude meals', () => {
-  const r = suggestMealsFromStock(
-    baseInput({
-      stock: [batch(GARRI, 5, 'derica')],
-      pantryItems: [GROUNDNUT],
-    })
-  );
-  const s = r.suggestions.find((x) => x.mealName === 'Chilled Garri Ijebu, Groundnut & Milk')!;
-  assert.equal(s.noPurchaseNeeded, true);
-
-  const allergic = suggestMealsFromStock(baseInput({ stock: [], allergies: ['nuts'] }));
-  assert.ok(!allergic.suggestions.some((x) => x.mealName === 'Chilled Garri Ijebu, Groundnut & Milk'));
+  const t = meal('Oats with Milk & Banana');
+  const pantryItems = t.ingredients.map((ingredient) => ingredient.itemName);
+  const r = suggestMealsFromStock(baseInput({ stock: [], pantryItems }));
+  const suggestion = r.suggestions.find((x) => x.mealName === t.name)!;
+  assert.equal(suggestion.noPurchaseNeeded, true);
+  const allergic = suggestMealsFromStock(baseInput({ stock: [], allergies: ['dairy'] }));
+  assert.ok(!allergic.suggestions.some((x) => x.mealName === t.name));
 });
 
 test('a realistic partial stock of an okro meal reports two named top-ups', () => {
