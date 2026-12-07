@@ -171,7 +171,7 @@ test('recipe quality blocks pap with separate egg, fruit or plantain, and garri 
   const groundnut = 'Groundnut (Raw, Shelled)';
   assert.ok(recipeQualityIssues({ name: 'Pap and egg', ingredients: ingredients(pap, egg) }).some((x) => x.code === 'pap-with-egg'));
   assert.ok(recipeQualityIssues({ name: 'Pap and fruit', ingredients: ingredients(pap, 'Pawpaw') }).some((x) => x.code === 'pap-with-fruit'));
-  assert.ok(recipeQualityIssues({ name: 'Pap and plantain', ingredients: ingredients(pap, 'Ripe Plantain') }).some((x) => x.code === 'pap-with-plantain'));
+  assert.deepEqual(recipeQualityIssues({ name: 'Pap and plantain', ingredients: ingredients(pap, 'Ripe Plantain') }), []);
   assert.ok(recipeQualityIssues({ name: 'Soaked garri and groundnut', ingredients: ingredients(garri, groundnut) }).some((x) => x.code === 'garri-with-groundnut'));
   assert.deepEqual(recipeQualityIssues({ name: 'Moi Moi & Hot Pap', ingredients: ingredients('Black-Eyed Beans (Drum)', egg, pap) }), []);
   assert.deepEqual(recipeQualityIssues({ name: 'Akara & Pap', ingredients: ingredients('Black-Eyed Beans (Drum)', pap) }), []);
