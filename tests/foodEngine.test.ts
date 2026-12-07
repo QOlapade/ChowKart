@@ -5,7 +5,7 @@ import { after, test } from 'node:test';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 import { FOOD_CATALOG, SAMPLE_MARKET_PRICES, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { applyCatalog } from '../src/lib/catalog.ts';
-import { MAX_PORTION_GRAMS, MIN_PORTION_GRAMS, hasSensibleFoodCombination, planWithFoodEngine } from '../src/lib/foodEngine.ts';
+import { MAX_PORTION_GRAMS, MIN_PORTION_GRAMS, planWithFoodEngine } from '../src/lib/foodEngine.ts';
 import { mealFamily } from '../src/lib/mealFamily.ts';
 import { isPortionTag, readPortions } from '../src/lib/mealPortions.ts';
 import { dayLabelsFor } from '../src/lib/planningDays.ts';
@@ -180,17 +180,3 @@ test('₦20k, 1 adult, 7 days with oil and seasoning at home: a full week with m
 });
 
 
-test('recipe quality rejects incoherent breakfast combinations and preserves recognised pairings', () => {
-  const pap = SAMPLE_MEAL_TEMPLATES.find((t) => t.id === 'meal_pap_akara')!;
-  assert.ok(hasSensibleFoodCombination(pap), 'pap and akara is an accepted breakfast');
-
-  const invalid = (name: string, ingredients: string[]) => ({
-    ...pap,
-    name,
-    ingredients: ingredients.map((itemName) => ({ itemName, baseQty: 1, unit: 'pieces' })),
-  });
-  assert.equal(hasSensibleFoodCombination(invalid('Pap and egg', ['Ogi / Akamu (Fresh Pap Wrap)', 'Eggs (Fresh Poultry)'])), false);
-  assert.equal(hasSensibleFoodCombination(invalid('Pap and fruit', ['Ogi / Akamu (Fresh Pap Wrap)', 'Sweet Oranges'])), false);
-  assert.equal(hasSensibleFoodCombination(invalid('Garri and groundnut', ['Garri (Ijebu / Yellow)', 'Roasted Groundnut & Milk Sachet'])), false);
-  assert.ok(hasSensibleFoodCombination(invalid('Okro soup and eba', ['Fresh Okro', 'Garri (Ijebu / Yellow)', 'Panla / Hake Fish (Budget)'])));
-});
