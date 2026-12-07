@@ -274,7 +274,7 @@ test('pantry items count as in stock and allergies still exclude meals', () => {
   const r = suggestMealsFromStock(baseInput({ stock: [], pantryItems }));
   const suggestion = r.suggestions.find((x) => x.mealName === t.name)!;
   assert.equal(suggestion.noPurchaseNeeded, true);
-  const allergic = suggestMealsFromStock(baseInput({ stock: [], allergies: ['dairy'] }));
+  const allergic = suggestMealsFromStock(baseInput({ stock: [], allergies: ['eggs'] }));
   assert.ok(!allergic.suggestions.some((x) => x.mealName === t.name));
 });
 
