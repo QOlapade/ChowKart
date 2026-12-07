@@ -21,10 +21,7 @@ const TODAY = '2026-12-01';
 const MKT = 'mkt_mile12_lagos';
 const RICE = 'Rice (Local / Long Grain)';
 const GARRI = 'Garri (Ijebu / Yellow)';
-const GROUNDNUT = 'Roasted Groundnut & Milk Sachet';
 const BEEF = 'Beef (With Bone)';
-const OGI = 'Ogi / Akamu (Fresh Pap Wrap)';
-const ORANGES = 'Sweet Oranges';
 const EGGS = 'Eggs (Fresh Poultry)';
 const NOODLES = 'Instant Noodles (Super Pack)';
 const ONIONS = 'Red Onions';
@@ -87,7 +84,7 @@ test('describeMissingGroups wording matches the planner', () => {
 });
 
 test('stock ranking uses coherent meals and never offers rejected pairings', () => {
-  const stock = [batch(GARRI, 5, 'derica'), batch(BEEF, 2, 'kg')];
+  const stock = [batch(GARRI, 5, 'derica'), batch(UGU, 2, 'bunch')];
   const r = suggestMealsFromStock(baseInput({ stock }));
   const names = r.suggestions.map((s) => s.mealName);
   const garriMeal = r.suggestions.find((s) => s.mealName === 'Ogbono Soup & Eba with Beef')!;
@@ -103,7 +100,7 @@ test('stock ranking uses coherent meals and never offers rejected pairings', () 
 
 test('a valid recipe missing one ingredient gets a priced buy suggestion', () => {
   const servings = householdServings(HOUSE.householdAdults, HOUSE.householdChildren);
-  const t = meal('Akara & Pap');
+  const t = meal('Ogi (Pap) & Akara');
   const needs = mealNeeds(t, servings);
   const missing = needs[needs.length - 1];
   const stock = needs.slice(0, -1).map((need) => batch(need.itemName, need.qty, need.unit));
@@ -273,7 +270,7 @@ test('stock suggestions omit the previously rejected pap and garri pairings', ()
 });
 
 test('pantry items count as in stock and allergies still exclude meals', () => {
-  const t = meal('Oats with Milk & Banana');
+  const t = meal('Toasted Bread & Spiced Omelette');
   const pantryItems = t.ingredients.map((ingredient) => ingredient.itemName);
   const r = suggestMealsFromStock(baseInput({ stock: [], pantryItems }));
   const suggestion = r.suggestions.find((x) => x.mealName === t.name)!;
