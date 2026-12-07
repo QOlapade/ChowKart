@@ -1,7 +1,7 @@
 import type { MealTemplate } from '../types/chowkart';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog.js';
 import { availableQty, convertQty, type StockItem } from './kitchenStock.js';
-import { baseDishName } from './mealPortions.js';
+import { baseDishName, withPortions } from './mealPortions.js';
 
 /** Recipes keyed by id and by name: meals look theirs up by id, and by name only when saved without one. */
 export function recipeIndex(recipes: MealTemplate[] = SAMPLE_MEAL_TEMPLATES): Map<string, MealTemplate> {
@@ -32,7 +32,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  */
 export function lineNeeds(
   lines: ListLine[],
-  meals: { name: string; recipeId?: string | null; servings: number }[],
+  meals: { name: string; recipeId?: string | null; servings: number; tags?: readonly string[] }[],
   recipes: MealTemplate[],
   stock: StockItem[],
   today: string
@@ -43,7 +43,8 @@ export function lineNeeds(
     let needed = 0;
     let convertible = true;
     for (const m of meals) {
-      const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name) || byName.get(baseDishName(m.name));
+      const baseRecipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name) || byName.get(baseDishName(m.name));
+      const recipe = baseRecipe ? withPortions(baseRecipe, m.tags) : undefined;
       const ing = recipe?.ingredients.find((i) => i.itemName === line.name);
       if (!recipe || !ing) continue;
       const q = convertQty(line.name, (ing.baseQty * m.servings) / Math.max(1, recipe.baseServings), ing.unit, line.unit);
@@ -78,7 +79,7 @@ export interface ListCoverage {
 /** Checks that every ingredient of every planned meal is on the list, in the pantry, or in kitchen stock. */
 export function listCoverage(
   lines: { name: string }[],
-  meals: { name: string; recipeId?: string | null; servings: number }[],
+  meals: { name: string; recipeId?: string | null; servings: number; tags?: readonly string[] }[],
   recipes: MealTemplate[],
   pantryItems: string[],
   stock: StockItem[],
@@ -90,7 +91,8 @@ export function listCoverage(
   const unresolved = new Set<string>();
   const needed = new Map<string, { qty: number; unit: string }>();
   for (const m of meals) {
-    const recipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name) || byName.get(baseDishName(m.name));
+    const baseRecipe = (m.recipeId && byName.get(m.recipeId)) || byName.get(m.name) || byName.get(baseDishName(m.name));
+    const recipe = baseRecipe ? withPortions(baseRecipe, m.tags) : undefined;
     if (!recipe) {
       unresolved.add(m.name);
       continue;
