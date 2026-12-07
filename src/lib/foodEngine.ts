@@ -91,7 +91,7 @@ function inferredMainProtein(itemName: string, unit: string): { kind: ProteinKin
   const name = itemName.toLowerCase();
   if (/stockfish|crayfish|periwinkle|seasoning|flavour/.test(name)) return undefined;
   if (!/chicken|turkey|poultry|beef|goat|lamb|pork|meat|catfish|mackerel|titus|fish|hake|panla|sardine|ponmo|cow skin|snail|prawn|shrimp|croaker|tilapia|stockfish/i.test(name)) return undefined;
-  let kind: ProteinKind = /chicken|turkey|poultry/.test(name) ? 'chicken'
+  const kind: ProteinKind = /chicken|turkey|poultry/.test(name) ? 'chicken'
     : /goat/.test(name) ? 'goat'
     : /fish|catfish|mackerel|titus|hake|panla|sardine|croaker|tilapia|prawn|shrimp/.test(name) ? 'fish'
     : /ponmo|cow skin|assorted/.test(name) ? 'assorted' : 'beef';
