@@ -23,13 +23,14 @@ export function recipeQualityIssues(recipe: RecipeQualityInput): RecipeQualityIs
   const pap = /\b(ogi|akamu|pap)\b/.test(title) ||
     has(/\b(ogi|akamu|pap)\b/);
   const compositeBeansCake = /\b(moi\s*moi|moin\s*moin|moinmoin)\b/.test(title);
+  const explicitlySeparateEgg = /\b(with|and|plus)\s+(a\s+)?(boiled\s+|fried\s+)?eggs?\b|\begg\s+sauce\b/.test(title);
   const egg = has(/\beggs?\b/);
   const fruit = has(/banana|orange|pawpaw|papaya|pineapple|mango|watermelon|sweet fruit/);
   const garri = /\bgarri\b/.test(title) || has(/\bgarri\b/);
   const groundnut = has(/groundnut|peanut/);
   const issues: RecipeQualityIssue[] = [];
 
-  if (pap && egg && !compositeBeansCake) {
+  if (pap && egg && (!compositeBeansCake || explicitlySeparateEgg)) {
     issues.push({ code: 'pap-with-egg', message: 'Do not combine pap with a separate egg item. If egg is part of moi moi, name the moi moi as the accompanying dish.' });
   }
   if (pap && fruit) {
