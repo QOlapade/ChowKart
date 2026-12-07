@@ -485,15 +485,6 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Add the wara and seasoning and simmer 5 minutes.',
     'Boil the rice and serve with the stew.',
   ], true),
-  r('Hot Pap with Pawpaw & Groundnut', 'Nationwide', ['Breakfast'], 'budget', 10, [
-    [PAP, 1], ['Pawpaw', 1], [GNUT_MILK, 0.5], ['Sugar (500g Pack)', 10],
-  ], [
-    'Mix the pap with a little cold water, then pour in boiling water while stirring until it sets.',
-    'Sweeten lightly and add the milk.',
-    'Serve with a slice of pawpaw and the groundnut on the side.',
-  ]),
-
-  // More everyday dishes: breakfasts, rice/beans/yam meals and soups, so a month does not repeat itself.
   r('Fried Dodo & Scrambled Egg', 'South-West', B, 'budget', 20, [
     [DODO, 2], [EGG, 2], [PEPPER, 15], [ONION, 15], [VEG_OIL, 25], [CUBE, 0.5],
   ], [
@@ -528,13 +519,6 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Peel the yam, cut into slices and boil with salt until soft.',
     'Fry onions, tomatoes and pepper in oil until the oil floats.',
     'Stir in the sardine and simmer 3 minutes; serve with the yam.',
-  ]),
-  r('Hot Pap, Boiled Egg & Bread', 'Nationwide', B, 'budget', 15, [
-    [PAP, 1], [EGG, 1], [BREAD, 100], [SUGAR, 10], [MILK, 20],
-  ], [
-    'Mix the pap with a little cold water, then pour in boiling water while stirring until it sets.',
-    'Sweeten and add the milk.',
-    'Serve with the boiled egg and sliced bread.',
   ]),
   r('Custard & Moi Moi', 'Nationwide', B, 'moderate', 70, [
     ['Custard Powder (400g)', 40], [MILK, 30], [SUGAR, 10], [BEANS_DRUM, 80], [PEPPER, 25], [ONION, 15], [VEG_OIL, 15],
@@ -892,12 +876,6 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Peel the sweet potatoes, cut into chunks and boil with a pinch of salt until soft.',
     'Fry onions and ground pepper in palm oil with crayfish and seasoning until the oil floats.',
     'Serve the sauce with the sweet potato.',
-  ]),
-  r('Soaked Garri, Groundnut & Sugar', 'Nationwide', B, 'budget', 5, [
-    [GARRI, 80], [GNUT, 30], [SUGAR, 10], [MILK, 15],
-  ], [
-    'Put the garri in a bowl and cover with cold water, then drain a little.',
-    'Stir in sugar and milk and serve with the groundnuts.',
   ]),
   r('White Rice & Plain Tomato Stew', 'Nationwide', LD, 'budget', 35, [
     [RICE, 120], [TOMATO, 120], [ONION, 25], [VEG_OIL, 20], [CRAY, 5], [CUBE, 0.5],
