@@ -983,7 +983,7 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Scramble the eggs in oil, then fry the onions, carrots and green beans.',
     'Toss in the rice and fry together for 5 minutes.',
   ]),
-  r('Boiled Ripe Plantain & Egg Sauce', 'Nationwide', B, 'budget', 25, [
+  r('Boiled Ripe Plantain & Egg Sauce', 'South-West', B, 'budget', 25, [
     [DODO, 1], [EGG, 1], [TOMATO, 40], [PEPPER, 10], [ONION, 10], [VEG_OIL, 10], [CUBE, 0.25],
   ], [
     'Boil the ripe plantain until tender.',
@@ -997,7 +997,7 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Soak and peel the beans, blend with pepper and onion, then whisk until light.',
     'Fry spoonfuls of the bean batter until golden and serve with the yam.',
   ]),
-  r('Boiled Corn & Coconut', 'Nationwide', B, 'budget', 20, [
+  r('Boiled Corn & Coconut', 'South-West', B, 'budget', 20, [
     ['Fresh Maize (Cob)', 1], ['Coconut', 0.25],
   ], [
     'Remove the husk and silk from the corn, then boil until tender.',
