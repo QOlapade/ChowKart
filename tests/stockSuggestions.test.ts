@@ -86,7 +86,7 @@ test('stock ranking uses coherent meals and never offers rejected pairings', () 
   const stock = [batch(GARRI, 5, 'derica'), batch(UGU, 2, 'bunch')];
   const r = suggestMealsFromStock(baseInput({ stock }));
   const names = r.suggestions.map((s) => s.mealName);
-  const garriMeal = r.suggestions.find((s) => s.mealName === 'Ogbono Soup & Eba with Beef')!;
+  const garriMeal = r.suggestions.find((s) => s.mealName === 'Okro & Ugu Soup with Eba (Garri)')!;
   assert.ok(garriMeal, 'valid garri and soup meal ranked');
   assert.ok(garriMeal.inStockCount >= 2);
   assert.ok(garriMeal.ingredientCount > 2);
@@ -123,7 +123,7 @@ test('a valid recipe missing one ingredient gets a priced buy suggestion', () =>
 
 test('insufficient quantity of one ingredient counts as a top-up, not as in stock', () => {
   const servings = householdServings(2, 2);
-  const t = meal('Akara & Pap');
+  const t = meal('Ogi (Pap) & Akara');
   const needs = mealNeeds(t, servings);
   const short = needs[0];
   const stock = needs.slice(1).map((need) => batch(need.itemName, need.qty, need.unit));
@@ -265,7 +265,7 @@ test('stock suggestions omit the previously rejected pap and garri pairings', ()
   assert.ok(!names.includes('Hot Pap with Pawpaw & Groundnut'));
   assert.ok(!names.includes('Hot Pap, Boiled Egg & Bread'));
   assert.ok(!names.includes('Soaked Garri, Groundnut & Sugar'));
-  assert.ok(names.includes('Akara & Pap'));
+  assert.ok(names.includes('Ogi (Pap) & Akara'));
 });
 
 test('pantry items count as in stock and allergies still exclude meals', () => {
