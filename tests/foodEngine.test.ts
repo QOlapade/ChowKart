@@ -174,7 +174,8 @@ test('₦20k, 1 adult, 7 days with oil and seasoning at home: a full week with m
     'plan_x',
   );
   assert.equal(r.meals.length, 21);
-  assert.equal(mains(r.meals).filter(hasMeat).length, 14);
+  const mainsWithoutMeat = mains(r.meals).filter((meal) => !hasMeat(meal));
+  assert.equal(mainsWithoutMeat.length, 0, mainsWithoutMeat.map((meal) => `${meal.dayLabel} ${meal.period}: ${meal.name}`).join('; '));
   assert.ok(r.plan.estimatedMaxTotal <= 20_000);
   assert.ok(!/the rest are beans/.test(r.varietyNote ?? ''), r.varietyNote ?? '');
 });
