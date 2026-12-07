@@ -2,6 +2,7 @@ import { SAMPLE_MARKET_PRICES, SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCat
 import type { DietType, MarketPrice, MealPeriod, MealTemplate } from '../types/chowkart';
 import { availableQty, mealNeeds, type StockItem, todayISO, useFirstItems } from './kitchenStock.js';
 import { isOlderThan14Days } from './marketFreshness.js';
+import { isRecipeCombinationSensible } from './recipeQuality.js';
 import { describeMissingGroups, mealPlate, type PlateGroup } from './nutrition.js';
 import {
   formatNaira,
@@ -262,6 +263,7 @@ export function suggestMealsFromStock(input: StockSuggestionInput): StockSuggest
   const emptyStock = input.stock.every((s) => availableQty(input.stock, s.itemName, s.unit, today) <= 0);
 
   const pool = SAMPLE_MEAL_TEMPLATES.filter((t) =>
+    isRecipeCombinationSensible(t) &&
     isMealCompatible(t, input.dietType, input.allergies, input.dislikes, input.healthConditions)
   );
   const suggestions = pool
