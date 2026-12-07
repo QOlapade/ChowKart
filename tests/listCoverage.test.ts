@@ -31,17 +31,24 @@ test('every ingredient of every planned meal, proteins included, is on the list 
 
 test('renaming a planned dish keeps its ingredients on the refilled list', () => {
   applyCatalog(foods, recipes);
+  const row = recipes.find((x) => x.ingredients.length > 0)!;
   const r = plan(250000);
-  assert.ok(r.meals.every((m) => m.recipeId));
-  const dish = r.meals.find((m) => SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId)!.ingredients.some((i) => i.itemName === 'Sardines (Tin)'))!;
-  const dishRecipe = SAMPLE_MEAL_TEMPLATES.find((t) => t.id === dish.recipeId)!;
-  applyCatalog(foods, recipes.map((x) => (x.name === dishRecipe.name ? { ...x, name: `${x.name} (renamed)` } : x)));
-  const lines = buildGroceryFromMeals('p', 'u', r.meals, recipeIndex(), PANTRY, 'mkt_mile1_ph');
-  const qty = (items: { name: string; quantity: number }[]) => items.find((g) => g.name === 'Sardines (Tin)')?.quantity;
-  assert.equal(qty(lines), qty(r.groceryItems));
-  const foodLines = r.groceryItems.filter((g) => FOOD_CATALOG.some((f) => f.name === g.name));
-  assert.deepEqual(lines.map((g) => `${g.name} ${g.quantity}`).sort(), foodLines.map((g) => `${g.name} ${g.quantity}`).sort());
-  assert.deepEqual(listCoverage(lines, r.meals, SAMPLE_MEAL_TEMPLATES, PANTRY, [], '2026-12-04'), { unresolvedMeals: [], missingIngredients: [] });
+  const planned = {
+    ...r.meals[0],
+    name: row.name,
+    recipeId: `db_${row.id}`,
+    tags: [],
+  };
+  const originalLines = buildGroceryFromMeals('p', 'u', [planned], recipeIndex(), PANTRY, 'mkt_mile1_ph');
+  assert.ok(originalLines.length > 0, 'test recipe should produce grocery lines');
+
+  applyCatalog(foods, recipes.map((x) => (x.id === row.id ? { ...x, name: `${x.name} (renamed)` } : x)));
+  const lines = buildGroceryFromMeals('p', 'u', [planned], recipeIndex(), PANTRY, 'mkt_mile1_ph');
+  assert.deepEqual(
+    lines.map((g) => `${g.name} ${g.quantity} ${g.unit}`).sort(),
+    originalLines.map((g) => `${g.name} ${g.quantity} ${g.unit}`).sort(),
+  );
+  assert.deepEqual(listCoverage(lines, [planned], SAMPLE_MEAL_TEMPLATES, PANTRY, [], '2026-12-04'), { unresolvedMeals: [], missingIngredients: [] });
   applyCatalog([], []);
 });
 

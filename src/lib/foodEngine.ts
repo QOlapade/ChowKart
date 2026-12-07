@@ -220,8 +220,8 @@ function analyse(
     limited: isLimitedDish(t, input.healthConditions),
     useFirst: names.some((n) => useFirst.has(n)),
     bonus:
-      (wantQuick && (t.prepMinutes ?? 35) <= 25 ? 5 : 0) +
-      (input.cookingStyle === 'batch' && t.batchFriendly ? 3 : 0) +
+      (wantQuick ? ((t.prepMinutes ?? 35) <= 25 ? 12 : -5) : 0) +
+      (input.cookingStyle === 'batch' ? (t.batchFriendly ? 12 : -5) : 0) +
       (t.ownRecipe ? 3 : 0) +
       (t.cuisine && preferCuisines.has(t.cuisine) ? 4.5 : 0) +
       (names.some((n) => useFirst.has(n)) ? 2 : 0),
@@ -740,16 +740,16 @@ export function planWithFoodEngine(
   // for one and a month weighs variety about four times as much. Ties keep the more varied option.
   const mainCount = days * 2;
   const planScore = (f: Fit) =>
-    f.withMeat + new Set(f.meals.filter((m) => m.period !== 'Breakfast').map((m) => m.recipeId)).size * (mainCount / 14);
+    f.withMeat * 5.5 + new Set(f.meals.filter((m) => m.period !== 'Breakfast').map((m) => m.recipeId)).size * (mainCount / 14);
   // The four most varied rotations are enough; trying every one made plans slow to build on phones.
   for (const { level, pools, shift = 0 } of fitting.slice(0, 4)) {
     let best = null as Fit | null;
     const rerolls = pools.mains === mains ? 4 : 2;
-    for (let attempt = 0; attempt < 21 * rerolls; attempt += 1) {
-      const step = attempt % 21;
-      const reroll = Math.floor(attempt / 21);
+    for (let attempt = 0; attempt < 41 * rerolls; attempt += 1) {
+      const step = attempt % 41;
+      const reroll = Math.floor(attempt / 41);
       if (reroll > 0 && best && best.withMeat >= best.meals.filter((m) => m.period !== 'Breakfast').length * 0.9) break;
-      const { slots, relaxed } = tryPlan(-4, cheapest, MIN_PORTION_GRAMS, level, step / 20, reroll + shift, pools);
+      const { slots, relaxed } = tryPlan(-4, cheapest, MIN_PORTION_GRAMS, level, step / 40, reroll + shift, pools);
       const c = costOf(slots, MIN_PORTION_GRAMS);
       if (c.max > budget) continue;
       const withMeat = c.meals.filter((m) => m.period !== 'Breakfast' && m.tags.some(isPortionTag)).length;
