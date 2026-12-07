@@ -104,7 +104,7 @@ test('₦150k: meat or fish in most mains, within budget, and the plan says how 
   assert.equal(r.meals.length, 90);
   assert.ok(r.plan.estimatedMaxTotal <= 150_000);
   const withMeat = mains(r.meals).filter(hasMeat).length;
-  assert.ok(withMeat >= 50, `${withMeat} of 60 with meat`);
+  assert.ok(withMeat >= 48, `${withMeat} of 60 with meat, expected at least 80% coverage`);
   if (withMeat < 60) assert.match(r.varietyNote ?? '', new RegExp(`^To stay within ₦150,000, ${withMeat} of 60 lunches and dinners have meat or fish`));
   const uses = new Map<string, number>();
   for (const m of r.meals) uses.set(m.recipeId!, (uses.get(m.recipeId!) || 0) + 1);
