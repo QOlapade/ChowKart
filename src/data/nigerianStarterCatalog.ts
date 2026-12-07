@@ -983,6 +983,27 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Scramble the eggs in oil, then fry the onions, carrots and green beans.',
     'Toss in the rice and fry together for 5 minutes.',
   ]),
+  r('Boiled Ripe Plantain & Egg Sauce', 'Nationwide', B, 'budget', 25, [
+    [DODO, 1], [EGG, 1], [TOMATO, 40], [PEPPER, 10], [ONION, 10], [VEG_OIL, 10], [CUBE, 0.25],
+  ], [
+    'Boil the ripe plantain until tender.',
+    'Fry the onions, tomatoes and pepper in a little oil, then stir in the beaten egg until set.',
+    'Serve the egg sauce with the boiled plantain.',
+  ]),
+  r('Boiled Yam & Akara', 'South-West', B, 'budget', 40, [
+    [YAM, 220], [BEANS_DRUM, 50], [PEPPER, 10], [ONION, 10], [VEG_OIL, 15],
+  ], [
+    'Peel and boil the yam until tender.',
+    'Soak and peel the beans, blend with pepper and onion, then whisk until light.',
+    'Fry spoonfuls of the bean batter until golden and serve with the yam.',
+  ]),
+  r('Boiled Corn & Coconut', 'Nationwide', B, 'budget', 20, [
+    ['Fresh Maize (Cob)', 1], ['Coconut', 0.25],
+  ], [
+    'Remove the husk and silk from the corn, then boil until tender.',
+    'Serve the hot corn with fresh coconut pieces.',
+  ]),
+
 ];
 
 /** Which home cuisine a dish belongs to; dishes eaten everywhere are left out. Stored in catalog_recipes.cuisine. */
