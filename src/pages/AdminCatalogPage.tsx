@@ -281,6 +281,15 @@ export const AdminCatalogPage: React.FC = () => {
         <StatusBadge status={row.status} />
       </div>
       {kind === 'recipe' && <MealThumb src={(row as CatalogRecipeRow).imageUrl} />}
+      {kind === 'recipe' && (() => {
+        const issues = recipeQualityIssues(row as CatalogRecipeRow);
+        return issues.length > 0 ? (
+          <div role="alert" className="rounded-xl border border-[var(--ck-danger)] bg-[var(--ck-danger-bg)] p-3 text-xs space-y-1">
+            <p className="font-semibold">Recipe quality review required</p>
+            {issues.map((issue) => <p key={issue.code}>{issue.message}</p>)}
+          </div>
+        ) : null;
+      })()}
       {kind === 'food' ? (
         <p className="text-xs text-[var(--ck-text-muted)]">
           {(row as CatalogFoodRow).category} · sold by the {(row as CatalogFoodRow).defaultUnit}
@@ -432,6 +441,12 @@ export const AdminCatalogPage: React.FC = () => {
                   <h3 className="font-semibold">{t.name}</h3>
                   <MealThumb src={t.imagePath} />
                   <p className="text-xs text-[var(--ck-text-muted)]">{t.periods.join(' · ')} · {t.ingredients.length} ingredients</p>
+                  {recipeQualityIssues(t).length > 0 && (
+                    <div role="alert" className="rounded-xl border border-[var(--ck-danger)] bg-[var(--ck-danger-bg)] p-3 text-xs space-y-1">
+                      <p className="font-semibold">Recipe quality review required</p>
+                      {recipeQualityIssues(t).map((issue) => <p key={issue.code}>{issue.message}</p>)}
+                    </div>
+                  )}
                   <button type="button" onClick={() => setEditRecipe(coreAsRow(t))} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]">
                     <Pencil className="w-3.5 h-3.5" /> Edit
                   </button>
