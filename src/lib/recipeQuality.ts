@@ -7,7 +7,7 @@ export interface RecipeQualityInput {
 }
 
 export interface RecipeQualityIssue {
-  code: 'pap-with-egg' | 'pap-with-fruit' | 'pap-with-plantain' | 'garri-with-groundnut';
+  code: 'pap-with-egg' | 'pap-with-fruit' | 'garri-with-groundnut';
   message: string;
 }
 
