@@ -19,7 +19,8 @@ import { DEFAULT_MARKET_ID, SAMPLE_MARKET_PRICES } from '../data/nigerianCatalog
 import { supabase } from '../lib/supabase';
 import type { FoodCatalogItem, MealTemplate } from '../types/chowkart';
 
-type Tab = 'review' | 'users' | 'recipes' | 'foods';
+type Tab = 'review' | 'users' | 'recipes' | 'foods' | 'access';
+type AccessUser = { id: string; full_name: string; email: string; is_admin: boolean };
 type Author = { fullName: string; email: string };
 
 const ADMIN_ACTIONS: SaveAction[] = [
@@ -91,6 +92,9 @@ export const AdminCatalogPage: React.FC = () => {
   const [editFood, setEditFood] = useState<CatalogFoodRow | 'new' | null>(null);
   const [editRecipe, setEditRecipe] = useState<CatalogRecipeRow | 'new' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [accessUsers, setAccessUsers] = useState<AccessUser[]>([]);
+  const [accessLoading, setAccessLoading] = useState(false);
+  const [accessError, setAccessError] = useState<string | null>(null);
 
   const ownerIds = useMemo(
     () => [...new Set([...foods, ...recipes].map((r) => r.ownerId).filter((x): x is string => Boolean(x)))],
@@ -109,6 +113,47 @@ export const AdminCatalogPage: React.FC = () => {
         setAuthors(next);
       });
   }, [isAdmin, ownerIds]);
+
+  useEffect(() => {
+    if (!isAdmin || tab !== 'access') return;
+    let active = true;
+    setAccessLoading(true);
+    setAccessError(null);
+    void Promise.all([
+      supabase.from('profiles').select('id, full_name, email').order('full_name'),
+      supabase.from('admins').select('user_id'),
+    ]).then(([profilesResult, adminsResult]) => {
+      if (!active) return;
+      if (profilesResult.error) throw profilesResult.error;
+      if (adminsResult.error) throw adminsResult.error;
+      const adminIds = new Set((adminsResult.data || []).map((a) => String(a.user_id)));
+      setAccessUsers((profilesResult.data || []).map((p) => ({
+        id: String(p.id), full_name: String(p.full_name || ''), email: String(p.email || ''),
+        is_admin: adminIds.has(String(p.id)),
+      })));
+    }).catch((e) => {
+      if (active) setAccessError(e instanceof Error ? e.message : 'Could not load users.');
+    }).finally(() => { if (active) setAccessLoading(false); });
+    return () => { active = false; };
+  }, [isAdmin, tab]);
+
+  const changeAccess = async (target: AccessUser) => {
+    const promote = !target.is_admin;
+    const action = promote ? 'grant administrator access to' : 'remove administrator access from';
+    if (!window.confirm(`Are you sure you want to ${action} ${target.full_name || target.email}?`)) return;
+    setAccessError(null);
+    try {
+      const { error } = await supabase.rpc('admin_set_user_access', {
+        p_user_id: target.id,
+        p_make_admin: promote,
+      });
+      if (error) throw error;
+      setAccessUsers((users) => users.map((u) => u.id === target.id ? { ...u, is_admin: promote } : u));
+      flash(promote ? 'Administrator access granted.' : 'Administrator access removed.');
+    } catch (e) {
+      setAccessError(e instanceof Error ? e.message : 'Could not update administrator access.');
+    }
+  };
 
   if (!isAdmin) {
     return (
@@ -289,6 +334,7 @@ export const AdminCatalogPage: React.FC = () => {
         {tabBtn('users', 'All user additions', foods.filter((f) => f.ownerId).length + recipes.filter((r) => r.ownerId).length)}
         {tabBtn('recipes', 'Recipes')}
         {tabBtn('foods', 'Foods')}
+        {tabBtn('access', 'User access', accessUsers.filter((u) => u.is_admin).length)}
       </div>
 
       {tab !== 'review' && !editFood && !editRecipe && (
@@ -308,6 +354,33 @@ export const AdminCatalogPage: React.FC = () => {
         userAdded.length === 0
           ? <p className="text-sm text-[var(--ck-text-muted)]">No user has added a food or recipe yet.</p>
           : <ul className="space-y-3">{userAdded.map((x) => <ItemCard key={`${x.kind}_${x.row.id}`} kind={x.kind} row={x.row} />)}</ul>
+      )}
+
+      {tab === 'access' && (
+        <section className="space-y-3">
+          <div className="ck-panel rounded-2xl p-4 space-y-1">
+            <h2 className="font-semibold">Administrator access</h2>
+            <p className="text-sm text-[var(--ck-text-muted)]">Grant or revoke Admin access for registered users. Changes are checked by the database; users cannot grant access to themselves.</p>
+          </div>
+          {accessLoading && <p className="text-sm text-[var(--ck-text-muted)]">Loading users…</p>}
+          {accessError && <p role="alert" className="text-sm text-[var(--ck-danger)]">{accessError}</p>}
+          {!accessLoading && accessUsers.length === 0 && !accessError && <p className="text-sm text-[var(--ck-text-muted)]">No registered profiles found.</p>}
+          <ul className="space-y-2">
+            {accessUsers.filter((u) => !q || `${u.full_name} ${u.email}`.toLowerCase().includes(q)).map((u) => (
+              <li key={u.id} className="ck-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold truncate">{u.full_name || 'Unnamed user'}</p>
+                  <p className="text-sm text-[var(--ck-text-muted)] break-all">{u.email}</p>
+                  <p className="text-xs text-[var(--ck-text-muted)] mt-1">{u.is_admin ? 'Administrator' : 'Standard user'}</p>
+                </div>
+                <button type="button" disabled={u.id === uid} onClick={() => void changeAccess(u)}
+                  className={`px-3 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[40px] disabled:opacity-50`}>
+                  {u.id === uid ? 'Your account' : u.is_admin ? 'Remove Admin' : 'Make Admin'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {tab === 'recipes' && (

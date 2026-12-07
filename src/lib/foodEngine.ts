@@ -85,6 +85,23 @@ const CHEAP_SIDES: SideProtein[] = [
 ];
 
 const MAIN_KINDS: ProteinKind[] = ['chicken', 'beef', 'fish', 'assorted', 'goat'];
+function inferredMainProtein(itemName: string, unit: string): { kind: ProteinKind; grams: Record<string, number> } | undefined {
+  const known = MAIN_PROTEINS[itemName];
+  if (known) return known;
+  const name = itemName.toLowerCase();
+  if (/stockfish|crayfish|periwinkle|seasoning|flavour/.test(name)) return undefined;
+  if (!/chicken|turkey|poultry|beef|goat|lamb|pork|meat|catfish|mackerel|titus|fish|hake|panla|sardine|ponmo|cow skin|snail|prawn|shrimp|croaker|tilapia|stockfish/i.test(name)) return undefined;
+  const kind: ProteinKind = /chicken|turkey|poultry/.test(name) ? 'chicken'
+    : /goat/.test(name) ? 'goat'
+    : /fish|catfish|mackerel|titus|hake|panla|sardine|croaker|tilapia|prawn|shrimp/.test(name) ? 'fish'
+    : /ponmo|cow skin|assorted/.test(name) ? 'assorted' : 'beef';
+  const u = unit.trim().toLowerCase();
+  const grams = u === 'kg' ? 1000 : u === 'g' || u === 'gram' || u === 'grams' ? 1
+    : /piece|pieces|pc|pcs/.test(u) ? (/ponmo|cow skin/.test(name) ? 100 : kind === 'fish' ? 350 : 250)
+    : 0;
+  return grams > 0 ? { kind, grams: { [u]: grams } } : undefined;
+}
+
 
 interface OwnProteinLine {
   itemName: string;
@@ -164,14 +181,14 @@ function analyse(
   // already at home (the list still buys anything the stock runs short of).
   const pantry = new Set([
     ...input.pantryItems.map((p) => p.toLowerCase()),
-    ...Object.entries(input.stockOnHand || {}).filter(([, q]) => q > 0).map(([k]) => k.toLowerCase()),
+    
   ]);
   const own: OwnProteinLine[] = [];
   let baseCost = 0;
   let ownCost = 0;
   for (const ing of t.ingredients) {
     const qty = ing.baseQty / base;
-    const meta = MAIN_PROTEINS[ing.itemName];
+    const meta = inferredMainProtein(ing.itemName, ing.unit);
     const gramsPerUnit = meta?.grams[ing.unit.trim().toLowerCase()];
     const price = pantry.has(ing.itemName.toLowerCase())
       ? 0
@@ -192,7 +209,7 @@ function analyse(
     family: mealFamily(t),
     own,
     ownGrams,
-    ownKind: biggest ? MAIN_PROTEINS[biggest.itemName].kind : null,
+    ownKind: biggest ? (inferredMainProtein(biggest.itemName, biggest.unit)?.kind ?? 'assorted') : null,
     baseCost,
     ownPricePerGram: ownGrams > 0 ? ownCost / ownGrams : 0,
     egg: names.some((n) => /^eggs\b/i.test(n)),
@@ -203,8 +220,8 @@ function analyse(
     limited: isLimitedDish(t, input.healthConditions),
     useFirst: names.some((n) => useFirst.has(n)),
     bonus:
-      (wantQuick && (t.prepMinutes ?? 35) <= 25 ? 5 : 0) +
-      (input.cookingStyle === 'batch' && t.batchFriendly ? 3 : 0) +
+      (wantQuick ? ((t.prepMinutes ?? 35) <= 25 ? 12 : -5) : 0) +
+      (input.cookingStyle === 'batch' ? (t.batchFriendly ? 12 : -5) : 0) +
       (t.ownRecipe ? 3 : 0) +
       (t.cuisine && preferCuisines.has(t.cuisine) ? 4.5 : 0) +
       (names.some((n) => useFirst.has(n)) ? 2 : 0),
@@ -362,15 +379,17 @@ function pickTimetable(
       const oneBack = slots.find((s) => s.dayIndex === day - 1 && s.period === period);
       const streakFamily = twoBack && oneBack && twoBack.dish.family === oneBack.dish.family ? oneBack.dish.family : null;
       const beansToday = breakfastFamily === 'beans' || todayFamily === 'beans';
-      const narrow = (list: Dish[], keep: (d: Dish) => boolean) => {
+      const narrow = (list: Dish[], keep: (d: Dish) => boolean, rule: RelaxedRule['rule'] = 'daily-repeats') => {
         const kept = list.filter(keep);
-        return kept.length ? kept : list;
+        if (kept.length) return kept;
+        if (list.length) relaxed.add(rule);
+        return list;
       };
       let fits = mains.filter((d) => fitsSlot(d.t, period));
-      fits = narrow(fits, (d) => !usedToday.has(d.t.id)); // never the same dish twice in a day
-      fits = narrow(fits, (d) => !(beansToday && d.family === 'beans')); // one beans meal a day
-      fits = narrow(fits, (d) => d.family !== streakFamily); // no staple three days running here
-      fits = narrow(fits, (d) => !todayFamily || d.family !== todayFamily); // lunch and dinner differ (no rice twice)
+      fits = narrow(fits, (d) => !usedToday.has(d.t.id), 'daily-repeats'); // avoid the same dish twice in a day
+      fits = narrow(fits, (d) => !(beansToday && d.family === 'beans'), 'daily-repeats'); // one beans meal a day
+      fits = narrow(fits, (d) => d.family !== streakFamily, 'staple-protein-runs'); // avoid staple three days running
+      fits = narrow(fits, (d) => !todayFamily || d.family !== todayFamily, 'daily-repeats'); // lunch and dinner differ
       const tiers: Array<[(d: Dish) => boolean, RelaxedRule['rule'] | null]> = [
         [
           (d) => !recentlyUsed(d, day, variety.window) && (uses.get(d.t.id) || 0) < maxMainUses && !(d.limited && limitedUses >= 2),
@@ -388,7 +407,10 @@ function pickTimetable(
           break;
         }
       }
-      if (!pool.length) continue;
+      if (!pool.length) {
+        // A period with no eligible recipe is not a valid plan. Do not silently omit the meal.
+        continue;
+      }
       const minKind = Math.min(...[...kindUses.values()]);
       const scored = pool.map((d, i) => {
         // Dinner is the last chance for a protein today: a dish without one gets the meat side.
@@ -571,8 +593,13 @@ export function planWithFoodEngine(
   ) =>
     pickTimetable(days, pools.breakfasts, pools.mains, { tilt, sides, portionGuess, varietyLevel, meatShare }, input, allPrices, seededRandom(seed + reroll * 7919));
   const costOf = (slots: Slot[], g: number) => {
-    const meals = buildMeals(slots, g, input, planId, dayLabels, servings, allPrices);
-    return { g, meals, ...priceList(meals, input, planId, templates, allPrices, stock) };
+    const complete = slots.length === days * 3 &&
+      dayLabels.slice(0, days).every((_, day) => ['Breakfast', 'Lunch', 'Dinner'].every((period) =>
+        slots.some((slot) => slot.dayIndex === day && slot.period === period)
+      ));
+    const meals = complete ? buildMeals(slots, g, input, planId, dayLabels, servings, allPrices) : [];
+    const priced = priceList(meals, input, planId, templates, allPrices, stock);
+    return { g, meals, ...priced, max: complete ? priced.max : Number.POSITIVE_INFINITY };
   };
 
   let tilt = input.focusMode === 'stretch_budget' ? -1 : 0;
@@ -707,22 +734,23 @@ export function planWithFoodEngine(
     if (floor <= budget) fitting.push({ ...o, floor });
   }
   fitting.sort((x, y) => variety(y) - variety(x) || x.floor - y.floor);
+  // Protein coverage is the primary objective in constrained budgets; diversity remains a tie-breaker.
   // Quadri (5 Dec): people would rather have a small piece of meat than none, but not the same
   // few dishes all the time. Each rotation's best plan scores one point per main with meat and
   // one per different main for every 14 mains (one week), so a week trades meat for variety one
   // for one and a month weighs variety about four times as much. Ties keep the more varied option.
   const mainCount = days * 2;
   const planScore = (f: Fit) =>
-    f.withMeat + new Set(f.meals.filter((m) => m.period !== 'Breakfast').map((m) => m.recipeId)).size * (mainCount / 14);
+    f.withMeat * 5.5 + new Set(f.meals.filter((m) => m.period !== 'Breakfast').map((m) => m.recipeId)).size * (mainCount / 14);
   // The four most varied rotations are enough; trying every one made plans slow to build on phones.
   for (const { level, pools, shift = 0 } of fitting.slice(0, 4)) {
     let best = null as Fit | null;
     const rerolls = pools.mains === mains ? 4 : 2;
-    for (let attempt = 0; attempt < 21 * rerolls; attempt += 1) {
-      const step = attempt % 21;
-      const reroll = Math.floor(attempt / 21);
+    for (let attempt = 0; attempt < 41 * rerolls; attempt += 1) {
+      const step = attempt % 41;
+      const reroll = Math.floor(attempt / 41);
       if (reroll > 0 && best && best.withMeat >= best.meals.filter((m) => m.period !== 'Breakfast').length * 0.9) break;
-      const { slots, relaxed } = tryPlan(-4, cheapest, MIN_PORTION_GRAMS, level, step / 20, reroll + shift, pools);
+      const { slots, relaxed } = tryPlan(-4, cheapest, MIN_PORTION_GRAMS, level, step / 40, reroll + shift, pools);
       const c = costOf(slots, MIN_PORTION_GRAMS);
       if (c.max > budget) continue;
       const withMeat = c.meals.filter((m) => m.period !== 'Breakfast' && m.tags.some(isPortionTag)).length;
