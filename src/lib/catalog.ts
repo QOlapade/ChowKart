@@ -29,6 +29,7 @@ import type {
 } from '../types/chowkart';
 import { FOOD_GROUPS, type FoodGroup } from './nutrition';
 import { baseDishName, withPortions } from './mealPortions';
+import { isRecipeCombinationSensible } from './recipeQuality';
 
 export type CatalogStatus = 'private' | 'submitted' | 'approved' | 'rejected';
 
@@ -237,6 +238,8 @@ export function applyCatalog(foodRows: CatalogFoodRow[], recipeRows: CatalogReci
   const recipes = [...CORE_RECIPES];
   for (const row of ordered(recipeRows)) {
     const item = { ...recipeFromRow(row), ownRecipe: row.status !== 'approved' || undefined };
+    // Legacy database rows are kept out of recipe pickers until they are corrected.
+    if (!isRecipeCombinationSensible(item)) continue;
     const at = recipes.findIndex((r) => r.name.toLowerCase() === row.name.toLowerCase());
     if (at >= 0) {
       if (row.status !== 'approved' || !isCoreRecipe(row.name)) continue;
