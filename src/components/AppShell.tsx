@@ -265,7 +265,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
                     )}
                     {isAdmin && (
                       <Link
-                        to="/admin/catalog"
+                        to="/admin/catalog?tab=access"
                         onClick={() => setAccountMenuOpen(false)}
                         className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-[var(--ck-surface-alt)]"
                       >
@@ -373,7 +373,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
             )}
             {isAdmin && (
               <NavLink
-                to="/admin/catalog"
+                to="/admin/catalog?tab=access"
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
               >
