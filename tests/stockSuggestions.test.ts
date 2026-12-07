@@ -21,7 +21,6 @@ const TODAY = '2026-12-01';
 const MKT = 'mkt_mile12_lagos';
 const RICE = 'Rice (Local / Long Grain)';
 const GARRI = 'Garri (Ijebu / Yellow)';
-const BEEF = 'Beef (With Bone)';
 const EGGS = 'Eggs (Fresh Poultry)';
 const NOODLES = 'Instant Noodles (Super Pack)';
 const ONIONS = 'Red Onions';
