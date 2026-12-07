@@ -27,7 +27,7 @@ export function recipeQualityIssues(recipe: RecipeQualityInput): RecipeQualityIs
   const egg = has(/\beggs?\b/);
   const fruit = has(/banana|orange|pawpaw|papaya|pineapple|mango|watermelon|sweet fruit/);
   const garri = /\bgarri\b/.test(title) || has(/\bgarri\b/);
-  const groundnut = has(/groundnut|peanut/);
+  const groundnut = ingredients.some((name) => /(groundnut|peanut)/.test(name) && !/oil/.test(name));
   const issues: RecipeQualityIssue[] = [];
 
   if (pap && egg && (!compositeBeansCake || explicitlySeparateEgg)) {
