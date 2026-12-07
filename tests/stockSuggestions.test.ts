@@ -190,7 +190,7 @@ test('stale prices (older than 14 days) are flagged deterministically against in
   assert.equal(isOlderThan14Days('2026-01-01', TODAY), true);
   assert.equal(isOlderThan14Days('2026-11-17', TODAY), false);
   assert.equal(isOlderThan14Days('2026-11-16', TODAY), true);
-  const t = meal('Akara & Pap');
+  const t = meal('Ogi (Pap) & Akara');
   const needs = mealNeeds(t, householdServings(2, 2));
   const stock = needs.slice(1).map((need) => batch(need.itemName, need.qty, need.unit));
   const stalePrices = SAMPLE_MARKET_PRICES.map((p) => ({ ...p, recordedAt: '2026-11-10' }));
