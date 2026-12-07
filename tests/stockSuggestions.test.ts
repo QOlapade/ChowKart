@@ -162,7 +162,7 @@ test('required quantity scales with household size', () => {
 test('the hard budget cap uses the top of the range; unaffordable top-ups are not buyable', () => {
   const stock = [batch(GARRI, 5, 'derica')];
   const priced = suggestMealsFromStock(baseInput({ stock, totalBudget: 40000 }));
-  const garri = priced.suggestions.find((s) => s.mealName === 'Chilled Garri Ijebu, Groundnut & Milk')!;
+  const garri = priced.suggestions.find((s) => s.mealName === 'Okro & Ugu Soup with Eba (Garri)')!;
   assert.ok(garri.topUpMax > 0);
   const tightBudget = garri.topUpMax - 1;
   const tight = suggestMealsFromStock(baseInput({ stock, totalBudget: tightBudget }));
@@ -244,7 +244,7 @@ test('empty stock leaves list-first plan output unchanged', () => {
 });
 
 test('full stock means no purchase is needed for a coherent recipe', () => {
-  const t = meal('Akara & Pap');
+  const t = meal('Ogi (Pap) & Akara');
   const needs = mealNeeds(t, householdServings(2, 2));
   const stock = needs.map((need) => batch(need.itemName, need.qty, need.unit));
   const r = suggestMealsFromStock(baseInput({ stock }));
