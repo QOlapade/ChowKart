@@ -163,6 +163,25 @@ test('all built-in core and starter recipes pass the approved pairing standard',
   assert.deepEqual(failures, [], failures.join('\n'));
 });
 
+test('legacy invalid database recipes are excluded from the shared recipe catalogue', () => {
+  const starter = starterCatalogRows();
+  const invalid = {
+    ...starter.recipes[0],
+    id: '99999999-0000-4000-b000-000000000001',
+    name: 'Pap and boiled egg',
+    ingredients: [
+      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Eggs (Fresh Poultry)', baseQty: 1, unit: 'pieces' },
+    ],
+  };
+  applyCatalog([], [invalid]);
+  try {
+    assert.ok(!SAMPLE_MEAL_TEMPLATES.some((recipe) => recipe.name === invalid.name));
+  } finally {
+    applyCatalog([], []);
+  }
+});
+
 test('recipe quality blocks pap with separate egg, fruit or plantain, and garri with groundnut', () => {
   const ingredients = (...itemName: string[]) => itemName.map((name) => ({ itemName: name, baseQty: 1, unit: 'pieces' }));
   const pap = 'Ogi / Akamu (Fresh Pap Wrap)';
@@ -174,6 +193,7 @@ test('recipe quality blocks pap with separate egg, fruit or plantain, and garri 
   assert.deepEqual(recipeQualityIssues({ name: 'Pap and plantain', ingredients: ingredients(pap, 'Ripe Plantain') }), []);
   assert.ok(recipeQualityIssues({ name: 'Soaked garri and groundnut', ingredients: ingredients(garri, groundnut) }).some((x) => x.code === 'garri-with-groundnut'));
   assert.deepEqual(recipeQualityIssues({ name: 'Moi Moi & Hot Pap', ingredients: ingredients('Black-Eyed Beans (Drum)', egg, pap) }), []);
+  assert.ok(recipeQualityIssues({ name: 'Moi Moi with boiled egg and pap', ingredients: ingredients('Black-Eyed Beans (Drum)', egg, pap) }).some((x) => x.code === 'pap-with-egg'));
   assert.deepEqual(recipeQualityIssues({ name: 'Akara & Pap', ingredients: ingredients('Black-Eyed Beans (Drum)', pap) }), []);
   assert.deepEqual(recipeQualityIssues({ name: 'Okro soup and eba', ingredients: ingredients('Fresh Okro', garri, 'Fresh Catfish') }), []);
 });
