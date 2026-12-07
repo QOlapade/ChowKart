@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, Trash2, X } from 'lucide-react';
+import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, Trash2, X, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCatalog, type FoodDraft, type RecipeDraft } from '../context/CatalogContext';
 import { FoodForm, RecipeForm, inputCls, type SaveAction } from '../components/CatalogForms';
@@ -324,7 +324,12 @@ export const AdminCatalogPage: React.FC = () => {
             {foods.filter((f) => f.status === 'approved').length + coreFoodList.length} foods · {publishedRecipesCount + coreList.length} recipes · {submitted.length} waiting for review
           </p>
         </div>
-        <button type="button" onClick={() => void refresh()} className="px-3 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[40px]">Refresh</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => { setTab('access'); setEditFood(null); setEditRecipe(null); }} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[40px]">
+            <ShieldCheck className="w-4 h-4" /> Manage users & Admin access
+          </button>
+          <button type="button" onClick={() => void refresh()} className="px-3 py-2 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[40px]">Refresh</button>
+        </div>
       </header>
 
       {message && <p role="status" className="rounded-xl bg-[var(--ck-surface)] border border-[var(--ck-border)] px-4 py-3 text-sm">{message}</p>}
