@@ -990,21 +990,20 @@ export const STARTER_RECIPES: StarterRecipe[] = [
     'Fry the onions, tomatoes and pepper in a little oil, then stir in the beaten egg until set.',
     'Serve the egg sauce with the boiled plantain.',
   ]),
-  r('Boiled Yam & Akara', 'South-West', B, 'budget', 40, [
-    [YAM, 220], [BEANS_DRUM, 50], [PEPPER, 10], [ONION, 10], [VEG_OIL, 15],
+  r('Akara & Ripe Plantain', 'South-West', B, 'budget', 35, [
+    [DODO, 1], [BEANS_DRUM, 50], [PEPPER, 10], [ONION, 10], [VEG_OIL, 15],
   ], [
-    'Peel and boil the yam until tender.',
+    'Peel and fry or roast the ripe plantain until tender.',
     'Soak and peel the beans, blend with pepper and onion, then whisk until light.',
-    'Fry spoonfuls of the bean batter until golden and serve with the yam.',
-  ]),
-  r('Boiled Corn & Coconut', 'South-West', B, 'budget', 20, [
-    ['Fresh Maize (Cob)', 1], ['Coconut', 0.25],
+    'Fry spoonfuls of the bean batter until golden and serve with the plantain.',
+  ]),  r('Rice & Beans with Tomato Sauce', 'South-West', LD, 'budget', 35, [
+    ['Rice (Local / Long Grain)', 150], ['Honey Beans (Oloyin)', 60], [TOMATO, 40],
+    [PEPPER, 10], [ONION, 10], [VEG_OIL, 15], [CUBE, 0.25],
   ], [
-    'Remove the husk and silk from the corn, then boil until tender.',
-    'Serve the hot corn with fresh coconut pieces.',
-  ]),
-
-];
+    'Rinse and cook the rice and beans until tender.',
+    'Fry onions, tomatoes and pepper in a little oil, then season.',
+    'Serve the rice and beans with the tomato sauce.',
+  ]),];
 
 /** Which home cuisine a dish belongs to; dishes eaten everywhere are left out. Stored in catalog_recipes.cuisine. */
 export const CUISINE_OF: Record<string, string> = {
