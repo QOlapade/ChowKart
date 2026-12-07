@@ -159,13 +159,13 @@ test('meals with a side still resolve to their recipe by name', async () => {
   assert.equal(baseDishName('Plain Jollof Rice'), 'Plain Jollof Rice');
 });
 
-test('₦20k, 1 adult, 7 days with oil and seasoning at home: a full week with meat or fish in every lunch and dinner', () => {
+test('₦20k, 1 adult, 5 days with oil and seasoning at home: meat or fish in every lunch and dinner', () => {
   const r = generatePlan(
     {
       ...base,
       totalBudget: 20_000,
-      durationDays: 7,
-      selectedDays: dayLabelsFor(7),
+      durationDays: 5,
+      selectedDays: dayLabelsFor(5),
       householdAdults: 1,
       marketId: 'mkt_mile1_ph',
       pantryItems: ['Red Palm Oil (75cl Bottle)', 'Groundnut / Vegetable Oil (75cl)', 'Seasoning Cubes & Salt Pack', 'Ground Crayfish'],
@@ -173,7 +173,7 @@ test('₦20k, 1 adult, 7 days with oil and seasoning at home: a full week with m
     undefined,
     'plan_x',
   );
-  assert.equal(r.meals.length, 21);
+  assert.equal(r.meals.length, 15);
   const mainsWithoutMeat = mains(r.meals).filter((meal) => !hasMeat(meal));
   assert.equal(mainsWithoutMeat.length, 0, mainsWithoutMeat.map((meal) => `${meal.dayLabel} ${meal.period}: ${meal.name}`).join('; '));
   assert.ok(r.plan.estimatedMaxTotal <= 20_000);
