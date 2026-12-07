@@ -579,6 +579,12 @@ export function planWithFoodEngine(
     templates.set(t.name, t);
   }
 
+  const hasMeatOrFish = (meal: PlannedMeal): boolean => {
+    if (meal.tags.some(isPortionTag)) return true;
+    const template = templates.get(meal.recipeId ?? '');
+    return template ? ['poultry', 'meat', 'fish'].includes(mealProtein(template)) : false;
+  };
+
   const budget = input.totalBudget;
   // "Stretch my budget" keeps a fifth of the money back.
   const targetHigh = input.focusMode === 'stretch_budget' ? 0.8 : BUDGET_TARGET_HIGH;
@@ -756,7 +762,7 @@ export function planWithFoodEngine(
       const { slots, relaxed } = tryPlan(-4, cheapest, MIN_PORTION_GRAMS, level, step / 40, reroll + shift, pools);
       const c = costOf(slots, MIN_PORTION_GRAMS);
       if (c.max > budget) continue;
-      const withMeat = c.meals.filter((m) => m.period !== 'Breakfast' && m.tags.some(isPortionTag)).length;
+      const withMeat = c.meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m)).length;
       if (!best || withMeat > best.withMeat || (withMeat === best.withMeat && c.max > best.max)) {
         best = { meals: c.meals, relaxed, max: c.max, withMeat };
       }
@@ -811,7 +817,7 @@ export function planWithFoodEngine(
       durationDays: days,
       selectedDays: dayLabels.slice(0, days),
       portionGrams: grams,
-      mainsWithMeat: meals.filter((m) => m.period !== 'Breakfast' && m.tags.some(isPortionTag)).length,
+      mainsWithMeat: meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m)).length,
     };
   }
 }
