@@ -22,7 +22,7 @@ export function recipeQualityIssues(recipe: RecipeQualityInput): RecipeQualityIs
   const has = (pattern: RegExp) => ingredients.some((name) => pattern.test(name));
   const pap = /\b(ogi|akamu|pap)\b/.test(title) ||
     has(/\b(ogi|akamu|pap)\b/);
-  const compositeBeansCake = /\b(moi\s*moi|moin\s*moin|moinmoin)\b/.test(title);
+  const compositeBeansCake = /\b(moi\s*moi|moin\s*moi|moin\s*moin|moinmoi|moinmoin)\b/.test(title);
   const explicitlySeparateEgg = /\b(with|and|plus)\s+(a\s+)?(boiled\s+|fried\s+)?eggs?\b|\begg\s+sauce\b/.test(title);
   const egg = has(/\beggs?\b/);
   const fruit = has(/banana|orange|pawpaw|papaya|pineapple|mango|watermelon|sweet fruit/);
