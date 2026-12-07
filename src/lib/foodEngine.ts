@@ -734,6 +734,7 @@ export function planWithFoodEngine(
     if (floor <= budget) fitting.push({ ...o, floor });
   }
   fitting.sort((x, y) => variety(y) - variety(x) || x.floor - y.floor);
+  // Protein coverage is the primary objective in constrained budgets; diversity remains a tie-breaker.
   // Quadri (5 Dec): people would rather have a small piece of meat than none, but not the same
   // few dishes all the time. Each rotation's best plan scores one point per main with meat and
   // one per different main for every 14 mains (one week), so a week trades meat for variety one
