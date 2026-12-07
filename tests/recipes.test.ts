@@ -5,6 +5,7 @@ import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog
 import { generatePlan, lookupItemPrice, roundPracticalQty } from '../src/lib/plannerEngine.ts';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 import { recipeQualityIssues } from '../src/lib/recipeQuality.ts';
+import { applyCatalog } from '../src/lib/catalog.ts';
 
 /** Grams (or ml) in one market unit; must match the comment above SAMPLE_MEAL_TEMPLATES. */
 const GRAMS: Record<string, number> = {
