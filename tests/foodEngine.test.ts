@@ -6,7 +6,7 @@ import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 import { FOOD_CATALOG, SAMPLE_MARKET_PRICES, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { applyCatalog } from '../src/lib/catalog.ts';
 import { MAX_PORTION_GRAMS, MIN_PORTION_GRAMS, planWithFoodEngine } from '../src/lib/foodEngine.ts';
-import { mealFamily } from '../src/lib/mealFamily.ts';
+import { mealFamily, mealProtein } from '../src/lib/mealFamily.ts';
 import { isPortionTag, readPortions } from '../src/lib/mealPortions.ts';
 import { dayLabelsFor } from '../src/lib/planningDays.ts';
 import { fitsSlot, generatePlan, type PlannerInput } from '../src/lib/plannerEngine.ts';
@@ -35,7 +35,7 @@ const base: PlannerInput = {
 
 const recipeOf = (m: PlannedMeal) => SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId)!;
 const mains = (meals: PlannedMeal[]) => meals.filter((m) => m.period !== 'Breakfast');
-const hasMeat = (m: PlannedMeal) => m.tags.some(isPortionTag);
+const hasMeat = (m: PlannedMeal) => m.tags.some(isPortionTag) || ['poultry', 'meat', 'fish'].includes(mealProtein(recipeOf(m)));
 const engine = (over: Partial<PlannerInput> = {}) => {
   const input = { ...base, ...over };
   const days = input.durationDays;
