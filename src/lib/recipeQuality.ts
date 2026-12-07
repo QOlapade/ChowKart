@@ -25,7 +25,6 @@ export function recipeQualityIssues(recipe: RecipeQualityInput): RecipeQualityIs
   const compositeBeansCake = /\b(moi\s*moi|moin\s*moin|moinmoin)\b/.test(title);
   const egg = has(/\beggs?\b/);
   const fruit = has(/banana|orange|pawpaw|papaya|pineapple|mango|watermelon|sweet fruit/);
-  const plantain = has(/plantain/);
   const garri = /\bgarri\b/.test(title) || has(/\bgarri\b/);
   const groundnut = has(/groundnut|peanut/);
   const issues: RecipeQualityIssue[] = [];
@@ -35,9 +34,6 @@ export function recipeQualityIssues(recipe: RecipeQualityInput): RecipeQualityIs
   }
   if (pap && fruit) {
     issues.push({ code: 'pap-with-fruit', message: 'Do not pair pap with fruit in the same planned meal. Plan fruit separately as a snack.' });
-  }
-  if (pap && plantain) {
-    issues.push({ code: 'pap-with-plantain', message: 'Do not pair pap with plantain in the same planned meal. Choose a recognised pap accompaniment instead.' });
   }
   if (garri && groundnut) {
     issues.push({ code: 'garri-with-groundnut', message: 'Do not combine garri and groundnut in one planned meal.' });
