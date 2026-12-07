@@ -25,6 +25,7 @@ import { isLimitedDish } from './healthConditions.js';
 import { annotateStockPantry, appendLogistics, type RelaxedRule } from './listFirst.js';
 import { mealFamily, mealProtein, type MealFamily } from './mealFamily.js';
 import { mealPlate } from './nutrition.js';
+import { isRecipeCombinationSensible } from './recipeQuality.js';
 import { findBestMarketPrice } from './marketPrices.js';
 import { isPortionTag, portionTag, type PortionOverride } from './mealPortions.js';
 import {
@@ -165,25 +166,10 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-/** Reject combinations that are technically edible but unsuitable as complete planned meals. */
-export function hasSensibleFoodCombination(t: MealTemplate): boolean {
-  const names = t.ingredients.map((i) => i.itemName.toLowerCase());
-  const allNames = `${t.name.toLowerCase()} ${names.join(' ')}`;
-  const hasPap = /\b(ogi|akamu|pap)\b/.test(allNames);
-  const hasEgg = names.some((n) => /\beggs?\b/.test(n));
-  const hasFruit = names.some((n) => /banana|orange|pawpaw|pineapple|mango|watermelon|sweet fruit/.test(n));
-  const hasPlantain = names.some((n) => /plantain/.test(n));
-  const hasGarri = /\bgarri\b/.test(allNames);
-  const hasGroundnut = names.some((n) => /groundnut|peanut/.test(n));
-  if (hasPap && (hasEgg || hasFruit || hasPlantain)) return false;
-  if (hasGarri && hasGroundnut) return false;
-  return true;
-}
-
 function unrealistic(t: MealTemplate): boolean {
   return UNREALISTIC.test(t.name) ||
     t.ingredients.some((i) => UNREALISTIC.test(i.itemName)) ||
-    !hasSensibleFoodCombination(t);
+    !isRecipeCombinationSensible(t);
 }
 
 function analyse(
