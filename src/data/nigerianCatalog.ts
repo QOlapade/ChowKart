@@ -1199,45 +1199,29 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     budgetTier: 'budget',
   },
   {
-    id: 'meal_pap_plantain',
-    name: 'Hot Ogi (Pap) & Fried Ripe Plantain',
+    id: 'meal_pap_akara',
+    name: 'Ogi (Pap) & Akara',
     periods: ['Breakfast'],
     baseServings: 1,
-    prepMinutes: 15,
+    prepMinutes: 35,
     batchFriendly: false,
     ingredients: [
-      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 1, unit: 'sachet' }, // 1 wrap per person
-      { itemName: 'Ripe Plantain', baseQty: 0.2, unit: 'bunch' }, // 1 finger per person
+      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Honey Beans (Oloyin)', baseQty: 0.125, unit: 'derica' }, // approximately 100 g dry beans
+      { itemName: 'Red Onions', baseQty: 0.03, unit: 'heap' },
+      { itemName: 'Tatashe & Rodo (Pepper Mix)', baseQty: 0.05, unit: 'heap' },
       { itemName: 'Groundnut / Vegetable Oil (75cl)', baseQty: 0.0267, unit: 'bottle' }, // 20 ml per person
-      { itemName: 'Roasted Groundnut & Milk Sachet', baseQty: 0.5, unit: 'sachet' }, // ½ sachet per person
     ],
     cookingSteps: [
-      'Dissolve fresh ogi in cold water, then pour boiling water slowly while stirring until thick and glossy.',
-      'Fry sliced ripe plantain until caramelized and serve together.',
+      'Soak and peel the beans, then blend with onion, pepper, and a little water into a thick batter.',
+      'Season the batter and fry small portions in hot oil until cooked through and golden.',
+      'Prepare the pap with hot water, stirring until smooth, and serve with the akara.',
     ],
     dietTags: ['none', 'vegetarian', 'pescatarian', 'halal'],
-    allergenTags: ['dairy', 'nuts'],
+    allergenTags: [],
     dislikeTags: [],
     budgetTier: 'budget',
-  },
-  {
-    id: 'meal_garri_groundnut',
-    name: 'Chilled Garri Ijebu, Groundnut & Milk',
-    periods: ['Breakfast', 'Lunch'],
-    baseServings: 1,
-    prepMinutes: 5,
-    batchFriendly: false,
-    ingredients: [
-      { itemName: 'Garri (Ijebu / Yellow)', baseQty: 0.1538, unit: 'derica' }, // 100 g per person
-      { itemName: 'Roasted Groundnut & Milk Sachet', baseQty: 1, unit: 'sachet' }, // 1 sachet per person
-    ],
-    cookingSteps: [
-      'Pour crunchy Ijebu garri into a bowl of cold water, skim any chaff, add roasted groundnuts and milk.',
-    ],
-    dietTags: ['none', 'vegetarian', 'pescatarian', 'halal'],
-    allergenTags: ['nuts', 'dairy'],
-    dislikeTags: ['nuts'],
-    budgetTier: 'budget',
+    cuisine: 'Yoruba',
   },
   {
     id: 'meal_okro_eba',
@@ -1337,26 +1321,6 @@ export const SAMPLE_MEAL_TEMPLATES: MealTemplate[] = [
     dietTags: ['none', 'vegetarian', 'vegan', 'pescatarian', 'halal'],
     allergenTags: [],
     dislikeTags: ['palm oil'],
-    budgetTier: 'budget',
-  },
-  {
-    id: 'meal_fruit_snack_pap',
-    name: 'Warm Ogi & Fresh Sweet Oranges',
-    periods: ['Breakfast'],
-    baseServings: 1,
-    prepMinutes: 10,
-    batchFriendly: false,
-    ingredients: [
-      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 1, unit: 'sachet' }, // 1 wrap per person
-      { itemName: 'Sweet Oranges', baseQty: 0.4, unit: 'heap' }, // 2 oranges per person
-    ],
-    cookingSteps: [
-      'Prepare smooth warm ogi with boiling water.',
-      'Serve alongside fresh sliced oranges.',
-    ],
-    dietTags: ['none', 'vegetarian', 'vegan', 'pescatarian', 'halal'],
-    allergenTags: [],
-    dislikeTags: [],
     budgetTier: 'budget',
   },
 ];
