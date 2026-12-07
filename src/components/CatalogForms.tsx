@@ -25,6 +25,7 @@ import { HOME_CUISINES } from '../lib/cuisines';
 import { MEAL_PHOTO_BUCKET, NEUTRAL_MEAL_IMAGE, mealPhotoError, mealPhotoPath } from '../lib/mealImage';
 import { supabase } from '../lib/supabase';
 import { mealPlate, PLATE_LABEL, type FoodGroup, type PlateGroup } from '../lib/nutrition';
+import { recipeQualityIssues } from '../lib/recipeQuality';
 import { formatNaira, lookupItemPrice } from '../lib/plannerEngine';
 import type { FoodDraft, RecipeDraft } from '../context/CatalogContext';
 import type { DietType, GroceryCategory, MealIngredientSpec, MealPeriod } from '../types/chowkart';
@@ -340,6 +341,8 @@ export const RecipeForm: React.FC<{
     );
     if (ingredients.length === 0) return setError('Add at least one ingredient with an amount.');
     if (ingredients.length < filled.length) return setError('Every ingredient needs an amount above zero.');
+    const pairingIssues = recipeQualityIssues({ name: name.trim(), ingredients, periods });
+    if (pairingIssues.length) return setError(pairingIssues.map((issue) => issue.message).join(' '));
     setBusy(true);
     try {
       const tags = deriveRecipeTags(ingredients.map((i) => i.itemName));
