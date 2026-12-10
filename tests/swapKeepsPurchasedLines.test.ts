@@ -29,7 +29,9 @@ test('a bought line and its recorded payment survive a meal swap, and the new me
   );
   const planId = gen.plan.id;
   // Tick one protein line bought and record ₦4,000 paid.
-  const bought = gen.groceryItems.find((i) => i.name === 'Eggs (Fresh Poultry)')!;
+  const target = gen.meals.find((m) => m.period === 'Lunch' && !m.name.includes('Titus'))!;
+  // A protein another meal still needs: a line no meal needs any more is dropped, bought or not.
+  const bought = gen.groceryItems.find((i) => i.category === 'Proteins' && i.linkedMealIds.some((id) => id !== target.id))!;
   const items = gen.groceryItems.map((i) => (i.id === bought.id ? { ...i, isPurchased: true, actualPaid: 4000 } : i));
   // Ticking it bought puts a copy in kitchen stock, tagged with the plan and line.
   const today = todayISO();
@@ -39,8 +41,7 @@ test('a bought line and its recorded payment survive a meal swap, and the new me
     lowStockAt: null, source: 'market', sourceRef: planId + ':' + bought.id, notes: '',
   }];
 
-  // Swap a different lunch to Yam & Titus Fish Porridge.
-  const target = gen.meals.find((m) => m.period === 'Lunch' && !m.name.includes('Titus'))!;
+  // Swap that lunch to Yam & Titus Fish Porridge.
   const tpl = SAMPLE_MEAL_TEMPLATES.find((t) => t.id === 'meal_yam_ugu')!;
   const nextMeals = gen.meals.map((m) =>
     m.id === target.id ? { ...m, ...mealFieldsFromTemplate(tpl, m.servings, [], gen.plan.marketId, SAMPLE_MARKET_PRICES) } : m
