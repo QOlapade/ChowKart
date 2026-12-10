@@ -733,6 +733,15 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                 </span>
               </div>
 
+              {(() => {
+                const fieldError = [budget, adultsField, childrenField, daysField].map((f) => f.error).find(Boolean);
+                return fieldError ? (
+                  <p role="status" className="text-xs font-medium text-[var(--ck-danger)]">
+                    {fieldError}. This estimate is still for your last valid entries.
+                  </p>
+                ) : null;
+              })()}
+
               <div className="grid grid-cols-2 gap-4 py-4 border-y border-[var(--ck-border)]">
                 <div>
                   <p className="text-xs text-[var(--ck-text-muted)]">Estimated Range</p>
