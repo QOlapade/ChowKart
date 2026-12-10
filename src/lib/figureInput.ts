@@ -55,22 +55,27 @@ export function formatLimit(n: number, currency?: boolean): string {
   return currency ? `₦${NAIRA.format(n)}` : String(n);
 }
 
-/** Strip currency junk and keep only digits (and one dot when decimals are allowed). */
+/**
+ * Strip currency junk and keep only digits (and one dot when decimals are allowed).
+ * A leading minus stays, so the range check can reject it instead of the field quietly turning -5 into 5.
+ */
 export function filterFigureText(raw: string, limits: FigureLimits): string {
   let s = raw.replace(/[₦,\s]/g, '');
+  const minus = s.startsWith('-') ? '-' : '';
+  s = s.slice(minus.length);
   const integer = limits.integer !== false;
   if (integer) {
     // Drop fractional decimals on pasted currency values (e.g. "₦25,000.00" -> "25000", not "2500000").
     const dot = s.indexOf('.');
     if (dot !== -1) s = s.slice(0, dot);
-    return s.replace(/[^\d]/g, '');
+    return minus + s.replace(/[^\d]/g, '');
   }
   s = s.replace(/[^\d.]/g, '');
   const dot = s.indexOf('.');
   if (dot !== -1) {
     s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '');
   }
-  return s;
+  return minus + s;
 }
 
 export function parseFigure(text: string): number | null {

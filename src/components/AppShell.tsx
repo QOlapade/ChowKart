@@ -439,6 +439,22 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
               <ShieldCheck className="w-4 h-4" />
               <span>NDPA Privacy Notice</span>
             </button>
+            <NavLink
+              to="/privacy"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Privacy Policy</span>
+            </NavLink>
+            <NavLink
+              to="/terms"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)] min-h-[44px]"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Terms of Service</span>
+            </NavLink>
           </div>
         )}
       </header>
@@ -494,6 +510,12 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
             </Link>
             <Link to="/contact" className="font-semibold text-[var(--ck-primary)] hover:underline">
               Contact us
+            </Link>
+            <Link to="/privacy" className="font-semibold text-[var(--ck-primary)] hover:underline">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" className="font-semibold text-[var(--ck-primary)] hover:underline">
+              Terms of Service
             </Link>
             <button
               type="button"

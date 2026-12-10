@@ -10,7 +10,7 @@ import { useCatalog } from '../context/CatalogContext';
 import { useStock } from '../context/StockContext';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { clampStockQuantity, FIGURE_LIMITS } from '../lib/figureInput.js';
-import { formatNaira } from '../lib/plannerEngine.js';
+import { formatNaira, formatQtyUnit, formatUnit } from '../lib/plannerEngine.js';
 import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
 import {
   batchStatus,
@@ -183,7 +183,7 @@ export const KitchenStockPage: React.FC = () => {
         </div>
       </header>
 
-      <CookFromStock result={cookFromStock} budgetLabel={stockBudgetLabel} onStockPage />
+      <CookFromStock result={cookFromStock} budgetLabel={stockBudgetLabel} onStockPage stockLoading={loading} />
 
       {message && (
         <p
@@ -275,7 +275,7 @@ export const KitchenStockPage: React.FC = () => {
             <FigureInput
               id="stock-low-at"
               field={lowAt}
-              placeholder={`e.g. 1 ${effectiveUnit}`}
+              placeholder={`e.g. 1 ${formatUnit(1, effectiveUnit)}`}
               className={`${input} font-mono-num`}
             />
           </label>
@@ -357,7 +357,7 @@ export const KitchenStockPage: React.FC = () => {
                     </p>
                   </div>
                   <span className="font-mono-num font-semibold text-sm whitespace-nowrap">
-                    {fmtQty(g.total)} {g.unit}
+                    {formatQtyUnit(g.total, g.unit)}
                   </span>
                   <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                 </button>
@@ -444,7 +444,7 @@ const BatchRow: React.FC<{
           <Minus className="w-3.5 h-3.5" />
         </button>
         <span className="font-mono-num font-semibold text-sm min-w-[64px] text-center">
-          {fmtQty(batch.quantity)} {batch.unit}
+          {formatQtyUnit(batch.quantity, batch.unit)}
         </span>
         <button
           type="button"
