@@ -52,6 +52,8 @@ interface StockContextValue {
   removeFromPurchase: (planId: string, itemId: string) => Promise<void>;
   /** What the planner needs: food on hand and food to use first. With a plan id, that plan's own purchases are left out. */
   plannerStock: (planId?: string) => { stockOnHand: Record<string, number>; useFirst: string[] };
+  /** Resolves once the latest stock load has finished and its rows are in place. */
+  stockLoaded: () => Promise<void>;
 }
 
 const StockContext = createContext<StockContextValue | null>(null);
@@ -66,6 +68,7 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [loading, setLoading] = useState(true);
   const stockRef = useRef(stock);
   stockRef.current = stock;
+  const loadRef = useRef<Promise<void>>(Promise.resolve());
 
   const signedIn = Boolean(user) && !isGuest;
   const scopeKey = resolveAccountScope(user, isGuest);
@@ -83,6 +86,7 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     if (!scopeKey) {
       setLoading(false);
+      loadRef.current = Promise.resolve();
       return;
     }
 
@@ -94,18 +98,22 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? parsed.filter((item) => !item.userId || item.userId === 'guest')
           : [];
         stockOwnerRef.current = 'guest';
+        stockRef.current = safe;
         setStock(safe);
       } catch {
         stockOwnerRef.current = 'guest';
+        stockRef.current = [];
         setStock([]);
       }
       setLoading(false);
+      loadRef.current = Promise.resolve();
       return;
     }
 
     const uid = scopeKey;
     const ticket = stockGuardRef.current.beginLoad(uid);
-    void supabase
+    loadRef.current = Promise.resolve(
+      supabase
       .from('kitchen_stock')
       .select('*')
       .eq('user_id', uid)
@@ -114,16 +122,19 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (cancelled || !stockGuardRef.current.isLatestLoad(ticket)) return;
         if (error) {
           console.error('Could not load kitchen stock', error.message);
+          stockRef.current = [];
           setStock([]);
         } else {
           const rows = (data || [])
             .map((r) => fromRow<StockItem>(r))
             .filter((item) => isOwnedByScope(item.userId, uid));
           stockOwnerRef.current = uid;
+          stockRef.current = rows;
           setStock(rows);
         }
         setLoading(false);
-      });
+      })
+    );
 
     return () => {
       cancelled = true;
@@ -303,6 +314,8 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     []
   );
 
+  const stockLoaded = useCallback(() => loadRef.current, []);
+
   const groups = useMemo(() => groupStock(stock), [stock]);
   const alerts = useMemo(
     () => ({
@@ -327,6 +340,7 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addFromPurchase,
         removeFromPurchase,
         plannerStock,
+        stockLoaded,
       }}
     >
       {children}

@@ -195,7 +195,7 @@ const PlanContext = createContext<PlanContextValue | null>(null);
 
 export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isGuest, profile } = useAuth();
-  const { stock, plannerStock, setQuantities, addFromPurchase, removeFromPurchase } = useStock();
+  const { stock, plannerStock, stockLoaded, setQuantities, addFromPurchase, removeFromPurchase } = useStock();
   const isOnline = useOnlineStatus();
 
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -614,6 +614,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (input: Omit<PlannerInput, 'userId'>) => {
       const acctTicket = planGuardRef.current.captureAccount();
       const uid = user?.uid || 'guest';
+      await stockLoaded();
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
       const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid }, marketPrices);
       setPlanNotice([generated.cuisineNote, generated.varietyNote, generated.healthNote].filter(Boolean).join(' ') || null);
@@ -683,7 +684,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         overBudgetByMax: generated.overBudgetByMax,
       };
     },
-    [isGuest, marketPrices, plannerStock, profile, user]
+    [isGuest, marketPrices, plannerStock, profile, stockLoaded, user]
   );
 
   const queueOfflineEdit = useCallback(
