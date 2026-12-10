@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
-import { mealImagePath, NEUTRAL_MEAL_IMAGE } from '../src/lib/mealImage.ts';
+import { mealImagePath } from '../src/lib/mealImage.ts';
 
 test('a recipe with its own photo gets that photo', () => {
   const withPhoto = SAMPLE_MEAL_TEMPLATES.filter((t) => t.imagePath);
@@ -10,9 +10,15 @@ test('a recipe with its own photo gets that photo', () => {
   for (const t of withPhoto) assert.equal(mealImagePath(t.name), t.imagePath);
 });
 
-test('a recipe without a photo gets the neutral picture, never another dish', () => {
+test('a recipe without a photo gets no picture, so the card shows a plain placeholder', () => {
   const names = ['Stewed Beans & Garri Ijebu', 'Plant-Based Yam & Ugu Porridge', 'Spaghetti Jollof & Panla Fish', 'Not a recipe'];
-  for (const n of names) assert.equal(mealImagePath(n), NEUTRAL_MEAL_IMAGE);
+  for (const n of names) assert.equal(mealImagePath(n), null);
+});
+
+test('a meal finds its recipe photo by recipe id, or by its name without the added protein', () => {
+  const [withPhoto] = SAMPLE_MEAL_TEMPLATES.filter((t) => t.imagePath);
+  assert.equal(mealImagePath({ name: 'Renamed by user', recipeId: withPhoto.id }), withPhoto.imagePath);
+  assert.equal(mealImagePath(withPhoto.name + ' + Chicken'), withPhoto.imagePath);
 });
 
 import { mealPhotoError, mealPhotoPath } from '../src/lib/mealImage.ts';

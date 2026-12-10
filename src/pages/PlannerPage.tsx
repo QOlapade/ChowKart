@@ -63,10 +63,12 @@ export const PlannerPage: React.FC = () => {
 const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healthConditions: string[] }> = ({ seed, preferCuisines, healthConditions }) => {
   const { user, isGuest } = useAuth();
   const { markets, marketPrices, createAndActivatePlan } = usePlan();
-  const { plannerStock, stock } = useStock();
+  const { plannerStock, stock, loading: stockLoading } = useStock();
   const navigate = useNavigate();
 
   const [title, setTitle] = useState('');
+  // The plan id seeds the meal choices, so the receipt and the saved plan must share one.
+  const [planId] = useState(() => `plan_${Date.now()}`);
   const adultsField = useFigureInput({
     initial: seed.adults,
     ...FIGURE_LIMITS.householdAdults,
@@ -186,13 +188,14 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         marketName: '',
       },
       marketPrices,
-      undefined,
+      planId,
       markets
     );
   }, [
     deferredPreviewArgs,
     marketPrices,
     markets,
+    planId,
     plannerStock,
     preferCuisines,
     healthConditions,
@@ -308,7 +311,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         cookingStyle,
         includeLogisticsBuffer,
         preferCuisines,
-      });
+      }, planId);
       navigate('/grocery-list');
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Could not save your plan. Please try again.');
@@ -733,6 +736,15 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                 </span>
               </div>
 
+              {(() => {
+                const fieldError = [budget, adultsField, childrenField, daysField].map((f) => f.error).find(Boolean);
+                return fieldError ? (
+                  <p role="status" className="text-xs font-medium text-[var(--ck-danger)]">
+                    {fieldError}. This estimate is still for your last valid entries.
+                  </p>
+                ) : null;
+              })()}
+
               <div className="grid grid-cols-2 gap-4 py-4 border-y border-[var(--ck-border)]">
                 <div>
                   <p className="text-xs text-[var(--ck-text-muted)]">Estimated Range</p>
@@ -882,6 +894,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
           <CookFromStock
             result={cookFromStock}
             budgetLabel={`your ${formatNaira(budget.lastValid ?? 18000)} budget`}
+            stockLoading={stockLoading}
           />
         </aside>
       </form>
