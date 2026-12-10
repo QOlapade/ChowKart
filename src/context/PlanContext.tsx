@@ -152,7 +152,7 @@ interface PlanContextValue {
   undoLabel: string | null;
   planNotice: string | null;
   setActivePlanId: (planId: string) => void;
-  createAndActivatePlan: (input: Omit<PlannerInput, 'userId'>) => Promise<{
+  createAndActivatePlan: (input: Omit<PlannerInput, 'userId'>, planId?: string) => Promise<{
     plan: Plan;
     isOverBudget: boolean;
     overBudgetByMax: number;
@@ -195,7 +195,7 @@ const PlanContext = createContext<PlanContextValue | null>(null);
 
 export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isGuest, profile } = useAuth();
-  const { stock, plannerStock, setQuantities, addFromPurchase, removeFromPurchase } = useStock();
+  const { stock, plannerStock, stockLoaded, setQuantities, addFromPurchase, removeFromPurchase } = useStock();
   const isOnline = useOnlineStatus();
 
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -611,11 +611,12 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const createAndActivatePlan = useCallback(
-    async (input: Omit<PlannerInput, 'userId'>) => {
+    async (input: Omit<PlannerInput, 'userId'>, planId?: string) => {
       const acctTicket = planGuardRef.current.captureAccount();
       const uid = user?.uid || 'guest';
+      await stockLoaded();
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
-      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid }, marketPrices);
+      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid }, marketPrices, planId);
       setPlanNotice([generated.cuisineNote, generated.varietyNote, generated.healthNote].filter(Boolean).join(' ') || null);
       if (generated.noCompatibleMeals) {
         throw new Error(
@@ -683,7 +684,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         overBudgetByMax: generated.overBudgetByMax,
       };
     },
-    [isGuest, marketPrices, plannerStock, profile, user]
+    [isGuest, marketPrices, plannerStock, profile, stockLoaded, user]
   );
 
   const queueOfflineEdit = useCallback(
@@ -753,8 +754,23 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         throw err;
       }
+
+      // A bought line already sits in kitchen stock at its old amount; keep the two in step.
+      const before = previousItems.find((i) => i.id === itemId);
+      if (
+        updatedTarget?.isPurchased &&
+        before &&
+        (before.quantity !== updatedTarget.quantity || before.unit !== updatedTarget.unit) &&
+        planGuardRef.current.isSameAccount(acctTicket)
+      ) {
+        try {
+          await addFromPurchase(activePlan.id, updatedTarget);
+        } catch (err) {
+          console.error('Could not update kitchen stock', err);
+        }
+      }
     },
-    [activePlan, isGuest, isOnline, marketPrices, persistPlanTotals, pushUndo, queueOfflineEdit, setItems, user]
+    [activePlan, addFromPurchase, isGuest, isOnline, marketPrices, persistPlanTotals, pushUndo, queueOfflineEdit, setItems, user]
   );
 
   const addCustomGroceryItem = useCallback(
@@ -1116,7 +1132,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const previousMeals = meals;
       const previousItems = groceryItems;
       await catalogLoaded();
-      const { stockOnHand } = plannerStock();
+      const { stockOnHand } = plannerStock(plan.id);
       const templateByName = recipeIndex();
       const annotatedMeals = nextMeals.map((m) => ({ ...m, recipeId: m.recipeId || templateByName.get(m.name)?.id }));
       annotateStockPantry(

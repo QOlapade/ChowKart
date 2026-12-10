@@ -150,10 +150,26 @@ if (figureInput) {
     assert.equal(filterFigureText('₦25,000.00', FIGURE_LIMITS.budgetNgn), '25000');
     assert.equal(filterFigureText('18,500.50', FIGURE_LIMITS.budgetNgn), '18500');
     assert.equal(filterFigureText('12e3', FIGURE_LIMITS.budgetNgn), '123');
-    assert.equal(filterFigureText('-50', FIGURE_LIMITS.budgetNgn), '50');
+    assert.equal(filterFigureText('-50', FIGURE_LIMITS.budgetNgn), '-50');
+    assert.equal(filterFigureText('5-0', FIGURE_LIMITS.budgetNgn), '50');
+    assert.equal(filterFigureText('-0.5', FIGURE_LIMITS.stockQuantity), '-0.5');
     assert.equal(filterFigureText('1.5', FIGURE_LIMITS.budgetNgn), '1');
     assert.equal(filterFigureText('1.25.5', FIGURE_LIMITS.groceryQuantity), '1.255');
     assert.equal(filterFigureText('0.25', FIGURE_LIMITS.stockQuantity), '0.25');
+  });
+
+  test('a negative is kept and rejected, never rewritten to its positive', () => {
+    const budget = createFigureSession({ initial: 18000, ...FIGURE_LIMITS.budgetNgn, noun: 'Budget' });
+    budget.change('-5');
+    assert.equal(budget.text, '-5');
+    assert.equal(budget.isValid, false);
+    assert.equal(budget.error, 'Budget must be at least ₦1,000');
+    const days = createFigureSession({ initial: 7, ...FIGURE_LIMITS.planningDays, noun: 'Days' });
+    days.change('-3');
+    assert.equal(days.text, '-3');
+    assert.equal(days.submit(), false);
+    days.change('-');
+    assert.equal(days.error, 'Enter a number');
   });
 
   test('household and optional paid fields follow the same empty-while-typing rule', () => {
