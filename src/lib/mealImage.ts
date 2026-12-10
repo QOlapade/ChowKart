@@ -1,11 +1,17 @@
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog.js';
+import { baseDishName } from './mealPortions.js';
 
 /** Shown for dishes with no photo of their own: ingredients, never a different dish. */
 export const NEUTRAL_MEAL_IMAGE = '/src/assets/images/atelier_nigerian_table_1795903312032.jpg';
 
-/** The photo of this recipe, or the neutral ingredients picture when it has none. */
-export function mealImagePath(mealName: string): string {
-  return SAMPLE_MEAL_TEMPLATES.find((t) => t.name === mealName)?.imagePath || NEUTRAL_MEAL_IMAGE;
+/** The photo of this meal's recipe (by recipe id, then name), or null when it has none. */
+export function mealImagePath(meal: string | { name: string; recipeId?: string | null }): string | null {
+  const { name, recipeId } = typeof meal === 'string' ? { name: meal, recipeId: null } : meal;
+  const recipe =
+    (recipeId && SAMPLE_MEAL_TEMPLATES.find((t) => t.id === recipeId)) ||
+    SAMPLE_MEAL_TEMPLATES.find((t) => t.name === name) ||
+    SAMPLE_MEAL_TEMPLATES.find((t) => t.name === baseDishName(name));
+  return recipe?.imagePath || null;
 }
 
 export const MEAL_PHOTO_BUCKET = 'meal-images';
