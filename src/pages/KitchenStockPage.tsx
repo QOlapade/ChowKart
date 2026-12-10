@@ -183,7 +183,7 @@ export const KitchenStockPage: React.FC = () => {
         </div>
       </header>
 
-      <CookFromStock result={cookFromStock} budgetLabel={stockBudgetLabel} onStockPage />
+      <CookFromStock result={cookFromStock} budgetLabel={stockBudgetLabel} onStockPage stockLoading={loading} />
 
       {message && (
         <p

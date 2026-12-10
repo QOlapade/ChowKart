@@ -176,7 +176,7 @@ test('P0.3: listFirst.ts searches with real stockOnHand and PlanContext passes s
   const syncIdx = planCtxSrc.indexOf('const syncMealsAndGroceries');
   const replaceIdx = planCtxSrc.indexOf('const replacePlannedMeal');
   const syncBlock = planCtxSrc.slice(syncIdx, replaceIdx);
-  assert.match(syncBlock, /plannerStock\(\)/);
+  assert.match(syncBlock, /plannerStock\(plan\.id\)/);
   assert.match(syncBlock, /annotateStockPantry\(/);
   assert.match(syncBlock, /stockOnHand/);
 
