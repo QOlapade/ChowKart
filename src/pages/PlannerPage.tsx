@@ -63,7 +63,7 @@ export const PlannerPage: React.FC = () => {
 const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healthConditions: string[] }> = ({ seed, preferCuisines, healthConditions }) => {
   const { user, isGuest } = useAuth();
   const { markets, marketPrices, createAndActivatePlan } = usePlan();
-  const { plannerStock, stock } = useStock();
+  const { plannerStock, stock, loading: stockLoading } = useStock();
   const navigate = useNavigate();
 
   const [title, setTitle] = useState('');
@@ -882,6 +882,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
           <CookFromStock
             result={cookFromStock}
             budgetLabel={`your ${formatNaira(budget.lastValid ?? 18000)} budget`}
+            stockLoading={stockLoading}
           />
         </aside>
       </form>
