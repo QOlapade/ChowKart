@@ -34,7 +34,7 @@ export const SupportWidget: React.FC = () => {
   if (hidden) return null;
 
   return (
-    <div className="ck-support-fab no-print fixed z-40 right-4 flex flex-col items-end gap-3 pointer-events-none">
+    <div className="ck-support-fab no-print fixed z-40 right-2 sm:right-4 flex flex-col items-end gap-3 pointer-events-none">
       {open && (
         <div
           ref={panelRef}
@@ -80,7 +80,7 @@ export const SupportWidget: React.FC = () => {
           aria-controls={panelId}
           aria-label={open ? 'Close help' : "We're here! How may we help you today?"}
           onClick={() => setOpen((v) => !v)}
-          className="ck-btn-lift w-14 h-14 rounded-full bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] shadow-[0_12px_24px_-10px_rgba(24,18,12,0.45)] inline-flex items-center justify-center shrink-0"
+          className="ck-btn-lift w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] shadow-[0_12px_24px_-10px_rgba(24,18,12,0.45)] inline-flex items-center justify-center shrink-0"
         >
           {open ? <X className="w-6 h-6" /> : <LifeBuoy className="w-6 h-6" />}
         </button>

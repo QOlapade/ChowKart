@@ -445,3 +445,10 @@ h1, h2, h3, h4, .font-display {
 .fixed.inset-0.p-0 {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* Phones: keep page content clear of the help bubble on the right. */
+@media (max-width: 639px) {
+  main.ck-main {
+    padding-right: 4rem;
+  }
+}

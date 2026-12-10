@@ -472,7 +472,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         </div>
       )}
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-12">
+      <main className="ck-main flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-12">
         {children ?? <Outlet />}
       </main>
 
