@@ -27,11 +27,9 @@ export const MarketsPricePage: React.FC = () => {
   const [showContribute, setShowContribute] = useState(false);
   const [verifiedVendors, setVerifiedVendors] = useState<MarketVendor[]>([]);
 
-  const [contribMarket, setContribMarket] = useState(profile?.preferredMarketName || '');
-  const [contribArea, setContribArea] = useState(
-    profile?.locationState ? `${profile.locationArea}, ${profile.locationState}` : ''
-  );
-  const [contribItem, setContribItem] = useState('Rice (Local / Long Grain)');
+  const [contribMarket, setContribMarket] = useState('');
+  const [contribArea, setContribArea] = useState('');
+  const [contribItem, setContribItem] = useState('');
   const [contribUnit, setContribUnit] = useState('derica');
   const contribMin = useFigureInput({ initial: 1400, ...FIGURE_LIMITS.priceNgn, noun: 'Low price' });
   const contribMax = useFigureInput({ initial: 1650, ...FIGURE_LIMITS.priceNgn, noun: 'High price' });
@@ -150,7 +148,13 @@ export const MarketsPricePage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={() => setShowContribute((s) => !s)}
+              onClick={() => {
+                if (!showContribute && selectedMarket) {
+                  setContribMarket(selectedMarket.name);
+                  setContribArea(`${selectedMarket.area}, ${selectedMarket.state}`);
+                }
+                setShowContribute((s) => !s);
+              }}
               className="ck-btn-lift inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-semibold min-h-[44px]"
             >
               <Plus className="w-4 h-4" />
