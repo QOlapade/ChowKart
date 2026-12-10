@@ -445,3 +445,10 @@ h1, h2, h3, h4, .font-display {
 .fixed.inset-0.p-0 {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* Phones inside the app: the header's help button replaces the floating bubble. */
+@media (max-width: 639px) {
+  html.ck-has-bottom-nav .ck-support-launcher {
+    display: none;
+  }
+}

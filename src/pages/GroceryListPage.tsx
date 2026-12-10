@@ -365,7 +365,7 @@ export const GroceryListPage: React.FC = () => {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter your basket by item or aisle…"
+            placeholder="Filter by item or aisle…"
             className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] pl-10 pr-4 py-2.5 text-sm min-h-[44px] focus:outline-none focus:border-[var(--ck-primary)]"
           />
         </div>

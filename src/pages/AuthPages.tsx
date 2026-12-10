@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Lock, Mail, Sparkles } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Loader2, Lock, Mail, Sparkles } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
 import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { useAuth } from '../context/AuthContext';
@@ -498,7 +498,14 @@ export const RegisterPage: React.FC = () => {
                   disabled={busy}
                   className="ck-btn-lift w-full py-3 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px]"
                 >
-                  {busy ? 'Creating your kitchen…' : 'Create Account & Style My App'}
+                  {busy ? (
+                    <span className="inline-flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      Creating your kitchen…
+                    </span>
+                  ) : (
+                    'Create Account & Style My App'
+                  )}
                 </button>
               </form>
 

@@ -31,6 +31,12 @@ export const SupportWidget: React.FC = () => {
     setOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    const openHelp = () => setOpen(true);
+    window.addEventListener('ck:open-help', openHelp);
+    return () => window.removeEventListener('ck:open-help', openHelp);
+  }, []);
+
   if (hidden) return null;
 
   return (
@@ -67,7 +73,7 @@ export const SupportWidget: React.FC = () => {
         </div>
       )}
 
-      <div className="pointer-events-auto flex items-end gap-2">
+      <div className="ck-support-launcher pointer-events-auto flex items-end gap-2">
         {!open && (
           <p className="hidden sm:block max-w-[14rem] ck-panel rounded-2xl px-3.5 py-2.5 text-xs font-semibold leading-snug shadow-sm">
             We&apos;re here! How may we help you today?
