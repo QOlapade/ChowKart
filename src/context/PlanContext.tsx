@@ -1116,7 +1116,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const previousMeals = meals;
       const previousItems = groceryItems;
       await catalogLoaded();
-      const { stockOnHand } = plannerStock();
+      const { stockOnHand } = plannerStock(plan.id);
       const templateByName = recipeIndex();
       const annotatedMeals = nextMeals.map((m) => ({ ...m, recipeId: m.recipeId || templateByName.get(m.name)?.id }));
       annotateStockPantry(
