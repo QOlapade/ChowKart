@@ -31,10 +31,16 @@ export const SupportWidget: React.FC = () => {
     setOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    const openHelp = () => setOpen(true);
+    window.addEventListener('ck:open-help', openHelp);
+    return () => window.removeEventListener('ck:open-help', openHelp);
+  }, []);
+
   if (hidden) return null;
 
   return (
-    <div className="ck-support-fab no-print fixed z-40 right-2 sm:right-4 flex flex-col items-end gap-3 pointer-events-none">
+    <div className="ck-support-fab no-print fixed z-40 right-4 flex flex-col items-end gap-3 pointer-events-none">
       {open && (
         <div
           ref={panelRef}
@@ -67,7 +73,7 @@ export const SupportWidget: React.FC = () => {
         </div>
       )}
 
-      <div className="pointer-events-auto flex items-end gap-2">
+      <div className="ck-support-launcher pointer-events-auto flex items-end gap-2">
         {!open && (
           <p className="hidden sm:block max-w-[14rem] ck-panel rounded-2xl px-3.5 py-2.5 text-xs font-semibold leading-snug shadow-sm">
             We&apos;re here! How may we help you today?
@@ -80,7 +86,7 @@ export const SupportWidget: React.FC = () => {
           aria-controls={panelId}
           aria-label={open ? 'Close help' : "We're here! How may we help you today?"}
           onClick={() => setOpen((v) => !v)}
-          className="ck-btn-lift w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] shadow-[0_12px_24px_-10px_rgba(24,18,12,0.45)] inline-flex items-center justify-center shrink-0"
+          className="ck-btn-lift w-14 h-14 rounded-full bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] shadow-[0_12px_24px_-10px_rgba(24,18,12,0.45)] inline-flex items-center justify-center shrink-0"
         >
           {open ? <X className="w-6 h-6" /> : <LifeBuoy className="w-6 h-6" />}
         </button>

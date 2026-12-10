@@ -188,6 +188,15 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
               </button>
             )}
 
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('ck:open-help'))}
+              aria-label="Help"
+              className="sm:hidden p-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text)] min-h-[42px] min-w-[42px] flex items-center justify-center"
+            >
+              <LifeBuoy className="w-5 h-5" />
+            </button>
+
             <div className="relative" ref={accountMenuRef}>
               <button
                 type="button"
@@ -472,7 +481,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         </div>
       )}
 
-      <main className="ck-main flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-12">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-12">
         {children ?? <Outlet />}
       </main>
 

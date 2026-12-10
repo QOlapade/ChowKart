@@ -446,9 +446,9 @@ h1, h2, h3, h4, .font-display {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Phones: keep page content clear of the help bubble on the right. */
+/* Phones inside the app: the header's help button replaces the floating bubble. */
 @media (max-width: 639px) {
-  main.ck-main {
-    padding-right: 4rem;
+  html.ck-has-bottom-nav .ck-support-launcher {
+    display: none;
   }
 }
