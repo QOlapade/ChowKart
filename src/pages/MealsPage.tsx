@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { DayBalanceStrip } from '../components/BalancedEating';
 import { fitsSlot, formatNaira, getAlternativeMealsForSlot, isMealCompatible, isSwallowMeal } from '../lib/plannerEngine';
+import { basketNote } from '../lib/basketNote';
 import { mealImagePath } from '../lib/mealImage';
 import { clampDayIndex, formatDayOrdinal } from '../lib/planningDays';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
@@ -18,6 +19,7 @@ export const MealsPage: React.FC = () => {
   const {
     activePlan,
     meals,
+    groceryItems,
     marketPrices,
     replacePlannedMeal,
     updateMealServings,
@@ -134,6 +136,7 @@ export const MealsPage: React.FC = () => {
   }
 
   const periods: MealPeriod[] = ['Breakfast', 'Lunch', 'Dinner'];
+  const note = basketNote(meals, groceryItems);
 
   const renderMealCard = (meal: PlannedMeal | undefined, dayIndex: number, dayLabel: string, period: MealPeriod) => {
     if (!meal) {
@@ -294,6 +297,8 @@ export const MealsPage: React.FC = () => {
           {planNotice}
         </p>
       )}
+
+      {note && <p className="text-xs text-[var(--ck-text-muted)]">{note}</p>}
 
       {cookNotice && (
         <p role="status" className="rounded-2xl border border-[var(--ck-primary)] p-3 text-xs font-medium text-[var(--ck-primary)]">
