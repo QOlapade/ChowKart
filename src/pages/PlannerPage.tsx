@@ -67,6 +67,8 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
   const navigate = useNavigate();
 
   const [title, setTitle] = useState('');
+  // The plan id seeds the meal choices, so the receipt and the saved plan must share one.
+  const [planId] = useState(() => `plan_${Date.now()}`);
   const adultsField = useFigureInput({
     initial: seed.adults,
     ...FIGURE_LIMITS.householdAdults,
@@ -186,13 +188,14 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         marketName: '',
       },
       marketPrices,
-      undefined,
+      planId,
       markets
     );
   }, [
     deferredPreviewArgs,
     marketPrices,
     markets,
+    planId,
     plannerStock,
     preferCuisines,
     healthConditions,
@@ -308,7 +311,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         cookingStyle,
         includeLogisticsBuffer,
         preferCuisines,
-      });
+      }, planId);
       navigate('/grocery-list');
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Could not save your plan. Please try again.');

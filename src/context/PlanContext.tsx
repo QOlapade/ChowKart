@@ -152,7 +152,7 @@ interface PlanContextValue {
   undoLabel: string | null;
   planNotice: string | null;
   setActivePlanId: (planId: string) => void;
-  createAndActivatePlan: (input: Omit<PlannerInput, 'userId'>) => Promise<{
+  createAndActivatePlan: (input: Omit<PlannerInput, 'userId'>, planId?: string) => Promise<{
     plan: Plan;
     isOverBudget: boolean;
     overBudgetByMax: number;
@@ -611,12 +611,12 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const createAndActivatePlan = useCallback(
-    async (input: Omit<PlannerInput, 'userId'>) => {
+    async (input: Omit<PlannerInput, 'userId'>, planId?: string) => {
       const acctTicket = planGuardRef.current.captureAccount();
       const uid = user?.uid || 'guest';
       await stockLoaded();
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
-      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid }, marketPrices);
+      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid }, marketPrices, planId);
       setPlanNotice([generated.cuisineNote, generated.varietyNote, generated.healthNote].filter(Boolean).join(' ') || null);
       if (generated.noCompatibleMeals) {
         throw new Error(
