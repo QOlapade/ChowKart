@@ -50,8 +50,8 @@ interface StockContextValue {
   addFromPurchase: (planId: string, item: GroceryItem) => Promise<void>;
   /** Market Mode: a purchase was un-ticked, so take its stock back out. */
   removeFromPurchase: (planId: string, itemId: string) => Promise<void>;
-  /** What the planner needs: food on hand and food to use first. */
-  plannerStock: () => { stockOnHand: Record<string, number>; useFirst: string[] };
+  /** What the planner needs: food on hand and food to use first. With a plan id, that plan's own purchases are left out. */
+  plannerStock: (planId?: string) => { stockOnHand: Record<string, number>; useFirst: string[] };
 }
 
 const StockContext = createContext<StockContextValue | null>(null);
@@ -292,8 +292,14 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const plannerStock = useCallback(
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- useFirstItems is a pure kitchen-stock helper, not a React hook
-    () => ({ stockOnHand: stockOnHand(stockRef.current), useFirst: useFirstItems(stockRef.current) }),
+    (planId?: string) => {
+      // A plan's bought lines are already on its list, so its stock copies of them are not "already in the kitchen".
+      const stock = planId
+        ? stockRef.current.filter((s) => !s.sourceRef?.startsWith(planId + ':'))
+        : stockRef.current;
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- useFirstItems is a pure kitchen-stock helper, not a React hook
+      return { stockOnHand: stockOnHand(stock), useFirst: useFirstItems(stock) };
+    },
     []
   );
 
