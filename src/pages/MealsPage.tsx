@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ChefHat, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { CheckCircle2, ChefHat, Plus, RefreshCw, Sparkles, Trash2, UtensilsCrossed } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { useCatalog } from '../context/CatalogContext';
 import { useAuth } from '../context/AuthContext';
@@ -158,7 +158,7 @@ export const MealsPage: React.FC = () => {
       );
     }
 
-    const imgPath = mealImagePath(meal.name);
+    const imgPath = mealImagePath(meal);
 
     return (
       <article
@@ -166,14 +166,27 @@ export const MealsPage: React.FC = () => {
         className="ck-panel rounded-3xl overflow-hidden flex flex-col justify-between group"
       >
         <div className="relative h-36 overflow-hidden border-b border-[var(--ck-border)] bg-[var(--ck-surface-alt)]">
-          <img
-            src={imgPath}
-            alt={meal.name}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
-          <div className="absolute bottom-2.5 left-3.5 right-3.5 flex items-center justify-between text-[11px] font-semibold text-white">
+          {imgPath ? (
+            <>
+              <img
+                src={imgPath}
+                alt={meal.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+            </>
+          ) : (
+            <div aria-hidden="true" className="w-full h-full flex items-center justify-center">
+              <UtensilsCrossed className="w-8 h-8 text-[var(--ck-text-muted)] opacity-40" />
+            </div>
+          )}
+          <div
+            className={
+              'absolute bottom-2.5 left-3.5 right-3.5 flex items-center justify-between text-[11px] font-semibold ' +
+              (imgPath ? 'text-white' : 'text-[var(--ck-text-muted)]')
+            }
+          >
             <span>{meal.period}</span>
             <span className="font-mono-num">
               {formatNaira(meal.estimatedCostMin)}–{formatNaira(meal.estimatedCostMax)}
