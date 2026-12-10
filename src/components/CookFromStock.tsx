@@ -10,7 +10,9 @@ export const CookFromStock: React.FC<{
   budgetLabel: string;
   /** When true, hide the heading link to kitchen stock (already on that page). */
   onStockPage?: boolean;
-}> = ({ result, budgetLabel, onStockPage = false }) => {
+  /** Stock is still loading: don't claim it is empty yet. */
+  stockLoading?: boolean;
+}> = ({ result, budgetLabel, onStockPage = false, stockLoading = false }) => {
   const shown = result.suggestions.slice(0, MAX_SHOWN);
   if (shown.length === 0) return null;
 
@@ -34,7 +36,7 @@ export const CookFromStock: React.FC<{
         )}
       </div>
 
-      {result.emptyStock && (
+      {result.emptyStock && !stockLoading && (
         <p className="text-xs text-[var(--ck-text-muted)] rounded-xl bg-[var(--ck-surface-alt)] px-3 py-2">
           Your kitchen stock is empty. The planner still builds a list-first shop. Suggestions below assume you would
           buy the missing items.
