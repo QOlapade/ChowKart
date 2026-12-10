@@ -10,6 +10,7 @@ import {
   Plus,
   ShoppingBasket,
   Store,
+  UtensilsCrossed,
 } from 'lucide-react';
 import { NIGERIAN_BUDGET_TIPS, NIGERIAN_PANTRY_STAPLES } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
@@ -404,12 +405,18 @@ export const HomePage: React.FC = () => {
                 className="ck-btn-lift group rounded-[20px] overflow-hidden ck-panel flex flex-col"
               >
                 <div className="h-36 overflow-hidden">
-                  <img
-                    src={mealImagePath(meal.name)}
-                    alt={meal.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                  />
+                  {mealImagePath(meal) ? (
+                    <img
+                      src={mealImagePath(meal)!}
+                      alt={meal.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                    />
+                  ) : (
+                    <div aria-hidden="true" className="w-full h-full flex items-center justify-center bg-[var(--ck-surface-alt)]">
+                      <UtensilsCrossed className="w-8 h-8 text-[var(--ck-text-muted)] opacity-40" />
+                    </div>
+                  )}
                 </div>
                 <div className="p-4 space-y-1">
                   <p className="text-xs text-[var(--ck-text-muted)]">
