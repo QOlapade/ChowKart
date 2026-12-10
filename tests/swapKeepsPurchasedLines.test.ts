@@ -60,7 +60,7 @@ test('a bought line and its recorded payment survive a meal swap, and the new me
 });
 
 test('stock from another plan, or added by hand, still counts as in the kitchen', () => {
-  const base = { userId: 'u', itemName: 'Ponmo (Cow Skin)', category: 'Meat', quantity: 2, unit: 'pieces', purchasedOn: '2026-12-10', expiresOn: null, lowStockAt: null, notes: '' } as const;
+  const base = { userId: 'u', itemName: 'Ponmo (Cow Skin)', category: 'Proteins', quantity: 2, unit: 'pieces', purchasedOn: '2026-12-10', expiresOn: null, lowStockAt: null, notes: '' } as const;
   const stock: StockItem[] = [
     { ...base, id: 'a', source: 'market', sourceRef: 'plan_other:gi_1' },
     { ...base, id: 'b', source: 'manual', sourceRef: null },
