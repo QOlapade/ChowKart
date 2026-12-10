@@ -244,6 +244,8 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (item.isCustom && item.unit === 'reserve') return; // the transport/logistics buffer isn't food
       const ref = purchaseRef(planId, item.id);
       const today = todayISO();
+      // Re-saving a line after an edit keeps the dates of the original purchase.
+      const earlier = stockRef.current.find((s) => s.sourceRef === ref);
       const stocked: StockItem = {
         id: purchaseId(planId, item.id),
         userId: user?.uid || 'guest',
@@ -251,8 +253,8 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         category: item.category,
         quantity: item.quantity,
         unit: item.unit,
-        purchasedOn: today,
-        expiresOn: defaultExpiry(item.name, today),
+        purchasedOn: earlier?.purchasedOn ?? today,
+        expiresOn: earlier ? earlier.expiresOn : defaultExpiry(item.name, today),
         lowStockAt:
           stockRef.current.find((s) => s.itemName === canonicalItemName(item.name) && s.lowStockAt !== null)
             ?.lowStockAt ?? null,
