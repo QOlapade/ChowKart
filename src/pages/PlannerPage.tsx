@@ -63,7 +63,7 @@ export const PlannerPage: React.FC = () => {
 const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healthConditions: string[] }> = ({ seed, preferCuisines, healthConditions }) => {
   const { user, isGuest } = useAuth();
   const { markets, marketPrices, createAndActivatePlan } = usePlan();
-  const { plannerStock, stock } = useStock();
+  const { plannerStock, stock, loading: stockLoading } = useStock();
   const navigate = useNavigate();
 
   const [title, setTitle] = useState('');
@@ -736,6 +736,15 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                 </span>
               </div>
 
+              {(() => {
+                const fieldError = [budget, adultsField, childrenField, daysField].map((f) => f.error).find(Boolean);
+                return fieldError ? (
+                  <p role="status" className="text-xs font-medium text-[var(--ck-danger)]">
+                    {fieldError}. This estimate is still for your last valid entries.
+                  </p>
+                ) : null;
+              })()}
+
               <div className="grid grid-cols-2 gap-4 py-4 border-y border-[var(--ck-border)]">
                 <div>
                   <p className="text-xs text-[var(--ck-text-muted)]">Estimated Range</p>
@@ -885,6 +894,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
           <CookFromStock
             result={cookFromStock}
             budgetLabel={`your ${formatNaira(budget.lastValid ?? 18000)} budget`}
+            stockLoading={stockLoading}
           />
         </aside>
       </form>
