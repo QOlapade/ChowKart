@@ -50,8 +50,8 @@ interface StockContextValue {
   addFromPurchase: (planId: string, item: GroceryItem) => Promise<void>;
   /** Market Mode: a purchase was un-ticked, so take its stock back out. */
   removeFromPurchase: (planId: string, itemId: string) => Promise<void>;
-  /** What the planner needs: food on hand and food to use first. */
-  plannerStock: () => { stockOnHand: Record<string, number>; useFirst: string[] };
+  /** What the planner needs: food on hand and food to use first. With a plan id, that plan's own purchases are left out. */
+  plannerStock: (planId?: string) => { stockOnHand: Record<string, number>; useFirst: string[] };
   /** Resolves once the latest stock load has finished and its rows are in place. */
   stockLoaded: () => Promise<void>;
 }
@@ -255,6 +255,8 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (item.isCustom && item.unit === 'reserve') return; // the transport/logistics buffer isn't food
       const ref = purchaseRef(planId, item.id);
       const today = todayISO();
+      // Re-saving a line after an edit keeps the dates of the original purchase.
+      const earlier = stockRef.current.find((s) => s.sourceRef === ref);
       const stocked: StockItem = {
         id: purchaseId(planId, item.id),
         userId: user?.uid || 'guest',
@@ -262,8 +264,8 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         category: item.category,
         quantity: item.quantity,
         unit: item.unit,
-        purchasedOn: today,
-        expiresOn: defaultExpiry(item.name, today),
+        purchasedOn: earlier?.purchasedOn ?? today,
+        expiresOn: earlier ? earlier.expiresOn : defaultExpiry(item.name, today),
         lowStockAt:
           stockRef.current.find((s) => s.itemName === canonicalItemName(item.name) && s.lowStockAt !== null)
             ?.lowStockAt ?? null,
@@ -301,8 +303,14 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const plannerStock = useCallback(
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- useFirstItems is a pure kitchen-stock helper, not a React hook
-    () => ({ stockOnHand: stockOnHand(stockRef.current), useFirst: useFirstItems(stockRef.current) }),
+    (planId?: string) => {
+      // A plan's bought lines are already on its list, so its stock copies of them are not "already in the kitchen".
+      const stock = planId
+        ? stockRef.current.filter((s) => !s.sourceRef?.startsWith(planId + ':'))
+        : stockRef.current;
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- useFirstItems is a pure kitchen-stock helper, not a React hook
+      return { stockOnHand: stockOnHand(stock), useFirst: useFirstItems(stock) };
+    },
     []
   );
 

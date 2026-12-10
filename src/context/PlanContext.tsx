@@ -754,8 +754,23 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         throw err;
       }
+
+      // A bought line already sits in kitchen stock at its old amount; keep the two in step.
+      const before = previousItems.find((i) => i.id === itemId);
+      if (
+        updatedTarget?.isPurchased &&
+        before &&
+        (before.quantity !== updatedTarget.quantity || before.unit !== updatedTarget.unit) &&
+        planGuardRef.current.isSameAccount(acctTicket)
+      ) {
+        try {
+          await addFromPurchase(activePlan.id, updatedTarget);
+        } catch (err) {
+          console.error('Could not update kitchen stock', err);
+        }
+      }
     },
-    [activePlan, isGuest, isOnline, marketPrices, persistPlanTotals, pushUndo, queueOfflineEdit, setItems, user]
+    [activePlan, addFromPurchase, isGuest, isOnline, marketPrices, persistPlanTotals, pushUndo, queueOfflineEdit, setItems, user]
   );
 
   const addCustomGroceryItem = useCallback(
@@ -1117,7 +1132,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const previousMeals = meals;
       const previousItems = groceryItems;
       await catalogLoaded();
-      const { stockOnHand } = plannerStock();
+      const { stockOnHand } = plannerStock(plan.id);
       const templateByName = recipeIndex();
       const annotatedMeals = nextMeals.map((m) => ({ ...m, recipeId: m.recipeId || templateByName.get(m.name)?.id }));
       annotateStockPantry(
