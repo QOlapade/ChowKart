@@ -400,7 +400,10 @@ export const KitchenStockPage: React.FC = () => {
                 <button
                   type="button"
                   aria-label={`Remove ${g.itemName} from the list`}
-                  onClick={() => void run(() => Promise.all(g.batches.map((b) => removeStock(b.id))))}
+                  onClick={() => {
+                    if (!window.confirm(`Remove ${g.itemName} from stock?`)) return;
+                    void run(() => Promise.all(g.batches.map((b) => removeStock(b.id))));
+                  }}
                   className="p-0.5 rounded hover:bg-[var(--ck-surface-alt)]"
                 >
                   <Trash2 className="w-3.5 h-3.5 text-[var(--ck-text-muted)]" />
@@ -480,7 +483,10 @@ const BatchRow: React.FC<{
       </div>
       <button
         type="button"
-        onClick={() => void run(() => onRemove(batch.id), 'Removed from stock.')}
+        onClick={() => {
+          if (!window.confirm(`Remove ${batch.itemName} from stock?`)) return;
+          void run(() => onRemove(batch.id), 'Removed from stock.');
+        }}
         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--ck-danger)] hover:bg-[var(--ck-danger-bg)]"
       >
         <Trash2 className="w-3.5 h-3.5" /> Remove
