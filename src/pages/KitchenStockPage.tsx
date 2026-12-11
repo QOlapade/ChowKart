@@ -154,6 +154,7 @@ export const KitchenStockPage: React.FC = () => {
       setUseBy('');
       setUseByTouched(false);
       lowAt.reset('');
+      setShowAdd(false);
     }
   };
 
