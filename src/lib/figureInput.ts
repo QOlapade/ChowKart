@@ -78,6 +78,13 @@ export function filterFigureText(raw: string, limits: FigureLimits): string {
   return minus + s;
 }
 
+/** Group an integer figure's digits in thousands for display: "25000" -> "25,000". */
+export function groupThousands(text: string): string {
+  const minus = text.startsWith('-') ? '-' : '';
+  const digits = text.slice(minus.length);
+  return minus + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
 export function parseFigure(text: string): number | null {
   const trimmed = text.trim();
   if (trimmed === '' || trimmed === '.') return null;
