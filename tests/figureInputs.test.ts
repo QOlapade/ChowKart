@@ -202,3 +202,16 @@ if (figureInput) {
     assert.equal(figureError('', FIGURE_LIMITS.paidNgn, 'Amount paid'), null);
   });
 }
+
+test('budget display groups thousands while the stored text stays plain digits', () => {
+  assert.ok(figureInput);
+  const { groupThousands, filterFigureText, parseFigure, FIGURE_LIMITS } = figureInput;
+  assert.equal(groupThousands('25000'), '25,000');
+  assert.equal(groupThousands('1000000'), '1,000,000');
+  assert.equal(groupThousands('999'), '999');
+  assert.equal(groupThousands('-5000'), '-5,000');
+  assert.equal(groupThousands(''), '');
+  const stored = filterFigureText(groupThousands('25000'), FIGURE_LIMITS.budgetNgn);
+  assert.equal(stored, '25000');
+  assert.equal(parseFigure(stored), 25000);
+});

@@ -449,6 +449,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                     <FigureInput
                       id="onboarding-budget"
                       field={budget}
+                      grouped
                       className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-4 py-2.5 text-base font-mono-num font-bold min-h-[46px]"
                     />
                     <p className="text-[11px] text-[var(--ck-text-muted)] mt-1 font-mono-num">

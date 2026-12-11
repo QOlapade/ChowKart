@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { useFigureInput } from '../hooks/useFigureInput.js';
-import { figureError, parseFigure, type FigureLimits } from '../lib/figureInput.js';
+import { figureError, groupThousands, parseFigure, type FigureLimits } from '../lib/figureInput.js';
 import type { UseFigureInputResult } from '../hooks/useFigureInput.js';
 
 type FigureInputProps = {
@@ -10,7 +10,19 @@ type FigureInputProps = {
   required?: boolean;
   placeholder?: string;
   autoFocus?: boolean;
+  /** Show thousands separators while typing (budget fields). The stored text stays plain digits. */
+  grouped?: boolean;
   'aria-label'?: string;
+};
+
+const digitsBefore = (s: string, caret: number) => s.slice(0, caret).replace(/[^\d-]/g, '').length;
+const caretAfterDigits = (s: string, n: number) => {
+  let i = 0;
+  while (i < s.length && n > 0) {
+    if (/[\d-]/.test(s[i])) n--;
+    i++;
+  }
+  return i;
 };
 
 /** Text input that shows a numeric keypad and a factual range error after blur. */
@@ -21,21 +33,38 @@ export const FigureInput: React.FC<FigureInputProps> = ({
   required,
   placeholder,
   autoFocus,
+  grouped,
   'aria-label': ariaLabel,
 }) => {
+  const ref = useRef<HTMLInputElement>(null);
+  const caretDigits = useRef<number | null>(null);
+  const display = grouped ? groupThousands(field.text) : field.text;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!grouped || !el || caretDigits.current === null) return;
+    const pos = caretAfterDigits(el.value, caretDigits.current);
+    caretDigits.current = null;
+    el.setSelectionRange(pos, pos);
+  });
   const errorId = id ? `${id}-figure-error` : undefined;
   const show = Boolean(field.errorVisible);
   return (
     <>
       <input
+        ref={ref}
         id={id}
         type="text"
         inputMode={field.integer ? 'numeric' : 'decimal'}
-        pattern={field.integer ? '[0-9]*' : undefined}
+        pattern={field.integer && !grouped ? '[0-9]*' : undefined}
         autoComplete="off"
         autoFocus={autoFocus}
-        value={field.text}
-        onChange={field.onChange}
+        value={display}
+        onChange={(e) => {
+          if (grouped) {
+            caretDigits.current = digitsBefore(e.target.value, e.target.selectionStart ?? e.target.value.length);
+          }
+          field.onChange(e);
+        }}
         onBlur={field.onBlur}
         placeholder={placeholder}
         required={required}
