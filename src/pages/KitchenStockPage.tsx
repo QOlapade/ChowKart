@@ -18,6 +18,7 @@ import {
   daysUntil,
   defaultExpiry,
   defaultUnitFor,
+  staplesBeyondStock,
   todayISO,
   unitsFor,
   type StockGroup,
@@ -110,6 +111,8 @@ export const KitchenStockPage: React.FC = () => {
   const usedUp = groups.filter((g) => g.status === 'empty');
   const attention = active.filter((g) => g.status !== 'ok');
   const shown = filter === 'attention' ? attention : active;
+  const staples = staplesBeyondStock(active.map((g) => g.itemName), profile?.pantryItems || []);
+  const inStockCount = active.length + staples.length;
 
   const flash = (kind: 'ok' | 'error', text: string) => {
     setMessage({ kind, text });
@@ -175,7 +178,7 @@ export const KitchenStockPage: React.FC = () => {
           </p>
         </div>
         <div className="flex gap-2 text-xs font-semibold">
-          <span className="px-3 py-2 rounded-xl bg-[var(--ck-surface-alt)]">{active.length} {active.length === 1 ? "ingredient" : "ingredients"} in stock</span>
+          <span className="px-3 py-2 rounded-xl bg-[var(--ck-surface-alt)]">{inStockCount} {inStockCount === 1 ? "ingredient" : "ingredients"} in stock</span>
           {attention.length > 0 && (
             <span className="px-3 py-2 rounded-xl bg-[var(--ck-accent)] text-[var(--ck-accent-fg)]">
               {attention.length} need attention
@@ -390,6 +393,19 @@ export const KitchenStockPage: React.FC = () => {
         </ul>
       )}
 
+      {staples.length > 0 && filter === 'all' && (
+        <section className="space-y-2">
+          <h2 className="text-xs font-semibold text-[var(--ck-text-muted)]">Staples you always keep ({staples.length})</h2>
+          <ul className="flex flex-wrap gap-2">
+            {staples.map((item) => (
+              <li key={item} className="px-3 py-1.5 rounded-xl border border-[var(--ck-border)] text-xs">
+                {item.split('(')[0].trim()}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {usedUp.length > 0 && filter === 'all' && (
         <section className="space-y-2">
           <h2 className="text-xs font-semibold text-[var(--ck-text-muted)]">Used up ({usedUp.length})</h2>
@@ -419,7 +435,7 @@ export const KitchenStockPage: React.FC = () => {
         <Link to="/home" className="font-semibold text-[var(--ck-primary)] hover:underline">
           Kitchen page
         </Link>
-        . They aren't counted here.
+        . They're counted as in stock here.
       </p>
     </div>
   );
