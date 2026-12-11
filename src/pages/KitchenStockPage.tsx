@@ -174,7 +174,7 @@ export const KitchenStockPage: React.FC = () => {
           </p>
         </div>
         <div className="flex gap-2 text-xs font-semibold">
-          <span className="px-3 py-2 rounded-xl bg-[var(--ck-surface-alt)]">{active.length} {active.length === 1 ? "food" : "foods"}</span>
+          <span className="px-3 py-2 rounded-xl bg-[var(--ck-surface-alt)]">{active.length} {active.length === 1 ? "ingredient" : "ingredients"} in stock</span>
           {attention.length > 0 && (
             <span className="px-3 py-2 rounded-xl bg-[var(--ck-accent)] text-[var(--ck-accent-fg)]">
               {attention.length} need attention
