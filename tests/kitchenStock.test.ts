@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   availableQty, convertQty, defaultExpiry, groupStock, planCooking, restoreCooking,
-  stockOnHand, takeFromStock, useFirstItems, canonicalItemName, type StockItem,
+  stockOnHand, takeFromStock, useFirstItems, canonicalItemName, staplesBeyondStock, type StockItem,
 } from '../src/lib/kitchenStock.ts';
 import { generatePlan } from '../src/lib/plannerEngine.ts';
 import { SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
@@ -117,4 +117,12 @@ test('no stock means the same plan as before', () => {
   const a = generatePlan(input, undefined, 'p');
   const b = generatePlan({ ...input, stockOnHand: {}, useFirst: [] }, undefined, 'p');
   assert.deepEqual(b.groceryItems, a.groceryItems);
+});
+
+test('staples already listed as stock on hand are not counted twice', () => {
+  const seasoning = 'Seasoning Cubes & Salt Pack';
+  assert.deepEqual(staplesBeyondStock([], [seasoning]), [seasoning]);
+  assert.deepEqual(staplesBeyondStock([RICE], [seasoning]), [seasoning]);
+  assert.deepEqual(staplesBeyondStock([seasoning.toLowerCase()], [seasoning]), []);
+  assert.deepEqual(staplesBeyondStock([], [seasoning, seasoning]), [seasoning]);
 });

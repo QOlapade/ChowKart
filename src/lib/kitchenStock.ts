@@ -270,3 +270,9 @@ export function restoreCooking(stock: StockItem[], taken: StockDeduction[]): Arr
   for (const t of taken) add.set(t.stockId, (add.get(t.stockId) || 0) + t.quantity);
   return stock.filter((s) => add.has(s.id)).map((s) => ({ id: s.id, quantity: round2(s.quantity + add.get(s.id)!) }));
 }
+
+/** Pantry staples the user keeps at home that aren't already listed as stock on hand. */
+export function staplesBeyondStock(activeStockNames: string[], pantryItems: string[]): string[] {
+  const inStock = new Set(activeStockNames.map((n) => n.toLowerCase()));
+  return [...new Set(pantryItems)].filter((p) => !inStock.has(p.toLowerCase()));
+}
