@@ -661,7 +661,7 @@ export const GroceryListPage: React.FC = () => {
                   onChange={(e) => setCustomUnit(e.target.value)}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm min-h-[42px]"
                 >
-                  {['derica', 'mudu', 'paint rubber', 'bunch', 'tuber', 'pieces', 'cups', 'sachet', 'bottle', 'kg', 'grams'].map(
+                  {['derica', 'mudu', 'paint rubber', 'bunch', 'tuber', 'pieces', 'cups', 'sachet', 'bottle', 'kg', 'grams', 'litre', 'bag', 'half bag', 'keg', 'crate'].map(
                     (u) => (
                       <option key={u} value={u}>
                         {u}
