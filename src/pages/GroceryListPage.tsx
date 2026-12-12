@@ -16,6 +16,7 @@ import { getSupportedUnitsForItem, usePlan } from '../context/PlanContext';
 import { useStock } from '../context/StockContext';
 import { todayISO } from '../lib/kitchenStock';
 import { listCoverage } from '../lib/listNeeds';
+import { listSpend } from '../lib/listSpend';
 import { CheaperSwapsCard } from '../components/BalancedEating';
 import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
 import { useFigureInput } from '../hooks/useFigureInput.js';
@@ -82,6 +83,10 @@ export const GroceryListPage: React.FC = () => {
     if (!activePlan) return null;
     return recalculateGroceryTotals(groceryItems, activePlan.totalBudget);
   }, [activePlan, groceryItems]);
+  const spend = useMemo(
+    () => (activePlan ? listSpend(groceryItems, activePlan.totalBudget) : null),
+    [activePlan, groceryItems]
+  );
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -308,6 +313,54 @@ export const GroceryListPage: React.FC = () => {
       <section className="ck-panel rounded-3xl overflow-hidden">
         <div className="ck-woven-rule" />
         <div className="p-5 sm:p-6 space-y-5">
+          {spend && (
+            <div className="space-y-2" aria-live="polite">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-[var(--ck-text-muted)]">Spent</p>
+                  <p className="font-mono-num text-xl font-bold mt-1">
+                    {formatNaira(spend.spent)}{' '}
+                    <span className="text-sm font-medium text-[var(--ck-text-muted)]">of {formatNaira(activePlan.totalBudget)}</span>
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-medium text-[var(--ck-text-muted)]">Cash left</p>
+                  <p
+                    className="font-mono-num text-xl font-bold mt-1"
+                    style={{ color: spend.cashLeft < 0 ? 'var(--ck-danger)' : 'var(--ck-primary)' }}
+                  >
+                    {formatNaira(spend.cashLeft)}
+                  </p>
+                </div>
+              </div>
+              <div
+                className="h-3 w-full rounded-full bg-[var(--ck-border)] overflow-hidden flex"
+                role="img"
+                aria-label={`Spent ${formatNaira(spend.spent)} of ${formatNaira(activePlan.totalBudget)}; ${formatNaira(spend.toBuyMin)} to ${formatNaira(spend.toBuyMax)} still to buy`}
+              >
+                <div className="h-full bg-[var(--ck-primary)]" style={{ width: `${spend.spentPct}%` }} />
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${spend.toBuyPct}%`,
+                    backgroundColor: spend.overBy > 0 ? 'var(--ck-danger)' : 'var(--ck-primary)',
+                    opacity: 0.35,
+                  }}
+                />
+              </div>
+              <p className="text-xs text-[var(--ck-text-muted)]">
+                {spend.toBuyMax > 0
+                  ? `Still to buy: ${formatNaira(spend.toBuyMin)}–${formatNaira(spend.toBuyMax)}.`
+                  : 'Everything on the list is bought.'}
+                {spend.overBy > 0 && (
+                  <span className="text-[var(--ck-danger)] font-medium">
+                    {' '}At the top of the price range you could go {formatNaira(spend.overBy)} over budget.
+                  </span>
+                )}
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--ck-border)]">
             <div className="pt-2 lg:pt-0">
               <p className="text-xs font-medium text-[var(--ck-text-muted)]">Total Budget</p>
