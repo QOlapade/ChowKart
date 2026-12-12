@@ -62,6 +62,7 @@ import { recipeIndex } from '../lib/listNeeds';
 import { recipeForMeal } from '../lib/catalog';
 import { currentFoodRules } from '../lib/dietarySafety';
 import { isMissingPlanChoiceColumn, withoutPlanChoices } from '../lib/planChoices';
+import { isLeftover, tidyPots, withPotLinks } from '../lib/potMode';
 
 
 // ── Database helpers (Supabase) ────────────────────────────────────────────
@@ -1089,10 +1090,11 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const acctTicket = planGuardRef.current.captureAccount();
       const previousMeals = meals;
       const template = recipeForMeal(meal);
-      if (!template) return { missing: [] };
+      // A leftover was paid for and taken from stock with its pot, so eating it takes nothing more.
+      if (!template && !isLeftover(meal)) return { missing: [] };
       const pantryLower = new Set((activePlan.pantryItems || []).map((p) => p.toLowerCase()));
-      const cooking = planCooking(stock, template, meal.servings);
-      await setQuantities(cooking.updates);
+      const cooking = template ? planCooking(stock, template, meal.servings) : { updates: [], taken: [], missing: [] };
+      if (cooking.updates.length) await setQuantities(cooking.updates);
       if (!planGuardRef.current.isSameAccount(acctTicket)) return { missing: [] };
       const patch = { cookedAt: new Date().toISOString(), stockDeductions: cooking.taken };
       setMeals((prev) => prev.map((m) => (m.id === mealId ? { ...m, ...patch } : m)));
@@ -1145,7 +1147,12 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await catalogLoaded();
       const { stockOnHand } = plannerStock(plan.id);
       const templateByName = recipeIndex();
-      const annotatedMeals = nextMeals.map((m) => ({ ...m, recipeId: m.recipeId || templateByName.get(m.name)?.id }));
+      // Pot mode: keep each pot and its leftovers in step with the edit (lib/potMode).
+      const potsInStep = tidyPots(nextMeals, (meal, servings) => {
+        const tpl = recipeForMeal(meal);
+        return tpl ? { ...meal, ...priceMealTemplate(tpl, servings, plan.pantryItems || [], plan.marketId, marketPrices) } : meal;
+      });
+      const annotatedMeals = potsInStep.map((m) => ({ ...m, recipeId: m.recipeId || templateByName.get(m.name)?.id }));
       annotateStockPantry(
         annotatedMeals,
         templateByName,
@@ -1211,7 +1218,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextMeals = meals.map((m) =>
         m.id !== mealId
           ? m
-          : {
+          : withPotLinks(m, {
               ...m,
               ...mealFieldsFromTemplate(
                 template,
@@ -1220,7 +1227,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 activePlan.marketId,
                 marketPrices
               ),
-            }
+            })
       );
 
       await syncMealsAndGroceries(activePlan, nextMeals);

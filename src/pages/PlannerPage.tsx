@@ -680,7 +680,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                     [
                       { id: 'all', label: 'Any Pace' },
                       { id: 'quick', label: 'Quick ≤25m' },
-                      { id: 'batch', label: 'Pot-Stretch' },
+                      { id: 'batch', label: 'Pot mode' },
                     ] as const
                   ).map((style) => (
                     <button
@@ -697,6 +697,11 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                     </button>
                   ))}
                 </div>
+                {cookingStyle === 'batch' && (
+                  <p className="text-[11px] text-[var(--ck-text-muted)] mt-1">
+                    Cook once, eat twice: each lunch and dinner pot is cooked for two days, so every other day is a leftover day. Soups, stews, rice and porridges are picked because they keep well.
+                  </p>
+                )}
               </div>
             </div>
 
