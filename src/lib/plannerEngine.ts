@@ -449,6 +449,23 @@ export function recalculateGroceryTotals(
   };
 }
 
+/**
+ * Keep the first row for each id. The grocery_items primary key is
+ * (plan_id, id), and Postgres rejects an upsert that names the same key twice
+ * ("ON CONFLICT DO UPDATE command cannot affect row a second time").
+ */
+export function dedupeGroceryItemsById(items: GroceryItem[]): GroceryItem[] {
+  const seen = new Set<string>();
+  const out: GroceryItem[] = [];
+  for (const item of items) {
+    const key = `${item.planId}::${item.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 export function buildGroceryFromMeals(
   planId: string,
   userId: string,
@@ -461,7 +478,9 @@ export function buildGroceryFromMeals(
   stockOnHand: Record<string, number> = {}
 ): GroceryItem[] {
   const pantryLower = new Set(pantryItems.map((p) => p.toLowerCase()));
-  const existingByName = new Map(existingItems.map((i) => [i.name, i]));
+  // Only generated rows carry over (ticks, paid amounts, ids); custom rows are
+  // kept separately below, so a custom item with the same name can't hijack them.
+  const existingByName = new Map(existingItems.filter((i) => !i.isCustom).map((i) => [i.name, i]));
   const aggregated = new Map<
     string,
     {
@@ -542,7 +561,6 @@ export function buildGroceryFromMeals(
   }
 
   const items: GroceryItem[] = [];
-  let idx = 0;
 
   // Subtract what is already in the kitchen; only buy the rest.
   const remainingStock: Record<string, number> = { ...stockOnHand };
@@ -562,10 +580,32 @@ export function buildGroceryFromMeals(
   }
 
   const usedPrevIds = new Set<string>();
+  // Every id that will appear in the returned list. Custom items are kept as-is,
+  // so reserve their ids up front; new rows must never reuse an id that a kept
+  // row already has, or one upsert would touch the same (plan_id, id) twice.
+  const takenIds = new Set<string>(existingItems.filter((i) => i.isCustom).map((i) => i.id));
+  for (const [, entry] of aggregated) {
+    const prev = existingByName.get(entry.name);
+    if (prev && !prev.isCustom) takenIds.add(prev.id);
+  }
+  const newItemId = (name: string, unit: string): string => {
+    const slug = `${name}_${unit}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48) || 'item';
+    const base = `gi_${planId}_${slug}`;
+    let id = base;
+    for (let n = 2; takenIds.has(id); n++) id = `${base}_${n}`;
+    takenIds.add(id);
+    return id;
+  };
+
   for (const [, entry] of aggregated) {
     const catalog = FOOD_CATALOG.find((f) => f.name === entry.name);
     const prevCandidate = existingByName.get(entry.name);
-    const prev = prevCandidate && !usedPrevIds.has(prevCandidate.id) ? prevCandidate : undefined;
+    const prev =
+      prevCandidate && !prevCandidate.isCustom && !usedPrevIds.has(prevCandidate.id) ? prevCandidate : undefined;
     if (prev) usedPrevIds.add(prev.id);
 
     const unit = entry.unit;
@@ -573,7 +613,7 @@ export function buildGroceryFromMeals(
     const pricing = lookupItemPrice(entry.name, marketId, unit, allPrices);
 
     items.push({
-      id: prev?.id || `gi_${planId}_${idx++}`,
+      id: prev?.id || newItemId(entry.name, unit),
       planId,
       userId,
       name: entry.name,
@@ -598,7 +638,7 @@ export function buildGroceryFromMeals(
     items.push(custom);
   }
 
-  return sortGroceryItems(items);
+  return sortGroceryItems(dedupeGroceryItemsById(items));
 }
 
 export function generatePlan(
