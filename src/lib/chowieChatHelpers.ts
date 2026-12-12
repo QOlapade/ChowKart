@@ -72,3 +72,39 @@ export function buildChowieSendPlan(opts: {
     nextMessageCountAfterAssistant,
   };
 }
+
+const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
+
+/**
+ * The grocery line a Chowie card means. An exact name wins; otherwise a partial match counts
+ * only when exactly one line fits, so "rice" never edits "Rice flour" when "Rice" is also there
+ * and an unclear name changes nothing.
+ */
+export function matchGroceryLine<T extends { name: string }>(items: readonly T[], name: unknown): T | undefined {
+  const q = norm(name);
+  if (!q) return undefined;
+  const exact = items.find((g) => norm(g.name) === q);
+  if (exact) return exact;
+  const partial = items.filter((g) => norm(g.name).includes(q) || q.includes(norm(g.name)));
+  return partial.length === 1 ? partial[0] : undefined;
+}
+
+/** The planned meal in that exact day and period, or nothing. Never another day's slot. */
+export function matchMealSlot<T extends { dayLabel: string; period: string }>(
+  meals: readonly T[],
+  dayLabel: unknown,
+  period: unknown
+): T | undefined {
+  const day = norm(dayLabel);
+  const p = norm(period);
+  if (!day || !p) return undefined;
+  return meals.find((m) => norm(m.dayLabel) === day && norm(m.period) === p);
+}
+
+/** The card's button says what it does: "Add to list", "Swap into plan", or "Confirm & Apply" for a mix. */
+export function applyButtonLabel(actions: ReadonlyArray<{ type: string }>): string {
+  if (actions.length > 0 && actions.every((a) => a.type === 'propose_add_grocery_item')) return 'Add to list';
+  if (actions.length > 0 && actions.every((a) => a.type === 'propose_swap_meal')) return 'Swap into plan';
+  if (actions.length > 0 && actions.every((a) => a.type === 'propose_regenerate_plan')) return 'Rebuild plan';
+  return 'Confirm & Apply';
+}

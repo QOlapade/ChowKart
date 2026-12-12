@@ -218,6 +218,9 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setGroceryItems(next);
   }, []);
   const [meals, setMeals] = useState<PlannedMeal[]>([]);
+  // The latest meals, for the same reason: a second meal change in a row must build on the first.
+  const mealsRef = useRef<PlannedMeal[]>(meals);
+  mealsRef.current = meals;
   const [planNotice, setPlanNotice] = useState<string | null>(null);
   const [markets, setMarkets] = useState<Market[]>(SAMPLE_MARKETS);
   const [marketPrices, setMarketPrices] = useState<MarketPrice[]>(SAMPLE_MARKET_PRICES);
@@ -1143,9 +1146,10 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const syncMealsAndGroceries = useCallback(
     async (plan: Plan, nextMeals: PlannedMeal[]): Promise<GroceryItem[]> => {
       const acctTicket = planGuardRef.current.captureAccount();
-      const previousMeals = meals;
-      const previousItems = groceryItems;
       await catalogLoaded();
+      // Read the latest meals and list after the wait, not the ones this render saw.
+      const previousMeals = mealsRef.current;
+      const previousItems = itemsRef.current;
       const { stockOnHand } = plannerStock(plan.id);
       const templateByName = recipeIndex();
       const annotatedMeals = nextMeals.map((m) => ({ ...m, recipeId: m.recipeId || templateByName.get(m.name)?.id }));
@@ -1166,12 +1170,13 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         plan.pantryItems || [],
         plan.marketId,
         marketPrices,
-        groceryItems,
+        previousItems,
         stockOnHand
       );
 
+      mealsRef.current = annotatedMeals;
       setMeals(annotatedMeals);
-      setGroceryItems(nextItems);
+      setItems(nextItems);
 
       try {
         if (!isGuest && user && isOnline) {
@@ -1184,13 +1189,13 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
             dbDeleteChildren(
               'meals',
               plan.id,
-              meals.filter((old) => !annotatedMeals.some((m) => m.id === old.id)).map((old) => old.id),
+              previousMeals.filter((old) => !annotatedMeals.some((m) => m.id === old.id)).map((old) => old.id),
               user.uid
             ),
             dbDeleteChildren(
               'grocery_items',
               plan.id,
-              groceryItems.filter((old) => !nextItems.some((gi) => gi.id === old.id)).map((old) => old.id),
+              previousItems.filter((old) => !nextItems.some((gi) => gi.id === old.id)).map((old) => old.id),
               user.uid
             ),
           ]);
@@ -1199,14 +1204,15 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await persistPlanTotals(plan, nextItems);
       } catch (err) {
         if (planGuardRef.current.isSameAccount(acctTicket)) {
+          mealsRef.current = previousMeals;
           setMeals(previousMeals);
-          setGroceryItems(previousItems);
+          setItems(previousItems);
         }
         throw err;
       }
       return nextItems;
     },
-    [catalogLoaded, groceryItems, isGuest, isOnline, marketPrices, meals, persistPlanTotals, plannerStock, user]
+    [catalogLoaded, isGuest, isOnline, marketPrices, persistPlanTotals, plannerStock, setItems, user]
   );
 
   // One pantry: the staples you always have (profile) plus today's kitchen stock
@@ -1227,7 +1233,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const replacePlannedMeal = useCallback(
     async (mealId: string, template: MealTemplate) => {
       if (!activePlan) return;
-      const nextMeals = meals.map((m) =>
+      const nextMeals = mealsRef.current.map((m) =>
         m.id !== mealId
           ? m
           : {
@@ -1244,14 +1250,14 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
-    [activePlan, marketPrices, meals, syncMealsAndGroceries]
+    [activePlan, marketPrices, syncMealsAndGroceries]
   );
 
   const updateMealServings = useCallback(
     async (mealId: string, newServings: number) => {
       if (!activePlan) return;
       const clamped = Math.max(1, Math.min(20, newServings));
-      const nextMeals = meals.map((m) => {
+      const nextMeals = mealsRef.current.map((m) => {
         if (m.id !== mealId) return m;
         const tpl = recipeForMeal(m);
         if (!tpl) return { ...m, servings: clamped };
@@ -1263,16 +1269,16 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
-    [activePlan, marketPrices, meals, syncMealsAndGroceries]
+    [activePlan, marketPrices, syncMealsAndGroceries]
   );
 
   const removePlannedMeal = useCallback(
     async (mealId: string) => {
       if (!activePlan) return;
-      const nextMeals = meals.filter((m) => m.id !== mealId);
+      const nextMeals = mealsRef.current.filter((m) => m.id !== mealId);
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
-    [activePlan, meals, syncMealsAndGroceries]
+    [activePlan, syncMealsAndGroceries]
   );
 
   const addManualMeal = useCallback(
@@ -1288,17 +1294,17 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         period,
         ...mealFieldsFromTemplate(template, servings, activePlan.pantryItems || [], activePlan.marketId, marketPrices),
       };
-      const filtered = meals.filter((m) => !(m.dayIndex === dayIndex && m.period === period));
+      const filtered = mealsRef.current.filter((m) => !(m.dayIndex === dayIndex && m.period === period));
       const nextMeals = [...filtered, newMeal].sort(compareMeals);
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
-    [activePlan, marketPrices, meals, profile?.householdChildAges, syncMealsAndGroceries]
+    [activePlan, marketPrices, profile?.householdChildAges, syncMealsAndGroceries]
   );
 
   const regenerateDayMeals = useCallback(
     async (dayIndex: number) => {
       if (!activePlan) return;
-      const dayMeals = meals.filter((m) => m.dayIndex === dayIndex);
+      const dayMeals = mealsRef.current.filter((m) => m.dayIndex === dayIndex);
       const dayLabel = dayMeals[0]?.dayLabel || `Day ${dayIndex + 1}`;
       const fresh = generatePlan(
         {
@@ -1333,11 +1339,11 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dayIndex,
         dayLabel,
       }));
-      const remaining = meals.filter((m) => m.dayIndex !== dayIndex);
+      const remaining = mealsRef.current.filter((m) => m.dayIndex !== dayIndex);
       const nextMeals = [...remaining, ...rotatedMeals].sort(compareMeals);
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
-    [activePlan, marketPrices, meals, plannerStock, profile, syncMealsAndGroceries]
+    [activePlan, marketPrices, plannerStock, profile, syncMealsAndGroceries]
   );
 
   const regenerateEntirePlan = useCallback(

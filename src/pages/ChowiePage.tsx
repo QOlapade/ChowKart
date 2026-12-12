@@ -14,8 +14,11 @@ import { useCatalog } from '../context/CatalogContext';
 import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus } from '../hooks/usePWA';
 import {
+  applyButtonLabel,
   buildChowieSendPlan,
   consumeLocalThreadSkip,
+  matchGroceryLine,
+  matchMealSlot,
   type FailedChowieTurn,
 } from '../lib/chowieChatHelpers';
 import {
@@ -436,6 +439,9 @@ export const ChowiePage: React.FC = () => {
 
     setLastError(null);
     setApplyingActionMsgId(msg.id);
+    // Lines and meals a card named that aren't on the plan: said out loud instead of silently skipped.
+    const missed: string[] = [];
+    let applied = 0;
     try {
       for (const act of msg.proposedActions) {
         const p = act.payload;
@@ -448,13 +454,16 @@ export const ChowiePage: React.FC = () => {
             unitPriceMin: Number(p.estimatedUnitMin) || 300,
             unitPriceMax: Number(p.estimatedUnitMax) || 500,
           });
+          applied += 1;
         } else if (act.type === 'propose_remove_grocery_item') {
-          const nameLower = String(p.itemName || '').trim().toLowerCase();
-          const match = nameLower ? groceryItems.find((g) => g.name.toLowerCase().includes(nameLower)) : undefined;
-          if (match) await removeGroceryItem(match.id);
+          const match = matchGroceryLine(groceryItems, p.itemName);
+          if (match) {
+            await removeGroceryItem(match.id);
+            applied += 1;
+          } else missed.push(String(p.itemName || 'an item'));
         } else if (act.type === 'propose_replace_grocery_item') {
-          const oldLower = String(p.oldItemName || '').trim().toLowerCase();
-          const match = oldLower ? groceryItems.find((g) => g.name.toLowerCase().includes(oldLower)) : undefined;
+          const match = matchGroceryLine(groceryItems, p.oldItemName);
+          if (!match) missed.push(String(p.oldItemName || 'an item'));
           if (match) {
             await replaceGroceryItem(match.id, {
               name: String(p.newItemName || 'Replacement'),
@@ -464,23 +473,22 @@ export const ChowiePage: React.FC = () => {
               unitPriceMin: Number(p.estimatedUnitMin) || 300,
               unitPriceMax: Number(p.estimatedUnitMax) || 500,
             });
+            applied += 1;
           }
         } else if (act.type === 'propose_adjust_quantity') {
-          const nameLower = String(p.itemName || '').trim().toLowerCase();
-          const match = nameLower ? groceryItems.find((g) => g.name.toLowerCase().includes(nameLower)) : undefined;
+          const match = matchGroceryLine(groceryItems, p.itemName);
           if (match) {
             await updateGroceryItem(
               match.id,
               { quantity: Math.max(0.5, Number(p.newQuantity) || match.quantity) },
               `Chowie adjusted ${match.name}`
             );
-          }
+            applied += 1;
+          } else missed.push(String(p.itemName || 'an item'));
         } else if (act.type === 'propose_swap_meal') {
-          const dayLower = String(p.dayLabel || '').trim().toLowerCase();
           const period = String(p.period || '').trim();
-          const mealMatch =
-            meals.find((m) => m.dayLabel.toLowerCase() === dayLower && m.period === period) ||
-            meals.find((m) => m.period === period);
+          // Only the slot the card names: swapping another day's meal would change what they didn't agree to.
+          const mealMatch = matchMealSlot(meals, p.dayLabel, period);
           const resolved = resolveSafeMealTemplate(
             String(p.newMealName || ''),
             period,
@@ -494,18 +502,17 @@ export const ChowiePage: React.FC = () => {
             );
           }
           if (!mealMatch) {
-            throw new Error(`Could not find a scheduled ${period || 'meal'} slot to swap in your active plan.`);
+            missed.push(`${String(p.dayLabel || 'that day')} ${period || 'meal'}`.trim());
+            continue;
           }
           await replacePlannedMeal(mealMatch.id, resolved.template);
+          applied += 1;
         } else if (act.type === 'propose_adjust_meal_servings') {
-          const dayLower = String(p.dayLabel || '').trim().toLowerCase();
-          const period = String(p.period || '').trim();
-          const mealMatch = meals.find(
-            (m) => m.dayLabel.toLowerCase() === dayLower && m.period === period
-          );
+          const mealMatch = matchMealSlot(meals, p.dayLabel, p.period);
           if (mealMatch) {
             await updateMealServings(mealMatch.id, Number(p.newServings) || mealMatch.servings);
-          }
+            applied += 1;
+          } else missed.push(`${String(p.dayLabel || 'that day')} ${String(p.period || 'meal')}`.trim());
         } else if (act.type === 'propose_regenerate_plan') {
           const nextDays = Number(p.newDurationDays) || activePlan?.durationDays || 5;
           await regenerateEntirePlan({
@@ -519,7 +526,16 @@ export const ChowiePage: React.FC = () => {
                 ? p.focusMode
                 : 'balanced',
           });
+          applied += 1;
         }
+      }
+
+      const missedNote = missed.length
+        ? `Couldn't find ${missed.join(', ')} in your plan, so ${missed.length === 1 ? 'that change was' : 'those changes were'} left out. Ask Chowie again with the exact name.`
+        : null;
+      if (applied === 0) {
+        setLastError(missedNote || 'Nothing in this card matched your plan, so nothing changed.');
+        return;
       }
 
       if (activeThreadId) {
@@ -533,6 +549,7 @@ export const ChowiePage: React.FC = () => {
         assertDbMutation(res, 'update', 'chowie_messages', { exactRows: 1 });
       }
       setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, actionStatus: 'applied' } : m)));
+      if (missedNote) setLastError(`Applied the rest. ${missedNote}`);
     } catch (err) {
       setLastError(
         err instanceof Error ? err.message : 'Could not apply all proposed changes. Please retry.'
@@ -779,7 +796,7 @@ export const ChowiePage: React.FC = () => {
                           className="ck-btn-lift inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-semibold min-h-[40px] disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <Check className="w-3.5 h-3.5" />
-                          <span>{applyingActionMsgId === msg.id ? 'Applying…' : 'Confirm & Apply'}</span>
+                          <span>{applyingActionMsgId === msg.id ? 'Applying…' : applyButtonLabel(msg.proposedActions || [])}</span>
                         </button>
                         <button
                           type="button"
