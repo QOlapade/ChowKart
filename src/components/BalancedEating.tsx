@@ -11,6 +11,7 @@ import {
   type PlateGroup,
 } from '../lib/nutrition';
 import { categoryFor } from '../lib/kitchenStock';
+import { currentFoodRules } from '../lib/dietarySafety';
 
 const ICON: Record<PlateGroup, React.ElementType> = { energy: Wheat, protein: Beef, vegFruit: Leaf };
 const short = (name: string) => name.split('(')[0].trim();
@@ -19,9 +20,7 @@ function useDiet() {
   const { activePlan } = usePlan();
   const { profile } = useAuth();
   return {
-    dietType: activePlan?.dietType ?? profile?.dietType ?? 'none',
-    allergies: activePlan?.allergies ?? profile?.allergies ?? [],
-    dislikes: activePlan?.dislikes ?? profile?.dislikes ?? [],
+    ...currentFoodRules(profile, activePlan),
     marketId: activePlan?.marketId ?? profile?.preferredMarketId ?? '',
   };
 }

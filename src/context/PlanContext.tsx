@@ -60,6 +60,7 @@ import { useCatalog } from './CatalogContext';
 import { savedHealthConditions } from '../lib/healthConditions';
 import { recipeIndex } from '../lib/listNeeds';
 import { recipeForMeal } from '../lib/catalog';
+import { currentFoodRules } from '../lib/dietarySafety';
 
 
 // ── Database helpers (Supabase) ────────────────────────────────────────────
@@ -72,14 +73,18 @@ async function dbUpdate(table: string, match: Record<string, string>, patch: obj
 
 async function dbUpsert(table: string, rows: object[], onConflict: string) {
   if (rows.length === 0) return;
-  const res = await supabase
-    .from(table)
-    .upsert(
-      rows.map((r) => toRow(r, STAMPS)),
-      { onConflict }
-    )
-    .select('id');
-  assertDbMutation(res, 'save', table, { exactRows: rows.length });
+  // Postgres refuses an upsert that names the same conflict key twice
+  // ("ON CONFLICT DO UPDATE command cannot affect row a second time"), so keep
+  // only the last row for each key before sending.
+  const keyCols = onConflict.split(',').map((c) => c.trim());
+  const byKey = new Map<string, Record<string, unknown>>();
+  for (const r of rows) {
+    const row = toRow(r, STAMPS) as Record<string, unknown>;
+    byKey.set(keyCols.map((c) => String(row[c])).join('::'), row);
+  }
+  const unique = Array.from(byKey.values());
+  const res = await supabase.from(table).upsert(unique, { onConflict }).select('id');
+  assertDbMutation(res, 'save', table, { exactRows: unique.length });
 }
 
 async function dbDeleteChildren(
@@ -1161,7 +1166,11 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       try {
         if (!isGuest && user && isOnline) {
-          // Remove meals/items that are no longer in the plan, then save the rest.
+          // Save the new list first, then the meals, and only then remove rows
+          // that dropped out. If a save fails, nothing has been deleted yet and
+          // the meals still match the saved list, so a reload shows a whole plan.
+          await dbUpsert('grocery_items', nextItems, 'plan_id,id');
+          await dbUpsert('meals', annotatedMeals, 'plan_id,id');
           await Promise.all([
             dbDeleteChildren(
               'meals',
@@ -1175,10 +1184,6 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
               groceryItems.filter((old) => !nextItems.some((gi) => gi.id === old.id)).map((old) => old.id),
               user.uid
             ),
-          ]);
-          await Promise.all([
-            dbUpsert('meals', annotatedMeals, 'plan_id,id'),
-            dbUpsert('grocery_items', nextItems, 'plan_id,id'),
           ]);
         }
 
@@ -1285,9 +1290,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           locationArea: activePlan.locationArea,
           marketId: activePlan.marketId,
           marketName: activePlan.marketName,
-          dietType: activePlan.dietType,
-          allergies: activePlan.allergies,
-          dislikes: activePlan.dislikes,
+          ...currentFoodRules(profile, activePlan),
           pantryItems: activePlan.pantryItems,
         },
         marketPrices,
@@ -1310,6 +1313,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const regenerateEntirePlan = useCallback(
     async (overrides?: Partial<Omit<PlannerInput, 'userId'>>) => {
+      // Profile first: the active plan's copy of allergies and dislikes can be stale.
+      const rules = currentFoodRules(profile, activePlan);
       const base: Omit<PlannerInput, 'userId'> = {
         totalBudget: overrides?.totalBudget ?? activePlan?.totalBudget ?? profile?.defaultBudgetNgn ?? 15000,
         durationDays: overrides?.durationDays ?? activePlan?.durationDays ?? profile?.defaultDurationDays ?? 5,
@@ -1319,9 +1324,9 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         locationArea: overrides?.locationArea ?? activePlan?.locationArea ?? profile?.locationArea ?? 'Ikeja / Ojodu / Berger',
         marketId: overrides?.marketId ?? activePlan?.marketId ?? profile?.preferredMarketId ?? markets[0]?.id ?? DEFAULT_MARKET_ID,
         marketName: overrides?.marketName ?? activePlan?.marketName ?? profile?.preferredMarketName ?? markets[0]?.name ?? 'Mile 12 International Market',
-        dietType: overrides?.dietType ?? activePlan?.dietType ?? profile?.dietType ?? 'none',
-        allergies: overrides?.allergies ?? activePlan?.allergies ?? profile?.allergies ?? [],
-        dislikes: overrides?.dislikes ?? activePlan?.dislikes ?? profile?.dislikes ?? [],
+        dietType: overrides?.dietType ?? rules.dietType,
+        allergies: overrides?.allergies ?? rules.allergies,
+        dislikes: overrides?.dislikes ?? rules.dislikes,
         pantryItems: overrides?.pantryItems ?? activePlan?.pantryItems ?? profile?.pantryItems ?? [],
         focusMode: overrides?.focusMode ?? 'balanced',
       };

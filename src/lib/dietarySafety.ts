@@ -464,3 +464,30 @@ export function checkProposedActionSafety(
 
   return { safe: true };
 }
+
+type FoodRuleSource = {
+  dietType?: DietType | null;
+  allergies?: readonly string[] | null;
+  dislikes?: readonly string[] | null;
+} | null | undefined;
+
+/**
+ * The diet, allergies and dislikes every screen should filter by.
+ *
+ * The profile is the source of truth. A plan keeps a copy taken when it was
+ * built, and that copy goes stale when the profile changes later; screens that
+ * read it first kept suggesting eggs and fish after Funke had saved them as
+ * allergies. Allergies from both are kept, so one is never dropped by mistake;
+ * diet and dislikes follow the profile once it has loaded.
+ */
+export function currentFoodRules(
+  profile: FoodRuleSource,
+  plan: FoodRuleSource
+): { dietType: DietType; allergies: string[]; dislikes: string[] } {
+  const profileLoaded = Boolean(profile);
+  return {
+    dietType: (profileLoaded ? profile?.dietType : plan?.dietType) || plan?.dietType || 'none',
+    allergies: normalizeSafetyList([...(profile?.allergies || []), ...(plan?.allergies || [])]),
+    dislikes: normalizeSafetyList(profileLoaded ? profile?.dislikes : plan?.dislikes),
+  };
+}

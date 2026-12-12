@@ -514,7 +514,14 @@ export async function handleChowieChat(req: ChowieRequest, deps?: ChowieDeps): P
     try {
       ctx = await loadCtx(db, { userId: verifiedUser.id, activePlanId, threadId });
     } catch (err) {
+      // Without the user's allergies Chowie could suggest something unsafe,
+      // so refuse rather than answer with an empty safety profile.
       console.error('Could not load Chowie context', err);
+      return fail(
+        503,
+        'CONTEXT_UNAVAILABLE',
+        "Chowie couldn't load your allergies and food settings just now, so it won't suggest meals. Please try again shortly."
+      );
     }
   }
 
