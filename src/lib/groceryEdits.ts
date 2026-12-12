@@ -1,4 +1,5 @@
 import type { GroceryItem, MarketPrice } from '../types/chowkart';
+import { convertQty } from './kitchenStock.js';
 import { lookupItemPrice } from './plannerEngine.js';
 
 export interface GroceryReplacement {
@@ -10,7 +11,11 @@ export interface GroceryReplacement {
   unitPriceMax: number;
 }
 
-/** Apply an edit to one list line and re-price it. Pure: callers pass the latest list. */
+/**
+ * Apply an edit to one list line and re-price it. Pure: callers pass the latest list.
+ * A unit change on its own keeps the same amount of food: 2 mudu of rice becomes 2.8 derica,
+ * not 2 derica. When the two units can't be converted the number stays as it was.
+ */
 export function updateGroceryLine(
   items: GroceryItem[],
   itemId: string,
@@ -21,9 +26,12 @@ export function updateGroceryLine(
   return items.map((item) => {
     if (item.id !== itemId) return item;
     const nextUnit = patch.unit ?? item.unit;
-    const nextQty = patch.quantity ?? item.quantity;
+    const unitChanged = Boolean(patch.unit) && patch.unit !== item.unit;
+    const converted =
+      unitChanged && patch.quantity === undefined ? convertQty(item.name, item.quantity, item.unit, nextUnit) : null;
+    const nextQty = patch.quantity ?? (converted !== null ? Math.round(converted * 100) / 100 : item.quantity);
     const pricing =
-      patch.unit && patch.unit !== item.unit
+      unitChanged
         ? lookupItemPrice(item.name, marketId, nextUnit, marketPrices)
         : {
             unitPriceMin: patch.unitPriceMin ?? item.unitPriceMin,
