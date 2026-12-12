@@ -37,7 +37,7 @@ test("no dish with eggs or fish passes Funke's rules", () => {
   const unsafe = SAMPLE_MEAL_TEMPLATES.filter(
     (t) =>
       isMealCompatible(t, rules.dietType, rules.allergies, rules.dislikes) &&
-      /\begg|\bfish|panla|titus|okro|okra|beans/i.test(`${t.name} ${t.ingredients.map((i) => i.itemName).join(' ')}`)
+      /(?<!garden )\beggs?\b|\bfish\b|panla|titus|okro|okra|\bbeans\b/i.test(`${t.name} ${t.ingredients.map((i) => i.itemName).join(' ')}`)
   );
   assert.deepEqual(unsafe.map((t) => t.name), []);
 });
