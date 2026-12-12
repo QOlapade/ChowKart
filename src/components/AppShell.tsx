@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   CalendarDays,
   ChevronDown,
+  Ellipsis,
   Home,
   LifeBuoy,
   LogOut,
@@ -24,6 +25,7 @@ import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWA';
 import { ChowKartLogo } from './ChowKartLogo';
 import { PrivacyNoticeModal } from './PrivacyNoticeModal';
+import { MOBILE_TABS, MORE_ITEMS, isMoreActive } from '../lib/mobileNav';
 
 const PRIMARY_NAV = [
   { to: '/home', label: 'Kitchen', icon: Home },
@@ -35,13 +37,25 @@ const PRIMARY_NAV = [
   { to: '/chowie', label: 'Chowie', icon: MessageCircleHeart },
 ];
 
+const MOBILE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  '/home': Home,
+  '/planner': SlidersHorizontal,
+  '/meals': CalendarDays,
+  '/grocery-list': ShoppingBasket,
+  '/chowie': MessageCircleHeart,
+  '/kitchen-stock': Package,
+  '/markets': Store,
+};
+
 export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { user, profile, isGuest, isAdmin, resendVerificationEmail, logout } = useAuth();
   const { syncState, pendingSyncCount } = usePlan();
   const isOnline = useOnlineStatus();
   const { isInstallable, install } = usePWAInstall();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
@@ -52,6 +66,10 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
     document.documentElement.classList.add('ck-has-bottom-nav');
     return () => document.documentElement.classList.remove('ck-has-bottom-nav');
   }, []);
+
+  useEffect(() => {
+    setMobileMoreOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -528,35 +546,70 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         </div>
       </footer>
 
+      {mobileMoreOpen && (
+        <div className="no-print lg:hidden fixed inset-0 z-30" onClick={() => setMobileMoreOpen(false)} aria-hidden="true" />
+      )}
+      {mobileMoreOpen && (
+        <div
+          id="mobile-more-menu"
+          className="no-print lg:hidden fixed right-2 z-40 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] w-48 rounded-2xl border border-[var(--ck-border)] bg-[var(--ck-surface)] shadow-lg p-1.5"
+        >
+          {MORE_ITEMS.map((item) => {
+            const Icon = MOBILE_ICONS[item.to];
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={() => setMobileMoreOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold min-h-[44px] ${
+                    isActive
+                      ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)]'
+                      : 'text-[var(--ck-text)] hover:bg-[var(--ck-surface-alt)]'
+                  }`
+                }
+              >
+                {Icon && <Icon className="w-4 h-4" />}
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
+        </div>
+      )}
+
       <nav
         aria-label="Mobile quick navigation"
-        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-7 gap-0.5"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-6 gap-0.5"
       >
-        {[
-          { to: '/home', label: 'Kitchen', icon: Home },
-          { to: '/planner', label: 'Plan', icon: SlidersHorizontal },
-          { to: '/grocery-list', label: 'List', icon: ShoppingBasket },
-          { to: '/meals', label: 'Meals', icon: CalendarDays },
-          { to: '/kitchen-stock', label: 'Stock', icon: Package },
-          { to: '/markets', label: 'Markets', icon: Store },
-          { to: '/chowie', label: 'Chowie', icon: MessageCircleHeart },
-        ].map((item) => {
-          const Icon = item.icon;
+        {MOBILE_TABS.map((item) => {
+          const Icon = MOBILE_ICONS[item.to];
           return (
             <NavLink
               key={item.to}
               to={item.to}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-semibold min-h-[48px] transition-colors ${
+                `flex flex-col items-center justify-center py-1 rounded-xl text-xs font-semibold min-h-[52px] transition-colors ${
                   isActive ? 'text-[var(--ck-primary)]' : 'text-[var(--ck-text-muted)]'
                 }`
               }
             >
-              <Icon className="w-[18px] h-[18px] mb-0.5" />
+              {Icon && <Icon className="w-5 h-5 mb-0.5" />}
               <span className="truncate max-w-full">{item.label}</span>
             </NavLink>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen((open) => !open)}
+          aria-expanded={mobileMoreOpen}
+          aria-controls="mobile-more-menu"
+          className={`flex flex-col items-center justify-center py-1 rounded-xl text-xs font-semibold min-h-[52px] transition-colors ${
+            mobileMoreOpen || isMoreActive(pathname) ? 'text-[var(--ck-primary)]' : 'text-[var(--ck-text-muted)]'
+          }`}
+        >
+          <Ellipsis className="w-5 h-5 mb-0.5" />
+          <span>More</span>
+        </button>
       </nav>
 
       <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />

@@ -379,13 +379,13 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         )}
       </div>
 
-      <form onSubmit={handleGenerateAndSave} className="grid lg:grid-cols-12 gap-7 items-start">
-        <div className="lg:col-span-7 rounded-[24px] ck-panel p-6 lg:p-8 divide-y divide-[var(--ck-border)] space-y-7">
+      <form onSubmit={handleGenerateAndSave} className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+        <div className="lg:col-span-7 min-w-0 rounded-[24px] ck-panel p-6 lg:p-8 divide-y divide-[var(--ck-border)] space-y-7">
           {/* Section 1: Budget & Household */}
           <section className="space-y-4">
             <h2 className="font-editorial text-xl font-semibold">01. Budget, Household &amp; Days</h2>
 
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="plan-budget" className="block text-xs font-semibold mb-1.5">
                   Available Budget (₦)
@@ -540,7 +540,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
               </p>
             )}
 
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="plan-state" className="block text-xs font-semibold mb-1.5">
                   State / FCT
@@ -640,7 +640,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
               </p>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <p className="text-xs font-semibold mb-2">Budget Strategy</p>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -750,7 +750,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                   value={customPantryInput}
                   onChange={(e) => setCustomPantryInput(e.target.value)}
                   placeholder="Add custom pantry staple…"
-                  className="flex-1 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3 py-2 text-xs min-h-[38px]"
+                  className="flex-1 min-w-0 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3 py-2 text-xs min-h-[38px]"
                 />
                 <button
                   type="button"
@@ -763,7 +763,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--ck-border)]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--ck-border)]">
               <div>
                 <label htmlFor="plan-diet" className="block text-xs font-semibold mb-1.5">
                   Diet Type
@@ -795,7 +795,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         </div>
 
         {/* Live Market Receipt Preview & Budget Rescue Column */}
-        <aside className="lg:col-span-5 space-y-4 lg:sticky lg:top-20">
+        <aside className="lg:col-span-5 min-w-0 space-y-4 lg:sticky lg:top-20">
           <div className="rounded-[24px] ck-panel overflow-hidden">
             <div className="ck-woven-rule" aria-hidden="true" />
             <div className="p-6 space-y-5">

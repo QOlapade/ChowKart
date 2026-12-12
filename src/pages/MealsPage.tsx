@@ -302,11 +302,15 @@ export const MealsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-[var(--ck-text-muted)]">
-            Every swap updates your grocery ledger automatically while keeping shared staples balanced. Changing home cuisines in Settings takes effect the next time you tap Regenerate Full Plan or make a new plan. Clearing the grocery list only rebuilds the list from these meals.
-          </p>
-          <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">Culinary Timetable</h1>
+        <div className="min-w-0">
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold">Culinary Timetable</h1>
+          <p className="text-xs font-medium text-[var(--ck-text-muted)] mt-1">Swaps update your grocery list for you.</p>
+          <details className="mt-1 text-xs text-[var(--ck-text-muted)]">
+            <summary className="cursor-pointer font-semibold text-[var(--ck-primary)]">How swaps and regenerating work</summary>
+            <p className="mt-1 leading-relaxed max-w-prose">
+              Every swap updates your grocery ledger automatically while keeping shared staples balanced. Changing home cuisines in Settings takes effect the next time you tap Regenerate Full Plan or make a new plan. Clearing the grocery list only rebuilds the list from these meals.
+            </p>
+          </details>
         </div>
 
         <button
