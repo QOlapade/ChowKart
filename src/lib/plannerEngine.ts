@@ -26,6 +26,7 @@ import { checkMealSafety } from './dietarySafety.js';
 import { hasAvoidedFood, healthNote, healthTips } from './healthConditions.js';
 import { findBestMarketPrice, normalizeFoodKey } from './marketPrices.js';
 import { baseDishName, portionTagsOf, withPortions } from './mealPortions.js';
+import { makePantryMatcher } from './pantryMatch.js';
 
 export interface PlannerInput {
   userId: string;
@@ -266,14 +267,14 @@ export function priceMealTemplate(
   marketId: string,
   allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
 ): MealCostBreakdown {
-  const pantryLower = new Set(pantryItems.map((p) => p.toLowerCase()));
+  const inPantry = makePantryMatcher(pantryItems);
   const scale = servings / Math.max(1, template.baseServings);
   const pantryIngredients: string[] = [];
   const neededIngredients: string[] = [];
   let estimatedCostMin = 0;
   let estimatedCostMax = 0;
   for (const ing of template.ingredients) {
-    if (pantryLower.has(ing.itemName.toLowerCase())) {
+    if (inPantry(ing.itemName)) {
       pantryIngredients.push(ing.itemName);
       continue;
     }
@@ -477,7 +478,7 @@ export function buildGroceryFromMeals(
   existingItems: GroceryItem[] = [],
   stockOnHand: Record<string, number> = {}
 ): GroceryItem[] {
-  const pantryLower = new Set(pantryItems.map((p) => p.toLowerCase()));
+  const inPantry = makePantryMatcher(pantryItems);
   // Only generated rows carry over (ticks, paid amounts, ids); custom rows are
   // kept separately below, so a custom item with the same name can't hijack them.
   const existingByName = new Map(existingItems.filter((i) => !i.isCustom).map((i) => [i.name, i]));
@@ -498,7 +499,7 @@ export function buildGroceryFromMeals(
     const template = withPortions(found, meal.tags);
     const scale = meal.servings / Math.max(1, template.baseServings);
     for (const ing of template.ingredients) {
-      if (pantryLower.has(ing.itemName.toLowerCase())) continue;
+      if (inPantry(ing.itemName)) continue;
       const catalog = FOOD_CATALOG.find((f) => f.name === ing.itemName);
       const prev = existingByName.get(ing.itemName);
       const preferredUnit = prev?.unit || catalog?.defaultUnit || ing.unit;
