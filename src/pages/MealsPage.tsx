@@ -12,6 +12,7 @@ import { basketNote } from '../lib/basketNote';
 import { mealImagePath } from '../lib/mealImage';
 import { clampDayIndex, formatDayOrdinal } from '../lib/planningDays';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
+import { currentFoodRules } from '../lib/dietarySafety';
 
 export const MealsPage: React.FC = () => {
   const { profile } = useAuth();
@@ -31,6 +32,8 @@ export const MealsPage: React.FC = () => {
     markMealNotCooked,
     planNotice,
   } = usePlan();
+  // Profile first: the plan's own copy goes stale when allergies change later.
+  const foodRules = useMemo(() => currentFoodRules(profile, activePlan), [profile, activePlan]);
   const { version: catalogVersion } = useCatalog();
   const [cookNotice, setCookNotice] = useState<string | null>(null);
   const [cookingId, setCookingId] = useState<string | null>(null);
@@ -111,9 +114,9 @@ export const MealsPage: React.FC = () => {
     if (!replaceModalMeal || !activePlan) return [];
     return getAlternativeMealsForSlot(
       replaceModalMeal.meal,
-      activePlan.dietType,
-      activePlan.allergies,
-      activePlan.dislikes,
+      foodRules.dietType,
+      foodRules.allergies,
+      foodRules.dislikes,
       activePlan.pantryItems,
       activePlan.marketId,
       replaceModalMeal.cheaperOnly,
@@ -121,12 +124,12 @@ export const MealsPage: React.FC = () => {
       healthConditions
     ).filter(({ template }) => !sameDayNames.has(template.name));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- SAMPLE_MEAL_TEMPLATES changes with catalogVersion
-  }, [replaceModalMeal, activePlan, marketPrices, catalogVersion, healthConditions, sameDayNames]);
+  }, [replaceModalMeal, activePlan, marketPrices, catalogVersion, healthConditions, foodRules, sameDayNames]);
 
   const manualCandidates = useMemo(() => {
     const compatible = activePlan
       ? SAMPLE_MEAL_TEMPLATES.filter((t) =>
-          isMealCompatible(t, activePlan.dietType, activePlan.allergies, activePlan.dislikes, healthConditions)
+          isMealCompatible(t, foodRules.dietType, foodRules.allergies, foodRules.dislikes, healthConditions)
         )
       : SAMPLE_MEAL_TEMPLATES;
     if (!addSlot) return compatible;
@@ -134,7 +137,7 @@ export const MealsPage: React.FC = () => {
     if (exactPeriod.length > 0) return exactPeriod;
     return compatible.filter((t) => addSlot.period === 'Lunch' || !isSwallowMeal(t));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- SAMPLE_MEAL_TEMPLATES changes with the catalogue version
-  }, [activePlan, catalogVersion, addSlot]);
+  }, [activePlan, catalogVersion, addSlot, foodRules]);
 
   if (!activePlan) {
     return (
