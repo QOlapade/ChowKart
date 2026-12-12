@@ -332,7 +332,7 @@ test('P0.4: ProfileSettingsPage, OnboardingPage, App, AuthPages, and AuthContext
   const onboardingBlock = appSrc.slice(onboardingStart, marketsStart);
   assert.match(protectedBlock, /if \(user && profileLoading\) return <FullScreenLoader \/>/);
   assert.match(protectedBlock, /if \(user && profile && !profile\.onboardingCompleted\)/);
-  assert.match(onboardingBlock, /if \(user && profileLoading\) return <FullScreenLoader \/>/);
+  assert.match(onboardingBlock, /if \(user && profileLoading && !profile\) return <FullScreenLoader \/>/);
 
   const authPagesSrc = fs.readFileSync(path.join(ROOT, 'src/pages/AuthPages.tsx'), 'utf8');
   assert.doesNotMatch(authPagesSrc, /navigate\(['"]\/home['"]\)/);
