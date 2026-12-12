@@ -43,6 +43,8 @@ interface StockContextValue {
   alerts: { expired: StockGroup[]; expiring: StockGroup[]; low: StockGroup[] };
   addStock: (input: NewStockInput) => Promise<StockItem>;
   updateStock: (id: string, patch: Partial<Omit<StockItem, 'id' | 'userId'>>) => Promise<void>;
+  /** Change one batch by a step, from the latest on-screen amount. */
+  adjustQuantity: (id: string, delta: number) => Promise<void>;
   removeStock: (id: string) => Promise<void>;
   /** Set several batches' quantities at once (used when cooking). */
   setQuantities: (updates: Array<{ id: string; quantity: number }>) => Promise<void>;
@@ -153,18 +155,27 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   /** Apply a change on screen first, then save it; roll back only if still on the same account. */
   const commit = useCallback(
-    async (next: StockItem[], save: () => Promise<void>) => {
+    async (
+      next: StockItem[],
+      save: () => Promise<void>,
+      /** Undo just this change on failure, so a quick later edit isn't lost with it. */
+      revert?: (current: StockItem[]) => StockItem[]
+    ) => {
       const ticket = stockGuardRef.current.captureAccount();
       if (!ticket.scope || ticket.scope !== scopeKey) return;
       const previous = stockRef.current;
       stockOwnerRef.current = scopeKey;
+      // Show the change at once and let the next tap build on it, before the save finishes.
+      stockRef.current = next;
       setStock(next);
       if (!signedIn) return;
       try {
         await save();
       } catch (err) {
         if (stockGuardRef.current.isSameAccount(ticket)) {
-          setStock(previous);
+          const rolledBack = revert ? revert(stockRef.current) : previous;
+          stockRef.current = rolledBack;
+          setStock(rolledBack);
         }
         throw err;
       }
@@ -193,10 +204,14 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         sourceRef: null,
         notes: (input.notes || '').slice(0, 300),
       };
-      await commit([...stockRef.current, item], async () => {
-        const { error } = await supabase.from('kitchen_stock').insert(toRow(item, ['userId', ...STAMPS]));
-        throwDbError(error, 'save', 'kitchen_stock');
-      });
+      await commit(
+        [...stockRef.current, item],
+        async () => {
+          const { error } = await supabase.from('kitchen_stock').insert(toRow(item, ['userId', ...STAMPS]));
+          throwDbError(error, 'save', 'kitchen_stock');
+        },
+        (current) => current.filter((s) => s.id !== item.id)
+      );
       return item;
     },
     [commit, user?.uid]
@@ -206,12 +221,18 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     async (id: string, patch: Partial<Omit<StockItem, 'id' | 'userId'>>) => {
       const uid = user?.uid;
       if (patch.quantity !== undefined) patch = { ...patch, quantity: clampStockQuantity(patch.quantity) };
+      const before = stockRef.current.find((s) => s.id === id);
       const next = stockRef.current.map((s) => (s.id === id ? { ...s, ...patch } : s));
-      await commit(next, async () => {
-        const q = supabase.from('kitchen_stock').update(toRow(patch, STAMPS)).eq('id', id);
-        const res = await (uid ? q.eq('user_id', uid) : q).select('id');
-        assertDbMutation(res, 'update', 'kitchen_stock', { exactRows: 1 });
-      });
+      const sent = patch;
+      await commit(
+        next,
+        async () => {
+          const q = supabase.from('kitchen_stock').update(toRow(sent, STAMPS)).eq('id', id);
+          const res = await (uid ? q.eq('user_id', uid) : q).select('id');
+          assertDbMutation(res, 'update', 'kitchen_stock', { exactRows: 1 });
+        },
+        (current) => (before ? current.map((s) => (s.id === id ? before : s)) : current)
+      );
     },
     [commit, user?.uid]
   );
@@ -219,16 +240,28 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const removeStock = useCallback(
     async (id: string) => {
       const uid = user?.uid;
+      const removed = stockRef.current.find((s) => s.id === id);
       await commit(
         stockRef.current.filter((s) => s.id !== id),
         async () => {
           const q = supabase.from('kitchen_stock').delete().eq('id', id);
           const res = await (uid ? q.eq('user_id', uid) : q).select('id');
           assertDbMutation(res, 'delete', 'kitchen_stock', { exactRows: 1 });
-        }
+        },
+        (current) => (removed && !current.some((s) => s.id === id) ? [...current, removed] : current)
       );
     },
     [commit, user?.uid]
+  );
+
+  /** Add or take away from one batch, starting from what is on screen now (safe for quick taps). */
+  const adjustQuantity = useCallback(
+    async (id: string, delta: number) => {
+      const current = stockRef.current.find((s) => s.id === id);
+      if (!current) return;
+      await updateStock(id, { quantity: clampStockQuantity(current.quantity + delta) });
+    },
+    [updateStock]
   );
 
   const setQuantities = useCallback(
@@ -335,6 +368,7 @@ export const StockProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         alerts,
         addStock,
         updateStock,
+        adjustQuantity,
         removeStock,
         setQuantities,
         addFromPurchase,

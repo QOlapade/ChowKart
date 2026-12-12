@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Bell, ChevronDown, Minus, Package, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bell, ChevronDown, CookingPot, Minus, Package, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { DEFAULT_MARKET_ID, FOOD_CATALOG } from '../data/nigerianCatalog';
 import { AlwaysHavePicker } from '../components/AlwaysHavePicker';
 import { CookFromStock } from '../components/CookFromStock.js';
@@ -10,7 +10,8 @@ import { usePlan } from '../context/PlanContext.js';
 import { useCatalog } from '../context/CatalogContext';
 import { useStock } from '../context/StockContext';
 import { useFigureInput } from '../hooks/useFigureInput.js';
-import { clampStockQuantity, FIGURE_LIMITS } from '../lib/figureInput.js';
+import { FIGURE_LIMITS } from '../lib/figureInput.js';
+import { cookedPots } from '../lib/potMode';
 import { formatNaira, formatQtyUnit, formatUnit } from '../lib/plannerEngine.js';
 import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
 import { listSyncMessage } from '../lib/listSync';
@@ -60,8 +61,11 @@ const input =
 
 export const KitchenStockPage: React.FC = () => {
   const { profile } = useAuth();
-  const { marketPrices, activePlan, syncListWithStock } = usePlan();
-  const { stock, groups, loading, addStock, updateStock, removeStock } = useStock();
+  const { marketPrices, activePlan, meals, syncListWithStock } = usePlan();
+  const { stock, groups, loading, addStock, updateStock, adjustQuantity, removeStock } = useStock();
+  const pots = useMemo(() => cookedPots(meals), [meals]);
+  // The budget meals are suggested against: the active plan's, else the saved default.
+  const stockBudget = activePlan?.totalBudget || profile?.defaultBudgetNgn || 0;
   const { version: catalogVersion } = useCatalog();
   const cookFromStock = useMemo(
     () =>
@@ -70,7 +74,7 @@ export const KitchenStockPage: React.FC = () => {
         householdAdults: profile?.householdAdults || 1,
         householdChildren: profile?.householdChildren || 0,
         householdChildAges: profile?.householdChildAges,
-        totalBudget: profile?.defaultBudgetNgn || 18000,
+        totalBudget: stockBudget || 18000,
         marketId: profile?.preferredMarketId || DEFAULT_MARKET_ID,
         dietType: profile?.dietType || 'none',
         allergies: profile?.allergies || [],
@@ -80,9 +84,9 @@ export const KitchenStockPage: React.FC = () => {
         allPrices: marketPrices,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- catalogVersion: recipes and foods changed
-    [stock, profile, marketPrices, catalogVersion]
+    [stock, profile, marketPrices, catalogVersion, stockBudget]
   );
-  const stockBudgetLabel = `your ${formatNaira(profile?.defaultBudgetNgn || 18000)} default budget`;
+  const stockBudgetLabel = stockBudget ? `your ${formatNaira(stockBudget)} budget` : 'your budget';
   const [filter, setFilter] = useState<'all' | 'attention'>('all');
   const [open, setOpen] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -251,6 +255,40 @@ export const KitchenStockPage: React.FC = () => {
               )}
             </p>
           )}
+        </section>
+      )}
+
+      {pots.length > 0 && (
+        <section aria-labelledby="cooked-pots" className="ck-panel rounded-3xl p-5 space-y-3">
+          <div>
+            <h2 id="cooked-pots" className="font-editorial text-xl font-bold inline-flex items-center gap-2">
+              <CookingPot className="w-5 h-5 text-[var(--ck-primary)]" aria-hidden="true" />
+              Cooked pots
+            </h2>
+            <p className="text-sm text-[var(--ck-text-muted)] mt-0.5">
+              Food already cooked for later meals. Mark those meals as eaten on Meals and the pot clears.
+            </p>
+          </div>
+          <ul className="space-y-2">
+            {pots.map((pot) => (
+              <li
+                key={pot.mealId}
+                className="rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] p-3 space-y-0.5"
+              >
+                <p className="text-sm font-semibold">{pot.name}</p>
+                <p className="text-sm text-[var(--ck-text-muted)]">
+                  Cooked {pot.cookedOn} · {pot.servingsLeft} serving{pot.servingsLeft === 1 ? '' : 's'} left for{' '}
+                  {pot.waiting.map((w) => `${w.dayLabel} ${w.period.toLowerCase()}`).join(' and ')}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <Link
+            to="/meals"
+            className="inline-flex items-center text-sm font-semibold text-[var(--ck-primary)] hover:underline min-h-[44px]"
+          >
+            Open meals
+          </Link>
         </section>
       )}
 
@@ -436,7 +474,14 @@ export const KitchenStockPage: React.FC = () => {
                 {isOpen && (
                   <div className="border-t border-[var(--ck-border)] p-4 space-y-3 bg-[var(--ck-surface-alt)]/40">
                     {g.batches.map((b) => (
-                      <BatchRow key={b.id} batch={b} onChange={updateStock} onRemove={removeStock} run={run} />
+                      <BatchRow
+                        key={b.id}
+                        batch={b}
+                        onChange={updateStock}
+                        onAdjust={adjustQuantity}
+                        onRemove={removeStock}
+                        run={run}
+                      />
                     ))}
                     <label className="flex flex-wrap items-center gap-2 text-xs font-semibold pt-1">
                       <Bell className="w-3.5 h-3.5 text-[var(--ck-primary)]" />
@@ -513,22 +558,23 @@ export const KitchenStockPage: React.FC = () => {
 const BatchRow: React.FC<{
   batch: StockItem;
   onChange: (id: string, patch: Partial<StockItem>) => Promise<void>;
+  onAdjust: (id: string, delta: number) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
   run: (fn: () => Promise<unknown>, okText?: string) => Promise<boolean>;
-}> = ({ batch, onChange, onRemove, run }) => {
+}> = ({ batch, onChange, onAdjust, onRemove, run }) => {
   const status = batchStatus(batch);
   const step = stepFor(batch.unit);
-  const setQty = (q: number) => run(() => onChange(batch.id, { quantity: clampStockQuantity(q) }));
+  const adjust = (delta: number) => run(() => onAdjust(batch.id, delta));
 
   return (
     <div className="rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] p-3 flex flex-wrap items-center gap-3">
       <div className="flex items-center gap-1.5">
         <button
           type="button"
-          onClick={() => void setQty(batch.quantity - step)}
+          onClick={() => void adjust(-step)}
           disabled={batch.quantity <= 0}
-          aria-label="Less"
-          className="w-8 h-8 rounded-lg border border-[var(--ck-border)] inline-flex items-center justify-center disabled:opacity-40"
+          aria-label={`Less ${batch.itemName}`}
+          className="w-11 h-11 rounded-lg border border-[var(--ck-border)] inline-flex items-center justify-center disabled:opacity-40"
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
@@ -537,10 +583,10 @@ const BatchRow: React.FC<{
         </span>
         <button
           type="button"
-          onClick={() => void setQty(batch.quantity + step)}
+          onClick={() => void adjust(step)}
           disabled={batch.quantity >= FIGURE_LIMITS.stockQuantity.max}
-          aria-label="More"
-          className="w-8 h-8 rounded-lg border border-[var(--ck-border)] inline-flex items-center justify-center disabled:opacity-40"
+          aria-label={`More ${batch.itemName}`}
+          className="w-11 h-11 rounded-lg border border-[var(--ck-border)] inline-flex items-center justify-center disabled:opacity-40"
         >
           <Plus className="w-3.5 h-3.5" />
         </button>
@@ -572,7 +618,7 @@ const BatchRow: React.FC<{
           if (!window.confirm(`Remove ${batch.itemName} from stock?`)) return;
           void run(() => onRemove(batch.id), 'Removed from stock.');
         }}
-        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--ck-danger)] hover:bg-[var(--ck-danger-bg)]"
+        className="inline-flex items-center gap-1 px-3 rounded-lg text-sm font-semibold min-h-[44px] text-[var(--ck-danger)] hover:bg-[var(--ck-danger-bg)]"
       >
         <Trash2 className="w-3.5 h-3.5" /> Remove
       </button>
