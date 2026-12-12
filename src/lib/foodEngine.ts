@@ -33,6 +33,7 @@ import {
   buildGroceryFromMeals,
   fitsSlot,
   householdServings,
+  isSwallowMeal,
   lookupItemPrice,
   mealFieldsFromTemplate,
   recalculateGroceryTotals,
@@ -281,6 +282,16 @@ interface PickOptions {
   meatShare: number;
 }
 
+/** A household with children, or three or more adults, cooks family meals. */
+export function isFamilyHousehold(input: Pick<PlannerInput, 'householdAdults' | 'householdChildren'>): boolean {
+  return (input.householdChildren || 0) > 0 || (input.householdAdults || 0) >= 3;
+}
+
+/** Family households: soup and swallow lunches each week (Funke's Rivers family week had none). */
+export const FAMILY_SWALLOWS_PER_WEEK = 3;
+/** With home cuisines picked: about one main a day from them. */
+export const HOME_DISHES_PER_WEEK = 7;
+
 const VARIETY = [
   { window: 7, perWeek: 1 },
   { window: 5, perWeek: 1.5 },
@@ -303,6 +314,14 @@ function pickTimetable(
   const mainPeriods = (['Lunch', 'Dinner'] as const).filter((p) => wanted.includes(p));
   // The last main meal of the day is the last chance for protein.
   const lastMain = mainPeriods[mainPeriods.length - 1];
+  const familyMeals = isFamilyHousehold(input);
+  const homeCuisines = new Set(input.preferCuisines ?? []);
+  const isHomeDish = (d: Dish) => Boolean(d.t.cuisine && homeCuisines.has(d.t.cuisine));
+  // How far a weekly target is behind at this day (counted over the last 7 days).
+  const behind = (day: number, perWeek: number, count: (s: Slot) => boolean) => {
+    const week = slots.filter((s) => day - s.dayIndex < 7 && count(s)).length;
+    return week < Math.ceil((perWeek * Math.min(7, day + 1)) / 7);
+  };
   const uses = new Map<string, number>();
   const lastDay = new Map<string, number>();
   const kindUses = new Map<ProteinKind, number>(MAIN_KINDS.map((k) => [k, 0]));
@@ -450,6 +469,12 @@ function pickTimetable(
         if (d.ownGrams > 0) score += 1;
         if (d.limited) score -= 5;
         if (period === lastMain && !dayHasProtein && (d.protein || side)) score += 3;
+        // Family soups and swallows: a family household gets a few each week, home cuisine first.
+        if (familyMeals && period === 'Lunch' && isSwallowMeal(d.t) && behind(day, FAMILY_SWALLOWS_PER_WEEK, (s) => s.period === 'Lunch' && isSwallowMeal(s.dish.t)))
+          score += isHomeDish(d) ? 5 : 3.5;
+        // Home cuisines are weighted, not just allowed: about one main a day comes from them.
+        // At the cheapest step the budget comes first, so the weight gives way before variety does.
+        if (homeCuisines.size && opts.tilt > -4 && isHomeDish(d) && !recentlyUsed(d, day, 7) && behind(day, HOME_DISHES_PER_WEEK, (s) => s.period !== 'Breakfast' && isHomeDish(s.dish))) score += 3;
         // Spread repeats out rather than cycling the same few dishes every few days.
         const last = lastDay.get(d.t.id);
         if (last !== undefined && day - last <= 4) score -= 2.5 - 0.5 * (day - last - 1);
