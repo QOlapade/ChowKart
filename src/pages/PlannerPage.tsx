@@ -28,6 +28,7 @@ import {
 import { estimateBudgetFloor, formatNaira, generatePlan } from '../lib/plannerEngine';
 import { ALL_MEAL_PERIODS, wantedMealPeriods } from '../lib/mealPeriods';
 import { BudgetFloorHint } from '../components/BudgetFloorHint';
+import { PlanMealsPreview } from '../components/PlanMealsPreview';
 import { preferredCuisines } from '../lib/cuisines.js';
 import { nextPlannerSeed, type PlannerSeed } from '../lib/plannerSeed.js';
 import { savedHealthConditions } from '../lib/healthConditions';
@@ -870,6 +871,8 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                 );
               })()}
 
+              {!preview.noCompatibleMeals && <PlanMealsPreview meals={preview.meals} />}
+
               {preview.noCompatibleMeals && (
                 <div
                   role="alert"
@@ -957,9 +960,12 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                 disabled={saving || preview.noCompatibleMeals || isEmptyPreview || !budget.isValid || !adultsField.isValid || !childrenField.isValid || !daysField.isValid}
                 className="ck-btn-lift w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[48px] disabled:opacity-60"
               >
-                <span>{saving ? 'Saving Plan…' : 'Save & Open Grocery List'}</span>
+                <span>{saving ? 'Saving plan…' : 'Save plan'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+              <p className="text-[11px] text-center text-[var(--ck-text-muted)]">
+                Saves these meals to your timetable and opens your grocery list.
+              </p>
               {saveError && (
                 <p role="alert" className="text-xs font-semibold text-[var(--ck-danger)]">
                   {saveError}
