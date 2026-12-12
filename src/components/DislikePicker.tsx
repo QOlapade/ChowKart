@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 import { COMMON_DISLIKES } from '../data/nigerianCatalog';
 
 interface DislikePickerProps {
@@ -56,13 +56,15 @@ export const DislikePicker: React.FC<DislikePickerProps> = ({ value, onChange, s
             type="button"
             aria-pressed={value.includes(d.id)}
             onClick={() => toggle(d.id)}
-            className={`${chip} border transition-colors ${value.includes(d.id) ? on : off}`}
+            className={`${chip} border transition-colors inline-flex items-center gap-1.5 ${value.includes(d.id) ? on : off}`}
           >
+            {value.includes(d.id) && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
             {d.label}
           </button>
         ))}
         {custom.map((c) => (
           <span key={c} className={`${chip} border inline-flex items-center gap-1.5 capitalize ${on}`}>
+            <Check className="w-3.5 h-3.5" aria-hidden="true" />
             {c}
             <button
               type="button"

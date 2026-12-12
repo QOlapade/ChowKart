@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 import { COMMON_ALLERGIES } from '../data/nigerianCatalog';
 
 interface AllergyPickerProps {
@@ -57,13 +57,15 @@ export const AllergyPicker: React.FC<AllergyPickerProps> = ({ value, onChange, s
             type="button"
             aria-pressed={value.includes(a.id)}
             onClick={() => toggle(a.id)}
-            className={`${chip} border transition-colors ${value.includes(a.id) ? on : off}`}
+            className={`${chip} border transition-colors inline-flex items-center gap-1.5 ${value.includes(a.id) ? on : off}`}
           >
+            {value.includes(a.id) && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
             {a.label}
           </button>
         ))}
         {custom.map((c) => (
           <span key={c} className={`${chip} border inline-flex items-center gap-1.5 capitalize ${on}`}>
+            <Check className="w-3.5 h-3.5" aria-hidden="true" />
             {c}
             <button
               type="button"

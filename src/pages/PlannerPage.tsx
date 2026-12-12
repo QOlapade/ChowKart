@@ -3,12 +3,16 @@ import { useDebouncedValue } from '../hooks/useMediaQuery';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, LocateFixed, Plus, Sparkles, Tag } from 'lucide-react';
 import {
+  COMMON_ALLERGIES,
+  COMMON_DISLIKES,
   CUSTOM_MARKET_ID,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
 import { DislikePicker } from '../components/DislikePicker';
+import { ChoiceSummary } from '../components/ChoiceSummary';
+import { summarizeChoices } from '../lib/choiceSummary';
 import { CookFromStock } from '../components/CookFromStock.js';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
@@ -34,6 +38,9 @@ import { nextPlannerSeed, type PlannerSeed } from '../lib/plannerSeed.js';
 import { savedHealthConditions } from '../lib/healthConditions';
 import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
 import type { BudgetRescueOption, CookingStyle, DietType, MealPeriod, PlanFocusMode } from '../types/chowkart';
+
+/** Where saved allergies and dislikes are edited. */
+const SETTINGS_PATH = '/profile';
 
 /**
  * Holds the form back until the profile has loaded, then mounts it once with a
@@ -727,47 +734,53 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
           <section className="pt-7 space-y-5">
             <h2 className="font-editorial text-xl font-semibold">03. Kitchen Pantry &amp; Dietary Rules</h2>
 
-            <div className="space-y-2.5">
-              <p className="text-xs font-semibold">Already in your kitchen (excluded from buy list)</p>
-              <div className="flex flex-wrap gap-2">
-                {Array.from(new Set([...NIGERIAN_PANTRY_STAPLES, ...pantryItems])).map((item) => {
-                  const active = pantryItems.includes(item);
-                  return (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() => toggleVal(setPantryItems, item)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium min-h-[38px] ${
-                        active
-                          ? 'bg-[var(--ck-success-bg)] border-[var(--ck-primary)] text-[var(--ck-success-text)] font-semibold'
-                          : 'border-[var(--ck-border)] bg-[var(--ck-surface)]'
-                      }`}
-                    >
-                      {active && <Check className="w-3.5 h-3.5" />}
-                      <span>{item.split('(')[0].trim()}</span>
-                    </button>
-                  );
-                })}
-              </div>
+            <ChoiceSummary
+              title="Already in your kitchen (left off the list)"
+              summary={summarizeChoices(pantryItems, [], { empty: 'Nothing ticked for this plan' })}
+              editLabel="Change for this plan"
+              note={<>Staples you always have are kept in <Link to="/kitchen-stock" className="underline">Kitchen Stock</Link>.</>}
+            >
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap gap-2">
+                  {Array.from(new Set([...NIGERIAN_PANTRY_STAPLES, ...pantryItems])).map((item) => {
+                    const active = pantryItems.includes(item);
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => toggleVal(setPantryItems, item)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium min-h-[38px] ${
+                          active
+                            ? 'bg-[var(--ck-success-bg)] border-[var(--ck-primary)] text-[var(--ck-success-text)] font-semibold'
+                            : 'border-[var(--ck-border)] bg-[var(--ck-surface)]'
+                        }`}
+                      >
+                        {active && <Check className="w-3.5 h-3.5" />}
+                        <span>{item.split('(')[0].trim()}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-              <div className="flex gap-2 max-w-md pt-1">
-                <input
-                  type="text"
-                  value={customPantryInput}
-                  onChange={(e) => setCustomPantryInput(e.target.value)}
-                  placeholder="Add custom pantry staple…"
-                  className="flex-1 min-w-0 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3 py-2 text-xs min-h-[38px]"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddCustomPantry}
-                  className="px-3 py-1.5 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] text-xs font-semibold inline-flex items-center gap-1 min-h-[38px]"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add</span>
-                </button>
+                <div className="flex gap-2 max-w-md pt-1">
+                  <input
+                    type="text"
+                    value={customPantryInput}
+                    onChange={(e) => setCustomPantryInput(e.target.value)}
+                    placeholder="Add custom pantry staple…"
+                    className="flex-1 min-w-0 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3 py-2 text-xs min-h-[38px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomPantry}
+                    className="px-3 py-1.5 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] text-xs font-semibold inline-flex items-center gap-1 min-h-[38px]"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add</span>
+                  </button>
+                </div>
               </div>
-            </div>
+            </ChoiceSummary>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--ck-border)]">
               <div>
@@ -787,16 +800,24 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                   <option value="vegan">Vegan</option>
                 </select>
               </div>
-              <div>
-                <p className="text-xs font-semibold mb-1.5">Allergies (strictly excluded)</p>
-                <AllergyPicker value={allergies} onChange={setAllergies} size="sm" />
-              </div>
             </div>
 
-            <div>
-              <p className="text-xs font-semibold mb-1.5">Dislikes</p>
+            <ChoiceSummary
+              title="Allergies (always left out)"
+              summary={summarizeChoices(allergies, COMMON_ALLERGIES)}
+              editLabel="Change for this plan"
+              note={<>Your saved allergies are in <Link to={SETTINGS_PATH} className="underline">Profile</Link>.</>}
+            >
+              <AllergyPicker value={allergies} onChange={setAllergies} size="sm" />
+            </ChoiceSummary>
+
+            <ChoiceSummary
+              title="Dislikes"
+              summary={summarizeChoices(dislikes, COMMON_DISLIKES)}
+              editLabel="Change for this plan"
+            >
               <DislikePicker value={dislikes} onChange={setDislikes} size="sm" />
-            </div>
+            </ChoiceSummary>
           </section>
         </div>
 
