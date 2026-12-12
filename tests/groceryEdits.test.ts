@@ -88,3 +88,30 @@ test('Chowie totals come from the grocery lines, not the stored plan row', () =>
   assert.ok(src.includes('Number(activePlan.total_budget) - listMax'));
   assert.ok(!src.includes('- Number(activePlan.estimated_max_total)'));
 });
+
+test('changing only the unit keeps the same amount of food', () => {
+  const rice = line('r', 'Rice (Local / Long Grain)', 2, 'mudu', 1500, 1800);
+  const [after] = updateGroceryLine([rice], 'r', { unit: 'derica' }, 'mkt_mile1_ph', SAMPLE_MARKET_PRICES);
+  assert.equal(after.unit, 'derica');
+  assert.equal(after.quantity, 2.8, '2 mudu is 2.8 derica');
+  assert.equal(after.lineTotalMin, Math.round(2.8 * after.unitPriceMin));
+  assert.equal(after.lineTotalMax, Math.round(2.8 * after.unitPriceMax));
+});
+
+test('a unit change with a typed quantity keeps the typed quantity', () => {
+  const rice = line('r', 'Rice (Local / Long Grain)', 2, 'mudu', 1500, 1800);
+  const [after] = updateGroceryLine([rice], 'r', { unit: 'derica', quantity: 3 }, 'mkt_mile1_ph', SAMPLE_MARKET_PRICES);
+  assert.equal(after.quantity, 3);
+});
+
+test('units that cannot be converted leave the number as it was', () => {
+  const fish = line('f', 'Titus / Mackerel Fish', 2, 'pieces', 1800, 2400);
+  const [after] = updateGroceryLine([fish], 'f', { unit: 'derica' }, 'mkt_mile1_ph', SAMPLE_MARKET_PRICES);
+  assert.equal(after.quantity, 2);
+});
+
+test('the add-item form fills known foods and warns before going over budget', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src/pages/GroceryListPage.tsx'), 'utf8');
+  assert.ok(src.includes('handleCustomNameChange(e.target.value)'), 'typing a known food fills its unit and price');
+  assert.ok(src.includes('customOverBudget > 0'), 'the form warns when the item would push the list over budget');
+});
