@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Check,
+  History,
   MessageSquarePlus,
   RefreshCw,
   Trash2,
@@ -69,6 +70,8 @@ export const ChowiePage: React.FC = () => {
   const [lastFailedTurn, setLastFailedTurn] = useState<FailedChowieTurn | null>(null);
   const [applyingActionMsgId, setApplyingActionMsgId] = useState<string | null>(null);
   const [chowieOff, setChowieOff] = useState(false);
+  // Phones: past chats stay folded away so the chat is the first thing on screen.
+  const [historyOpen, setHistoryOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -558,9 +561,38 @@ export const ChowiePage: React.FC = () => {
   };
 
   return (
-    <div className="grid lg:grid-cols-12 gap-6 items-start">
+    <div className="grid lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+      {/* Phones: a compact bar keeps the chat first, with past chats behind a toggle. */}
+      <div className="lg:hidden flex items-center gap-2">
+        <h1 className="font-editorial text-xl font-bold flex-1 min-w-0 truncate">Chowie</h1>
+        <button
+          type="button"
+          onClick={() => setHistoryOpen((open) => !open)}
+          aria-expanded={historyOpen}
+          aria-controls="chowie-history"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[42px]"
+        >
+          <History className="w-4 h-4" />
+          <span>{historyOpen ? 'Hide past chats' : 'Past chats'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            startNewThread();
+            setHistoryOpen(false);
+          }}
+          aria-label="New chat"
+          className="inline-flex items-center justify-center px-3 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-semibold min-h-[42px]"
+        >
+          <MessageSquarePlus className="w-4 h-4" />
+        </button>
+      </div>
+
       {/* Atelier Threads Sidebar */}
-      <aside className="lg:col-span-4 ck-panel rounded-3xl overflow-hidden">
+      <aside
+        id="chowie-history"
+        className={`${historyOpen ? 'block' : 'hidden'} lg:block lg:col-span-4 ck-panel rounded-3xl overflow-hidden`}
+      >
         <div className="ck-woven-rule" />
         <div className="p-5 space-y-4">
           <div className="flex items-center gap-3.5">
@@ -629,6 +661,7 @@ export const ChowiePage: React.FC = () => {
                       setLastError(null);
                       setLastFailedTurn(null);
                       setActiveThreadId(t.id);
+                      setHistoryOpen(false);
                     }}
                     className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium truncate min-h-[40px] transition-colors ${
                       t.id === activeThreadId
