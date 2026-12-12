@@ -89,7 +89,7 @@ export const OnboardingPage: React.FC = () => {
 };
 
 const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
-  const { saveUserProfile } = useAuth();
+  const { saveUserProfile, logout } = useAuth();
   const { theme, customColor, setTheme, setCustomTheme } = useTheme();
   const navigate = useNavigate();
 
@@ -236,6 +236,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
       <div className="w-full max-w-2xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <ChowKartLogo variant="header" />
+          <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
             {[1, 2, 3, 4, 5].map((n) => (
               <span
@@ -249,6 +250,18 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                 }`}
               />
             ))}
+          </div>
+          {/* A way out for anyone who isn't meant to be in this account (shared device, wrong sign-up). */}
+          <button
+            type="button"
+            onClick={async () => {
+              await logout();
+              navigate('/welcome', { replace: true });
+            }}
+            className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-[var(--ck-text-muted)] hover:text-[var(--ck-text)] underline-offset-2 hover:underline"
+          >
+            Sign out
+          </button>
           </div>
         </div>
 

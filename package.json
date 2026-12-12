@@ -30,6 +30,7 @@
     "test:chowietyping": "tsx --test tests/chowieTyping.test.ts",
     "test:variety": "tsx --test tests/planVariety.test.ts",
     "test:pantry": "tsx --test tests/pantryMatch.test.ts",
+    "test:signout": "tsx --test tests/signOutCleanup.test.ts",
     "test:foodrules": "tsx --test tests/foodRulesSource.test.ts",
     "test:swapsync": "tsx --test tests/swapGrocerySync.test.ts",
     "test:listedits": "tsx --test tests/groceryEdits.test.ts",
