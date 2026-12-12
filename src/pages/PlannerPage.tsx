@@ -138,7 +138,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
   const [customPantryInput, setCustomPantryInput] = useState('');
   // Start from the choices the current plan was built with, so a new plan keeps them.
   const [focusMode, setFocusMode] = useState<PlanFocusMode>(() => activePlan?.focusMode ?? 'balanced');
-  const [cookingStyle, setCookingStyle] = useState<CookingStyle>(() => activePlan?.cookingStyle ?? 'all');
+  const [cookingStyle, setCookingStyle] = useState<CookingStyle>(() => activePlan?.cookingStyle ?? seed.cookingStyle);
   const [mealPeriods, setMealPeriods] = useState<MealPeriod[]>(() => wantedMealPeriods(activePlan?.mealPeriods));
   const toggleMealPeriod = (period: MealPeriod) => {
     setMealPeriods((prev) => {

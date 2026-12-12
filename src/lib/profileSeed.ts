@@ -1,5 +1,6 @@
 import { clampPlanDays, dayLabelsFor } from './planningDays.js';
-import type { DietType, UserProfile } from '../types/chowkart';
+import { savedCookingStyle } from './cookingSetup.js';
+import type { CookingStyle, DietType, UserProfile } from '../types/chowkart';
 
 /**
  * Safe one-shot form seeding for ProfileSettingsPage and OnboardingPage.
@@ -31,6 +32,7 @@ export interface ProfileFormSeed {
   includeHomeCuisines: boolean;
   healthConditions: string[];
   pantryItems: string[];
+  defaultCookingStyle: CookingStyle;
 }
 
 export type ProfileSeedState =
@@ -81,6 +83,7 @@ export function profileSeedFromProfile(
       profile?.pantryItems !== undefined
         ? [...profile.pantryItems]
         : [...(opts?.defaultPantry || [])],
+    defaultCookingStyle: savedCookingStyle(profile?.defaultCookingStyle),
   };
 }
 

@@ -6,10 +6,12 @@ interface HomeCuisinePickerProps {
   include: boolean;
   onChange: (next: string[]) => void;
   onIncludeChange: (next: boolean) => void;
+  /** Say how to regenerate an existing plan (off in onboarding, where there is none yet). */
+  showPlanNote?: boolean;
 }
 
 /** Optional: pick the home cuisines you grew up with, and choose whether the meal plan should use them. */
-export const HomeCuisinePicker: React.FC<HomeCuisinePickerProps> = ({ value, include, onChange, onIncludeChange }) => {
+export const HomeCuisinePicker: React.FC<HomeCuisinePickerProps> = ({ value, include, onChange, onIncludeChange, showPlanNote = true }) => {
   const toggle = (c: string) => onChange(value.includes(c) ? value.filter((v) => v !== c) : [...value, c]);
   return (
     <div className="space-y-3">
@@ -41,7 +43,7 @@ export const HomeCuisinePicker: React.FC<HomeCuisinePickerProps> = ({ value, inc
         <span className={value.length === 0 ? 'text-[var(--ck-text-muted)]' : ''}>
           Include these in my meal plan
           <span className="block text-[var(--ck-text-muted)]">
-            Your plans use these dishes plus general Nigerian meals, and leave out other home cuisines unless the budget cannot be met. Already have a plan? Open Meals and tap Regenerate Full Plan — clearing the grocery list only rebuilds the list from the meals you already have.
+            Your plans use these dishes plus general Nigerian meals, and leave out other home cuisines unless the budget cannot be met.{showPlanNote && ' Already have a plan? Open Meals and tap Regenerate Full Plan — clearing the grocery list only rebuilds the list from the meals you already have.'}
           </span>
         </span>
       </label>

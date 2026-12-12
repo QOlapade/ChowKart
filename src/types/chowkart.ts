@@ -60,6 +60,8 @@ export interface UserProfile {
   homeCuisines?: string[];
   includeHomeCuisines?: boolean;
   healthConditions?: string[];
+  /** How they usually cook; new plans start from it (profiles.default_cooking_style). */
+  defaultCookingStyle?: CookingStyle;
   foodNotes: string;
   onboardingCompleted: boolean;
   deletionRequested?: boolean;

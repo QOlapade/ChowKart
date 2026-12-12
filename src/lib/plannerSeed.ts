@@ -10,7 +10,8 @@
  */
 import { clampPlanDays, dayLabelsFor } from './planningDays.js';
 import { preferredCuisines } from './cuisines.js';
-import type { DietType, UserProfile } from '../types/chowkart';
+import { savedCookingStyle } from './cookingSetup.js';
+import type { CookingStyle, DietType, UserProfile } from '../types/chowkart';
 
 export type PlannerSeed = {
   uid?: string | null;
@@ -29,6 +30,8 @@ export type PlannerSeed = {
   dislikes: string[];
   pantryItems: string[];
   preferCuisines: string[];
+  /** The saved cooking setup, for plans that don't have their own yet. */
+  cookingStyle: CookingStyle;
 };
 
 /** Used only when there is no profile to read (loading finished, none found). */
@@ -59,6 +62,7 @@ export function plannerSeedFromProfile(profile: UserProfile | null | undefined):
     dislikes: profile?.dislikes || [],
     pantryItems: profile?.pantryItems || [],
     preferCuisines: preferredCuisines(profile),
+    cookingStyle: savedCookingStyle(profile?.defaultCookingStyle),
   };
 }
 

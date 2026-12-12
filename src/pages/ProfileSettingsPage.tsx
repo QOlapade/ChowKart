@@ -35,7 +35,8 @@ import {
   resolveProfileSeedState,
   type ProfileFormSeed,
 } from '../lib/profileSeed.js';
-import type { DietType, ThemeId } from '../types/chowkart';
+import type { CookingStyle, DietType, ThemeId } from '../types/chowkart';
+import { COOKING_SETUPS } from '../lib/cookingSetup';
 
 /**
  * Waits until the active account's profile has finished loading before mounting
@@ -142,6 +143,7 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const [allergies, setAllergies] = useState<string[]>(seed.allergies);
   const [dislikes, setDislikes] = useState<string[]>(seed.dislikes);
   const [healthConditions, setHealthConditions] = useState<string[]>(seed.healthConditions);
+  const [cookingStyle, setCookingStyle] = useState<CookingStyle>(seed.defaultCookingStyle);
   const [homeCuisines, setHomeCuisines] = useState<string[]>(seed.homeCuisines);
   const [includeHomeCuisines, setIncludeHomeCuisines] = useState(seed.includeHomeCuisines);
   const [hexDraft, setHexDraft] = useState(customColor);
@@ -213,6 +215,7 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         healthConditions,
         homeCuisines,
         includeHomeCuisines: includeHomeCuisines && homeCuisines.length > 0,
+        defaultCookingStyle: cookingStyle,
       });
       setSavedMsg(
         isGuest
@@ -492,6 +495,23 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
             onChange={setHomeCuisines}
             onIncludeChange={setIncludeHomeCuisines}
           />
+        </div>
+
+        <div>
+          <label htmlFor="profile-cooking" className="block text-xs font-semibold mb-1.5">How you usually cook</label>
+          <select
+            id="profile-cooking"
+            value={cookingStyle}
+            onChange={(e) => setCookingStyle(e.target.value as CookingStyle)}
+            className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2.5 text-sm min-h-[44px]"
+          >
+            {COOKING_SETUPS.map((opt) => (
+              <option key={opt.id} value={opt.id}>{opt.label}</option>
+            ))}
+          </select>
+          <p className="text-[11px] text-[var(--ck-text-muted)] mt-1">
+            {COOKING_SETUPS.find((o) => o.id === cookingStyle)?.hint} New plans start from this.
+          </p>
         </div>
 
         <div className="flex justify-end pt-2">

@@ -504,7 +504,7 @@ export const RegisterPage: React.FC = () => {
                       Creating your kitchen…
                     </span>
                   ) : (
-                    'Create Account & Style My App'
+                    'Create free account'
                   )}
                 </button>
               </form>

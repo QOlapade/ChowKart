@@ -1438,6 +1438,9 @@ export const NIGERIAN_PANTRY_STAPLES = [
   'Red Onions',
   'Ground Crayfish',
   'Semovita / Wheat Flour (1kg)',
+  'Eggs (Fresh Poultry)',
+  'Instant Noodles (Super Pack)',
+  'Agege / Sliced Bread (Loaf)',
 ];
 
 export const COMMON_ALLERGIES = [
