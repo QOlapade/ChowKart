@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ChowKartLogo } from './components/ChowKartLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -69,6 +69,7 @@ const PublicOnlyRoute: React.FC<{ children: React.ReactNode; allowGuest?: boolea
   allowGuest = false,
 }) => {
   const { user, isGuest, authReady, profile, profileLoading } = useAuth();
+  const { pathname } = useLocation();
   if (!authReady && !isGuest) return <FullScreenLoader />;
   if (user && profileLoading) return <FullScreenLoader />;
   if (user || (isGuest && !allowGuest)) {
@@ -77,7 +78,15 @@ const PublicOnlyRoute: React.FC<{ children: React.ReactNode; allowGuest?: boolea
     }
     return <Navigate to="/home" replace />;
   }
-  return <Suspense fallback={<FullScreenLoader />}>{children}</Suspense>;
+  // Keyed by path so a move between public pages (Welcome to Register) mounts a
+  // fresh boundary. Without it, the router's transition kept the old page on
+  // screen while the new page's code loaded, so the URL changed but the page
+  // didn't.
+  return (
+    <Suspense key={pathname} fallback={<FullScreenLoader />}>
+      {children}
+    </Suspense>
+  );
 };
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {

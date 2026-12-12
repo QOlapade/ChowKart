@@ -5,11 +5,15 @@ import { ChowKartLogo } from '../components/ChowKartLogo';
 import { LUXURY_JEWEL_PRESETS } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { preloadLandingRoutes, preloadRoute } from '../lib/routePreload';
 
 export const WelcomePage: React.FC = () => {
   const { enterGuestMode } = useAuth();
   const { theme, customColor, setCustomTheme, setTheme } = useTheme();
   const navigate = useNavigate();
+
+  React.useEffect(() => preloadLandingRoutes(), []);
+  const warmAuth = () => preloadRoute('auth');
 
   const handleGuestPreview = () => {
     enterGuestMode();
@@ -40,12 +44,16 @@ export const WelcomePage: React.FC = () => {
           <div className="flex items-center gap-2.5 shrink-0">
             <Link
               to="/login"
+              onPointerEnter={warmAuth}
+              onFocus={warmAuth}
               className="px-4 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-xs font-semibold min-h-[42px] inline-flex items-center whitespace-nowrap"
             >
               Sign in
             </Link>
             <Link
               to="/register"
+              onPointerEnter={warmAuth}
+              onFocus={warmAuth}
               className="ck-btn-lift px-5 py-2.5 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-xs font-semibold min-h-[42px] inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <span className="sm:hidden">Sign up</span>
@@ -77,6 +85,8 @@ export const WelcomePage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   to="/register"
+                  onPointerEnter={warmAuth}
+                  onFocus={warmAuth}
                   className="ck-btn-lift inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[50px] whitespace-nowrap"
                 >
                   <span>Sign Up with Email</span>
@@ -85,6 +95,8 @@ export const WelcomePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleGuestPreview}
+                  onPointerEnter={() => preloadRoute('planner')}
+                  onFocus={() => preloadRoute('planner')}
                   className="ck-btn-lift inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)] text-sm font-semibold min-h-[50px] whitespace-nowrap"
                 >
                   <span>Preview Planner</span>
