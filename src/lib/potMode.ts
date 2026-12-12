@@ -164,3 +164,45 @@ export function tidyPots(meals: readonly PlannedMeal[], reprice: (meal: PlannedM
   }
   return kept;
 }
+
+export interface CookedPot {
+  mealId: string;
+  name: string;
+  cookedOn: string;
+  /** The leftover meals not yet eaten, in plan order. */
+  waiting: Array<{ mealId: string; dayLabel: string; period: MealPeriod; servings: number }>;
+  servingsLeft: number;
+}
+
+/**
+ * Pots that were cooked and still have leftovers waiting: what is in the pot right now.
+ * A pot drops off once every meal it covers is marked as eaten.
+ */
+export function cookedPots(meals: readonly PlannedMeal[]): CookedPot[] {
+  const byId = new Map(meals.map((m) => [m.id, m]));
+  const pots: CookedPot[] = [];
+  for (const meal of meals) {
+    if (!meal.cookedAt) continue;
+    const waiting = potCovers(meal)
+      .map((c) => ({ cover: c, leftover: byId.get(c.mealId) }))
+      .filter(({ leftover }) => leftover && !leftover.cookedAt)
+      .map(({ cover, leftover }) => ({
+        mealId: cover.mealId,
+        dayLabel: leftover!.dayLabel,
+        period: leftover!.period,
+        servings: cover.servings,
+        dayIndex: leftover!.dayIndex,
+      }))
+      .sort((a, b) => a.dayIndex - b.dayIndex)
+      .map(({ dayIndex: _dayIndex, ...rest }) => rest);
+    if (waiting.length === 0) continue;
+    pots.push({
+      mealId: meal.id,
+      name: meal.name,
+      cookedOn: `${meal.dayLabel} ${meal.period.toLowerCase()}`,
+      waiting,
+      servingsLeft: waiting.reduce((n, w) => n + w.servings, 0),
+    });
+  }
+  return pots;
+}

@@ -23,9 +23,10 @@ test('clampStockQuantity keeps amounts between 0 and the ceiling', () => {
 
 test('the +/- buttons, add and update all go through the clamp', () => {
   const page = read('../src/pages/KitchenStockPage.tsx');
-  assert.match(page, /quantity: clampStockQuantity\(q\)/);
+  assert.match(page, /onAdjust=\{adjustQuantity\}/);
   assert.match(page, /disabled=\{batch\.quantity >= FIGURE_LIMITS\.stockQuantity\.max\}/);
   const ctx = read('../src/context/StockContext.tsx');
   assert.match(ctx, /quantity: clampStockQuantity\(input\.quantity\)/);
   assert.match(ctx, /patch\.quantity !== undefined/);
+  assert.match(ctx, /clampStockQuantity\(current\.quantity \+ delta\)/);
 });
