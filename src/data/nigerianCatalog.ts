@@ -502,6 +502,9 @@ export const NIGERIAN_UNIT_GUIDE = [
   { unit: 'Cup (milk tin)', approx: 'Small milk tin; 4 cups make 1 derica of dry grains', bestFor: 'Rice, beans, garri in small amounts' },
   { unit: 'Derica', approx: '~850g of rice, about 4 milk-tin cups', bestFor: 'Rice, beans, garri' },
   { unit: 'Mudu', approx: '~1.2kg – 1.4kg (popular in Abuja & North)', bestFor: 'Grains, egusi, beans' },
+  { unit: 'Bag / Half Bag', approx: '50 kg / 25 kg sack (about 60 / 30 dericas of rice)', bestFor: 'Rice, beans in bulk' },
+  { unit: 'Keg', approx: '25 litres, about 33 bottles of 75cl', bestFor: 'Palm oil, vegetable oil in bulk' },
+  { unit: 'Crate', approx: '30 eggs', bestFor: 'Eggs' },
   { unit: 'Paint Rubber', approx: '~3.8kg – 4.5kg (4–5 dericas)', bestFor: 'Tomatoes, bulk rice/garri' },
   { unit: 'Heap / Bunch', approx: 'Stall portion tied or stacked by vendors', bestFor: 'Onions, pepper, ugu, plantain' },
 ];

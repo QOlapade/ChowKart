@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ChefHat, Plus, RefreshCw, Sparkles, Trash2, UtensilsCrossed } from 'lucide-react';
+import { CheckCircle2, ChefHat, Clock, Plus, RefreshCw, Sparkles, Trash2, UtensilsCrossed } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { useCatalog } from '../context/CatalogContext';
 import { useAuth } from '../context/AuthContext';
@@ -9,6 +9,8 @@ import { usePlan } from '../context/PlanContext';
 import { DayBalanceStrip } from '../components/BalancedEating';
 import { fitsSlot, formatNaira, getAlternativeMealsForSlot, isMealCompatible, isSwallowMeal } from '../lib/plannerEngine';
 import { basketNote } from '../lib/basketNote';
+import { recipeForMeal } from '../lib/catalog';
+import { formatPrepTime } from '../lib/prepTime';
 import { mealImagePath } from '../lib/mealImage';
 import { clampDayIndex, formatDayOrdinal } from '../lib/planningDays';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
@@ -145,13 +147,14 @@ export const MealsPage: React.FC = () => {
         <p className="text-xs font-semibold text-[var(--ck-primary)]">Culinary Menu</p>
         <h1 className="font-editorial text-3xl font-bold">No meal timetable yet</h1>
         <p className="text-sm text-[var(--ck-text-muted)] max-w-md mx-auto leading-relaxed">
-          Build a budget plan to generate Nigerian Breakfast, Lunch, and Dinner schedules linked directly to your grocery basket.
+          Your meals show here once a plan is saved. The planner shows each day's meals as you set your budget, and
+          they move here when you press Save plan.
         </p>
         <Link
           to="/planner"
           className="ck-btn-lift inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[46px]"
         >
-          <span>Create a Plan</span>
+          <span>Open the planner</span>
         </Link>
       </div>
     );
@@ -219,6 +222,15 @@ export const MealsPage: React.FC = () => {
         <div className="p-4 space-y-3.5 flex-1 flex flex-col justify-between">
           <div className="space-y-1">
             <h3 className="font-editorial font-bold text-base leading-snug">{meal.name}</h3>
+            {(() => {
+              const prep = formatPrepTime(recipeForMeal(meal)?.prepMinutes);
+              return prep ? (
+                <p className="text-xs font-semibold inline-flex items-center gap-1 text-[var(--ck-text)]">
+                  <Clock aria-hidden="true" className="w-3.5 h-3.5" />
+                  <span>About {prep} to cook</span>
+                </p>
+              ) : null;
+            })()}
             <p className="text-xs text-[var(--ck-text-muted)]">
               {meal.servings} serving(s) · {meal.neededIngredients.length} to buy
               {meal.pantryIngredients.length > 0 ? ` · ${meal.pantryIngredients.length} in pantry` : ''}
@@ -439,6 +451,10 @@ export const MealsPage: React.FC = () => {
               <div>
                 <p className="text-xs font-semibold text-[var(--ck-primary)]">
                   {detailMeal.dayLabel} · {detailMeal.period} · {detailMeal.servings} serving(s)
+                  {(() => {
+                    const prep = formatPrepTime(recipeForMeal(detailMeal)?.prepMinutes);
+                    return prep ? ` · about ${prep}` : '';
+                  })()}
                 </p>
                 <h3 className="font-editorial text-2xl font-bold mt-1">{detailMeal.name}</h3>
               </div>

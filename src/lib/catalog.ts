@@ -47,7 +47,7 @@ export const GROCERY_CATEGORIES: GroceryCategory[] = [
 /** Market units people can pick for a new food. */
 export const MARKET_UNITS = [
   'derica', 'mudu', 'paint rubber', 'heap', 'bunch', 'cups', 'pieces', 'tuber', 'pack', 'sachet', 'bottle',
-  'tin', 'kg', 'litre', 'wrap', 'basket', 'bag',
+  'tin', 'kg', 'litre', 'wrap', 'basket', 'bag', 'half bag', 'keg', 'crate',
 ];
 
 export const FOOD_GROUP_LABEL: Record<FoodGroup, string> = {
@@ -133,9 +133,44 @@ export function withCupUnit(food: FoodCatalogItem): FoodCatalogItem {
   };
 }
 
+/** Kilograms in a full and a half bag of grains, beans or garri as markets sell them. */
+export const BAG_KG = 50;
+export const HALF_BAG_KG = 25;
+/** Litres in a keg of cooking oil. */
+export const KEG_LITRES = 25;
+
+function addUnits(food: FoodCatalogItem, extra: Record<string, number>): FoodCatalogItem {
+  const has = new Set(food.supportedUnits.map((u) => u.trim().toLowerCase()));
+  const fresh = Object.entries(extra).filter(([u, m]) => !has.has(u) && Number.isFinite(m) && m > 0);
+  if (fresh.length === 0) return food;
+  return {
+    ...food,
+    supportedUnits: [...food.supportedUnits, ...fresh.map(([u]) => u)],
+    unitMultipliers: { ...food.unitMultipliers, ...Object.fromEntries(fresh) },
+  };
+}
+
+/**
+ * Bulk units people buy in: a bag (50 kg) and half bag (25 kg) for staples that have a kg size,
+ * and a litre and a 25-litre keg for oil sold in 75cl bottles. Each converts back to the food's
+ * own unit (derica, bottle), so stock and the list can mix them.
+ */
+export function withBulkUnits(food: FoodCatalogItem): FoodCatalogItem {
+  const perKg = food.unitMultipliers.kg;
+  if (food.category === 'Grains & Staples' && perKg && perKg > 0 && food.defaultUnit !== 'kg') {
+    return addUnits(food, { 'half bag': HALF_BAG_KG * perKg, bag: BAG_KG * perKg });
+  }
+  const bottleLitres = /\b75\s*cl\b/i.test(food.name) ? 0.75 : undefined;
+  if (bottleLitres && food.defaultUnit === 'bottle') {
+    const round = (n: number) => Math.round(n * 10000) / 10000;
+    return addUnits(food, { litre: round(1 / bottleLitres), keg: round(KEG_LITRES / bottleLitres) });
+  }
+  return food;
+}
+
 export function foodFromRow(row: CatalogFoodRow): FoodCatalogItem {
   const units = row.supportedUnits.length ? row.supportedUnits : [row.defaultUnit];
-  return withCupUnit({
+  return withBulkUnits(withCupUnit({
     id: `db_${row.id}`,
     name: row.name,
     localAliases: row.localAliases,
@@ -146,7 +181,7 @@ export function foodFromRow(row: CatalogFoodRow): FoodCatalogItem {
     allergenTags: row.allergenTags,
     dietaryExclusion: row.dietaryExclusion,
     shelfLifeDays: row.shelfLifeDays,
-  });
+  }));
 }
 
 export function recipeFromRow(row: CatalogRecipeRow): MealTemplate {
@@ -200,7 +235,7 @@ export function deriveRecipeTags(
 
 // ── The registry ───────────────────────────────────────────────────────────
 
-const CORE_FOODS = [...FOOD_CATALOG];
+const CORE_FOODS = FOOD_CATALOG.map(withBulkUnits);
 const CORE_RECIPES = [...SAMPLE_MEAL_TEMPLATES];
 const CORE_PRICES = [...SAMPLE_MARKET_PRICES];
 const CORE_GROUPS = { ...FOOD_GROUPS };

@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { LifeBuoy, X } from 'lucide-react';
 import { SupportForm } from './SupportForm';
+import { showsHelpBubble } from '../lib/helpBubble';
 
 export const SupportWidget: React.FC = () => {
   const { pathname } = useLocation();
@@ -10,8 +11,9 @@ export const SupportWidget: React.FC = () => {
   const launcherRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
 
-  // The Chowie composer already sits in this corner; hiding avoids covering Send.
-  const hidden = pathname === '/chowie';
+  // On some pages the bubble would cover buttons people need. There the launcher is left out,
+  // and the header's Help button still opens the panel.
+  const showLauncher = showsHelpBubble(pathname);
 
   useEffect(() => {
     if (!open) return;
@@ -37,7 +39,7 @@ export const SupportWidget: React.FC = () => {
     return () => window.removeEventListener('ck:open-help', openHelp);
   }, []);
 
-  if (hidden) return null;
+  if (!showLauncher && !open) return null;
 
   return (
     <div className="ck-support-fab no-print fixed z-40 right-4 flex flex-col items-end gap-3 pointer-events-none">
@@ -73,24 +75,26 @@ export const SupportWidget: React.FC = () => {
         </div>
       )}
 
-      <div className="ck-support-launcher pointer-events-auto flex items-end gap-2">
-        {!open && (
-          <p className="hidden sm:block max-w-[14rem] ck-panel rounded-2xl px-3.5 py-2.5 text-xs font-semibold leading-snug shadow-sm">
-            We&apos;re here! How may we help you today?
-          </p>
-        )}
-        <button
-          ref={launcherRef}
-          type="button"
-          aria-expanded={open}
-          aria-controls={panelId}
-          aria-label={open ? 'Close help' : "We're here! How may we help you today?"}
-          onClick={() => setOpen((v) => !v)}
-          className="ck-btn-lift w-14 h-14 rounded-full bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] shadow-[0_12px_24px_-10px_rgba(24,18,12,0.45)] inline-flex items-center justify-center shrink-0"
-        >
-          {open ? <X className="w-6 h-6" /> : <LifeBuoy className="w-6 h-6" />}
-        </button>
-      </div>
+      {showLauncher && (
+        <div className="ck-support-launcher pointer-events-auto flex items-end gap-2">
+          {!open && (
+            <p className="hidden sm:block max-w-[14rem] ck-panel rounded-2xl px-3.5 py-2.5 text-xs font-semibold leading-snug shadow-sm">
+              We&apos;re here! How may we help you today?
+            </p>
+          )}
+          <button
+            ref={launcherRef}
+            type="button"
+            aria-expanded={open}
+            aria-controls={panelId}
+            aria-label={open ? 'Close help' : "We're here! How may we help you today?"}
+            onClick={() => setOpen((v) => !v)}
+            className="ck-btn-lift w-14 h-14 rounded-full bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] shadow-[0_12px_24px_-10px_rgba(24,18,12,0.45)] inline-flex items-center justify-center shrink-0"
+          >
+            {open ? <X className="w-6 h-6" /> : <LifeBuoy className="w-6 h-6" />}
+          </button>
+        </div>
+      )}
     </div>
   );
 };

@@ -68,3 +68,26 @@ export function clampDayIndex(index: number, dayCount: number): number {
   if (dayCount <= 0 || !Number.isFinite(index)) return 0;
   return Math.min(Math.max(0, Math.floor(index)), dayCount - 1);
 }
+
+/**
+ * The line under Profile's budget field. It names the saved rhythm the budget is for, and when the
+ * plan in use covers a different number of days it says so, so "30 days" and a 7-day plan don't
+ * read as a contradiction.
+ */
+export function budgetRhythmNote(
+  budget: number | null | undefined,
+  rhythmDays: number,
+  activePlanDays?: number | null,
+  formatMoney: (n: number) => string = (n) => `₦${Math.round(n).toLocaleString('en-NG')}`
+): string {
+  const days = clampPlanDays(rhythmDays);
+  const span = days === 1 ? 'each day' : `each ${days}-day plan`;
+  let note =
+    budget != null && budget > 0
+      ? `${formatMoney(budget)} for ${span}${days > 1 ? `, about ${formatMoney(budget / days)} a day` : ''}.`
+      : `Enter a budget for ${span}.`;
+  if (activePlanDays && clampPlanDays(activePlanDays) !== days) {
+    note += ` Your current plan covers ${formatDayCount(clampPlanDays(activePlanDays))}. This default applies to your next plan.`;
+  }
+  return note;
+}
