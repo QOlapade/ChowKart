@@ -106,8 +106,13 @@ test('FR-28: generatePlan populates actionable rescueOptions when budget does no
 
   assert.equal(res.requestedPlanFits, false);
   assert.ok(res.rescueOptions.length >= 2);
-  assert.ok(res.rescueOptions.some((o) => o.actionType === 'reduce_days'));
+  // Every option changes the plan: fewer meals, a cheaper market, or the budget the plan needs.
+  assert.ok(res.rescueOptions.some((o) => o.actionType === 'reduce_meals'));
   assert.ok(res.rescueOptions.some((o) => o.actionType === 'switch_market'));
+  assert.ok(res.rescueOptions.some((o) => o.actionType === 'raise_budget'));
+  // Stretch keeps money back, and the preview already shows the days that fit.
+  assert.ok(!res.rescueOptions.some((o) => o.payload.focusMode === 'stretch_budget'));
+  assert.ok(!res.rescueOptions.some((o) => o.actionType === 'reduce_days'));
 
   // Direct call also works with live markets
   const direct = computeBudgetRescueOptions(

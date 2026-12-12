@@ -192,9 +192,17 @@ export interface Plan {
   actualSpentTotal: number;
   itemCount: number;
   purchasedCount: number;
+  /** Budget strategy the plan was built with; unset on plans saved before it was stored. */
+  focusMode?: PlanFocusMode;
+  /** Cooking rhythm the plan was built with. */
+  cookingStyle?: CookingStyle;
+  /** Meals cooked each day; unset or empty means breakfast, lunch and dinner. */
+  mealPeriods?: MealPeriod[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+export type PlanFocusMode = 'balanced' | 'stretch_budget' | 'high_protein' | 'quick_student';
 
 export interface GroceryItem {
   id: string;
@@ -246,7 +254,7 @@ export interface BudgetRescueOption {
   description: string;
   estimatedSavingsMin: number;
   estimatedSavingsMax: number;
-  actionType: 'swap_proteins' | 'reduce_days' | 'switch_market' | 'student_staples';
+  actionType: 'swap_proteins' | 'reduce_days' | 'reduce_meals' | 'raise_budget' | 'switch_market' | 'student_staples';
   payload: Record<string, unknown>;
 }
 
