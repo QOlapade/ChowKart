@@ -145,13 +145,14 @@ export const MealsPage: React.FC = () => {
         <p className="text-xs font-semibold text-[var(--ck-primary)]">Culinary Menu</p>
         <h1 className="font-editorial text-3xl font-bold">No meal timetable yet</h1>
         <p className="text-sm text-[var(--ck-text-muted)] max-w-md mx-auto leading-relaxed">
-          Build a budget plan to generate Nigerian Breakfast, Lunch, and Dinner schedules linked directly to your grocery basket.
+          Your meals show here once a plan is saved. The planner shows each day's meals as you set your budget, and
+          they move here when you press Save plan.
         </p>
         <Link
           to="/planner"
           className="ck-btn-lift inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[46px]"
         >
-          <span>Create a Plan</span>
+          <span>Open the planner</span>
         </Link>
       </div>
     );
