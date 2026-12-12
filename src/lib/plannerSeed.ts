@@ -16,6 +16,8 @@ export type PlannerSeed = {
   uid?: string | null;
   adults: number;
   children: number;
+  /** Saved ages of the children, for portion sizes. */
+  childAges: number[];
   budgetNgn: number;
   days: number;
   selectedDays: string[];
@@ -45,6 +47,7 @@ export function plannerSeedFromProfile(profile: UserProfile | null | undefined):
     uid: profile?.uid ?? null,
     adults: profile?.householdAdults || PLANNER_FALLBACK.adults,
     children: profile?.householdChildren || PLANNER_FALLBACK.children,
+    childAges: profile?.householdChildAges ? [...profile.householdChildAges] : [],
     budgetNgn: profile?.defaultBudgetNgn || PLANNER_FALLBACK.budgetNgn,
     days,
     selectedDays: dayLabelsFor(days, profile?.defaultSelectedDays),

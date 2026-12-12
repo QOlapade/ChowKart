@@ -230,3 +230,8 @@ await t('A cannot remove a meal photo', true, A, `delete from storage.objects wh
 await t('admin saves a photo and cuisine on a recipe', true, ADM, `update catalog_recipes set image_url='https://x.supabase.co/storage/v1/object/public/meal-images/a.jpg', cuisine='Yoruba' where name='Ugba Salad' returning image_url`, (r) => r.rows[0]?.image_url?.endsWith('/a.jpg'));
 await t('A saves health conditions on their own profile', true, A, `update profiles set health_conditions=array['diabetes','ulcer'] where id='${A}' returning health_conditions`, (r) => r.rows[0]?.health_conditions?.length === 2);
 await t('B cannot set health conditions on A profile', true, B, `update profiles set health_conditions=array['ulcer'] where id='${A}'`, (r) => r.n === 0);
+await t('A profile has no child ages by default', true, A, `select household_child_ages from profiles where id='${A}'`, (r) => Array.isArray(r.rows[0]?.household_child_ages) && r.rows[0].household_child_ages.length === 0);
+await t('A saves child ages on their own profile', true, A, `update profiles set household_child_ages=array[3,9]::smallint[] where id='${A}' returning household_child_ages`, (r) => r.rows[0]?.household_child_ages?.join(',') === '3,9');
+await t('Child ages above 17 are rejected', false, A, `update profiles set household_child_ages=array[18]::smallint[] where id='${A}'`);
+await t('Negative child ages are rejected', false, A, `update profiles set household_child_ages=array[-1]::smallint[] where id='${A}'`);
+await t('B cannot set child ages on A profile', true, B, `update profiles set household_child_ages=array[5]::smallint[] where id='${A}'`, (r) => r.n === 0);

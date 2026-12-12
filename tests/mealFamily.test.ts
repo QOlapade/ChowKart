@@ -99,5 +99,6 @@ test("at ₦100k the plan says what it gave up (meat in some mains, or days), an
   assert.match(`${tight.varietyNote ?? ''} ${tight.budgetMessage ?? ''}`, /lunches and dinners have meat or fish|would need at least/);
   const roomy = generatePlan({ ...quadri, totalBudget: 150000 }, undefined, 'p');
   assert.deepEqual(roomy.relaxedRules, []);
-  assert.equal(roomy.varietyNote, null);
+  // Nothing was given up, but if meat portions had to shrink the plan says so.
+  assert.ok(roomy.varietyNote === null || /^Meat and fish portions are about \d+ g per person/.test(roomy.varietyNote), String(roomy.varietyNote));
 });

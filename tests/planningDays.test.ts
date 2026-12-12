@@ -125,7 +125,7 @@ test('custom days field allows empty text while typing and validates 1–31 on b
 
 test('the list total stays within budget for daily through monthly rhythms at tiny and generous sample-price budgets', () => {
   const household = { householdAdults: 2, householdChildren: 2 };
-  assert.equal(householdServings(2, 2), 3);
+  assert.equal(householdServings(2, 2), 4); // 3.3 portions round up
   for (const days of RHYTHM_DAYS) {
     for (const budget of [2000, 200000]) {
       const r = generatePlan(base({ totalBudget: budget, durationDays: days, ...household }), undefined, `cap-${days}-${budget}`);

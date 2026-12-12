@@ -1390,7 +1390,7 @@ export function planListFirst(
    */
   knownFloor?: number
 ): Omit<GeneratedPlanResult, 'plan' | 'healthNote'> & { durationDays: number; selectedDays: string[] } {
-  const servings = householdServings(input.householdAdults, input.householdChildren);
+  const servings = householdServings(input.householdAdults, input.householdChildren, input.householdChildAges);
   const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
   compatibleMeals = shortlistMeals(compatibleMeals, input, allPrices);
   const wantLogistics = Boolean(input.includeLogisticsBuffer);

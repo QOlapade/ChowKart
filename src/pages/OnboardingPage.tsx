@@ -20,6 +20,8 @@ import { useMarketPicker } from '../hooks/useMarketPicker';
 import { useTheme, normalizeHexColor } from '../context/ThemeContext';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FigureInput } from '../components/FigureInput.js';
+import { ChildAgesInput } from '../components/ChildAgesInput';
+import { normalizeChildAges } from '../lib/childAges';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import {
   dayLabelsFor,
@@ -129,6 +131,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
 
   const [adults, setAdults] = useState(seed.householdAdults);
   const [children, setChildren] = useState(seed.householdChildren);
+  const [childAges, setChildAges] = useState<(number | null)[]>(seed.householdChildAges);
   const budget = useFigureInput({
     initial: seed.defaultBudgetNgn,
     ...FIGURE_LIMITS.budgetNgn,
@@ -155,8 +158,8 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   // What breakfast, lunch and dinner for these days and this household cost at the cheapest,
   // so a budget that is too small is caught here and not after the first plan shrinks.
   const floorInput = useMemo(
-    () => ({ adults, children, durationDays, selectedDays, marketId: resolvedMarketId, dietType, allergies, dislikes, healthConditions }),
-    [adults, children, durationDays, selectedDays, resolvedMarketId, dietType, allergies, dislikes, healthConditions]
+    () => ({ adults, children, childAges: normalizeChildAges(childAges, children), durationDays, selectedDays, marketId: resolvedMarketId, dietType, allergies, dislikes, healthConditions }),
+    [adults, children, childAges, durationDays, selectedDays, resolvedMarketId, dietType, allergies, dislikes, healthConditions]
   );
   const floorArgs = useDebouncedValue(floorInput, 400);
   const budgetFloor = useMemo(
@@ -168,6 +171,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
               selectedDays: dayLabelsFor(floorArgs.durationDays, floorArgs.selectedDays),
               householdAdults: floorArgs.adults,
               householdChildren: floorArgs.children,
+              householdChildAges: floorArgs.childAges,
               marketId: floorArgs.marketId,
               dietType: floorArgs.dietType,
               allergies: floorArgs.allergies,
@@ -239,6 +243,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         preferredMarketName: resolvedMarketName,
         householdAdults: adults,
         householdChildren: children,
+        householdChildAges: normalizeChildAges(childAges, children),
         defaultBudgetNgn: budget.value ?? budget.lastValid ?? 18000,
         defaultDurationDays: durationDays,
         defaultSelectedDays: durationDays <= 7 ? selectedDays : [],
@@ -502,6 +507,8 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                     </div>
                   </div>
                 </div>
+
+                <ChildAgesInput count={children} ages={childAges} onChange={setChildAges} idPrefix="onboarding-child-age" />
 
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>

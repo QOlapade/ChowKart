@@ -67,6 +67,7 @@ export const KitchenStockPage: React.FC = () => {
         stock,
         householdAdults: profile?.householdAdults || 1,
         householdChildren: profile?.householdChildren || 0,
+        householdChildAges: profile?.householdChildAges,
         totalBudget: profile?.defaultBudgetNgn || 18000,
         marketId: profile?.preferredMarketId || DEFAULT_MARKET_ID,
         dietType: profile?.dietType || 'none',

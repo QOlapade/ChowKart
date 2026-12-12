@@ -11,6 +11,8 @@ import { AllergyPicker } from '../components/AllergyPicker';
 import { DislikePicker } from '../components/DislikePicker';
 import { HealthConditionPicker } from '../components/HealthConditionPicker';
 import { HomeCuisinePicker } from '../components/HomeCuisinePicker';
+import { ChildAgesInput } from '../components/ChildAgesInput';
+import { normalizeChildAges } from '../lib/childAges';
 import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { ChowieMemoryPanel } from '../components/ChowieMemoryPanel';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
@@ -124,6 +126,7 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
     ...FIGURE_LIMITS.householdChildren,
     noun: 'Children',
   });
+  const [childAges, setChildAges] = useState<(number | null)[]>(seed.householdChildAges);
   const budget = useFigureInput({
     initial: seed.defaultBudgetNgn,
     ...FIGURE_LIMITS.budgetNgn,
@@ -215,6 +218,7 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         preferredMarketName: resolvedMarketName,
         householdAdults: adultsField.value!,
         householdChildren: childrenField.value!,
+        householdChildAges: normalizeChildAges(childAges, childrenField.value!),
         defaultBudgetNgn: budget.value!,
         defaultDurationDays: durationDays,
         defaultSelectedDays: durationDays <= 7 ? selectedDays : [],
@@ -524,6 +528,13 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
             </select>
           </div>
         </div>
+
+        <ChildAgesInput
+          count={childrenField.lastValid ?? 0}
+          ages={childAges}
+          onChange={setChildAges}
+          idPrefix="settings-child-age"
+        />
 
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
