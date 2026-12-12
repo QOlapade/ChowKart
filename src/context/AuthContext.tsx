@@ -109,6 +109,7 @@ const PROFILE_KEYS: Array<keyof UserProfile> = [
   'homeCuisines',
   'includeHomeCuisines',
   'healthConditions',
+  'defaultCookingStyle',
   'foodNotes',
   'onboardingCompleted',
   'deletionRequested',

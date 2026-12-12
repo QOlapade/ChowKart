@@ -6,6 +6,8 @@ interface DislikePickerProps {
   value: string[];
   onChange: (next: string[]) => void;
   size?: 'md' | 'sm';
+  /** Common foods to leave off because they are already picked elsewhere (e.g. as allergies). */
+  hideIds?: string[];
 }
 
 const COMMON_IDS = new Set(COMMON_DISLIKES.map((d) => d.id));
@@ -14,7 +16,7 @@ const COMMON_IDS = new Set(COMMON_DISLIKES.map((d) => d.id));
  * Dislike chooser: pick common foods to avoid or type any custom food name.
  * Custom dislikes are enforced across the planner, meal swaps, and Chowie.
  */
-export const DislikePicker: React.FC<DislikePickerProps> = ({ value, onChange, size = 'md' }) => {
+export const DislikePicker: React.FC<DislikePickerProps> = ({ value, onChange, size = 'md', hideIds = [] }) => {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -50,7 +52,7 @@ export const DislikePicker: React.FC<DislikePickerProps> = ({ value, onChange, s
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap gap-2">
-        {COMMON_DISLIKES.map((d) => (
+        {COMMON_DISLIKES.filter((d) => !hideIds.includes(d.id) || value.includes(d.id)).map((d) => (
           <button
             key={d.id}
             type="button"

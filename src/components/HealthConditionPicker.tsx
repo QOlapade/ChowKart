@@ -4,10 +4,12 @@ import { HEALTH_CONDITIONS, HEALTH_DISCLAIMER, HEALTH_RULES } from '../lib/healt
 interface HealthConditionPickerProps {
   value: string[];
   onChange: (next: string[]) => void;
+  /** Say how to regenerate an existing plan (off in onboarding, where there is none yet). */
+  showPlanNote?: boolean;
 }
 
 /** Optional: pick health conditions so plans leave out or cut back on foods that don't suit them. */
-export const HealthConditionPicker: React.FC<HealthConditionPickerProps> = ({ value, onChange }) => {
+export const HealthConditionPicker: React.FC<HealthConditionPickerProps> = ({ value, onChange, showPlanNote = true }) => {
   const toggle = (c: string) => onChange(value.includes(c) ? value.filter((v) => v !== c) : [...value, c]);
   return (
     <div className="space-y-2">
@@ -29,7 +31,7 @@ export const HealthConditionPicker: React.FC<HealthConditionPickerProps> = ({ va
         ))}
       </div>
       <p className="text-xs text-[var(--ck-text-muted)]">
-        Your plans leave out the clearest foods to avoid and cut back on the rest. {HEALTH_DISCLAIMER} Already have a plan? Open Meals and tap Regenerate Full Plan.
+        Your plans leave out the clearest foods to avoid and cut back on the rest. {HEALTH_DISCLAIMER}{showPlanNote && ' Already have a plan? Open Meals and tap Regenerate Full Plan.'}
       </p>
     </div>
   );

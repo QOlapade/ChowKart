@@ -1,10 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, LocateFixed, Palette, Plus, Sparkles, Tag, Users } from 'lucide-react';
+import { ArrowRight, Check, LocateFixed, Plus, Tag, Users } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
 import {
-  CHOWKART_THEMES,
-  LUXURY_JEWEL_PRESETS,
   CUSTOM_MARKET_ID,
   NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
@@ -17,7 +15,8 @@ import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { MarketFreshness, useMarketUpdatedLabel } from '../components/MarketFreshness';
 import { useAuth } from '../context/AuthContext';
 import { useMarketPicker } from '../hooks/useMarketPicker';
-import { useTheme, normalizeHexColor } from '../context/ThemeContext';
+import { useTheme } from '../context/ThemeContext';
+import { COOKING_SETUPS } from '../lib/cookingSetup';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FigureInput } from '../components/FigureInput.js';
 import { ChildAgesInput } from '../components/ChildAgesInput';
@@ -39,7 +38,7 @@ import {
   resolveProfileSeedState,
   type ProfileFormSeed,
 } from '../lib/profileSeed.js';
-import type { DietType } from '../types/chowkart';
+import type { CookingStyle, DietType } from '../types/chowkart';
 
 /**
  * Waits until the active account's profile has finished loading before mounting
@@ -96,10 +95,10 @@ export const OnboardingPage: React.FC = () => {
 
 const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const { saveUserProfile, logout } = useAuth();
-  const { theme, customColor, setTheme, setCustomTheme } = useTheme();
+  const { theme, customColor } = useTheme();
   const navigate = useNavigate();
 
-  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [fullName, setFullName] = useState(seed.fullName);
   const {
     selectedState,
@@ -154,6 +153,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
     seed.pantryItems.length > 0 ? seed.pantryItems : ['Seasoning Cubes & Salt Pack']
   );
   const [customPantryInput, setCustomPantryInput] = useState('');
+  const [cookingStyle, setCookingStyle] = useState<CookingStyle>(seed.defaultCookingStyle);
   const { marketPrices } = usePlan();
   // What breakfast, lunch and dinner for these days and this household cost at the cheapest,
   // so a budget that is too small is caught here and not after the first plan shrinks.
@@ -184,7 +184,6 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         : null,
     [floorArgs, marketPrices, step]
   );
-  const [hexDraft, setHexDraft] = useState(customColor);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -254,6 +253,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         homeCuisines,
         includeHomeCuisines: includeHomeCuisines && homeCuisines.length > 0,
         pantryItems,
+        defaultCookingStyle: cookingStyle,
         onboardingCompleted: true,
       });
       navigate('/planner');
@@ -276,7 +276,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
           <ChowKartLogo variant="header" />
           <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
-            {[1, 2, 3, 4, 5].map((n) => (
+            {[1, 2, 3, 4].map((n) => (
               <span
                 key={n}
                 className={`h-2 rounded-full transition-all duration-300 ${
@@ -311,7 +311,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
               <div className="space-y-5">
                 <div>
                   <p className="text-xs font-semibold text-[var(--ck-primary)]">
-                    Step 1 of 5 · Nationwide Nigeria Setup
+                    Step 1 of 4 · Where you shop
                   </p>
                   <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">
                     Where do you live and shop?
@@ -448,7 +448,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
               <div className="space-y-5">
                 <div>
                   <p className="text-xs font-semibold text-[var(--ck-primary)]">
-                    Step 2 of 5 · Household & Naira Anchor
+                    Step 2 of 4 · Household and budget
                   </p>
                   <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">
                     Who are we planning for?
@@ -608,13 +608,13 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
               <div className="space-y-5">
                 <div>
                   <p className="text-xs font-semibold text-[var(--ck-primary)]">
-                    Step 3 of 5 · Dietary Safety
+                    Step 3 of 4 · What you can't or won't eat
                   </p>
                   <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">
-                    Any allergies or foods you avoid?
+                    What can't or won't you eat?
                   </h1>
                   <p className="text-sm text-[var(--ck-text-muted)] mt-1">
-                    Both our planner and Chowie enforce these strictly so unsafe meals never appear.
+                    Allergies are always left out. Dislikes are left out where there's another option. Skip anything that doesn't apply.
                   </p>
                 </div>
 
@@ -634,18 +634,18 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                 </div>
 
                 <div>
-                  <p className="text-xs font-semibold mb-2">Allergies (strictly excluded)</p>
+                  <p className="text-xs font-semibold mb-2">Can't eat: allergies</p>
                   <AllergyPicker value={allergies} onChange={setAllergies} />
                 </div>
 
                 <div>
-                  <p className="text-xs font-semibold mb-2">Dislikes</p>
-                  <DislikePicker value={dislikes} onChange={setDislikes} />
+                  <p className="text-xs font-semibold mb-2">Won't eat: dislikes</p>
+                  <DislikePicker value={dislikes} onChange={setDislikes} hideIds={allergies} />
                 </div>
 
                 <div>
                   <p className="text-xs font-semibold mb-2">Health conditions (optional)</p>
-                  <HealthConditionPicker value={healthConditions} onChange={setHealthConditions} />
+                  <HealthConditionPicker value={healthConditions} onChange={setHealthConditions} showPlanNote={false} />
                 </div>
 
                 <div>
@@ -655,6 +655,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                     include={includeHomeCuisines}
                     onChange={setHomeCuisines}
                     onIncludeChange={setIncludeHomeCuisines}
+                    showPlanNote={false}
                   />
                 </div>
 
@@ -683,15 +684,45 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
               <div className="space-y-5">
                 <div>
                   <p className="text-xs font-semibold text-[var(--ck-primary)]">
-                    Step 4 of 5 · Saved Living Pantry
+                    Step 4 of 4 · Your kitchen
                   </p>
                   <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">
-                    What do you already have at home?
+                    How do you cook, and what do you have?
                   </h1>
                   <p className="text-sm text-[var(--ck-text-muted)] mt-1">
-                    We save these directly to your email profile and subtract them from grocery shopping totals automatically.
+                    We save these to your profile. Staples you tick stay off your shopping list.
                   </p>
                 </div>
+
+                <fieldset>
+                  <legend className="text-xs font-semibold mb-2">How do you usually cook?</legend>
+                  <div className="grid sm:grid-cols-3 gap-2.5">
+                    {COOKING_SETUPS.map((opt) => {
+                      const active = cookingStyle === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setCookingStyle(opt.id)}
+                          className={`text-left px-4 py-3 rounded-2xl border min-h-[46px] transition-colors ${
+                            active
+                              ? 'border-[var(--ck-primary)] bg-[var(--ck-success-bg)] text-[var(--ck-success-text)]'
+                              : 'border-[var(--ck-border)] bg-[var(--ck-surface)]'
+                          }`}
+                        >
+                          <span className="flex items-center justify-between gap-2 text-xs font-semibold">
+                            {opt.label}
+                            {active && <Check className="w-4 h-4 shrink-0" aria-hidden="true" />}
+                          </span>
+                          <span className="block text-[11px] text-[var(--ck-text-muted)] mt-0.5">{opt.hint}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <p className="text-xs font-semibold">Already at home</p>
 
                 <div className="grid sm:grid-cols-2 gap-2.5">
                   {NIGERIAN_PANTRY_STAPLES.map((item) => {
@@ -760,144 +791,11 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setStep(5)}
-                    className="ck-btn-lift inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[46px]"
-                  >
-                    <span>Style My Experience</span>
-                    <Palette className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Step 5: Glossy Experience Color Studio */}
-            {step === 5 && (
-              <div className="space-y-5">
-                <div>
-                  <p className="text-xs font-semibold text-[var(--ck-primary)]">
-                    Step 5 of 5 · Glossy Experience Color Studio
-                  </p>
-                  <h1 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">
-                    Choose your signature glossy color
-                  </h1>
-                  <p className="text-sm text-[var(--ck-text-muted)] mt-1">
-                    Keep our warm ChowKart Original theme, select a curated luxury palette, or pick any color on the spectrum — watch the whole interface transform live.
-                  </p>
-                </div>
-
-                {/* Full-Spectrum Custom Color Picker */}
-                <div className="ck-obsidian-gloss rounded-2xl p-4 sm:p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Pick Any Custom Glossy Color</span>
-                      </p>
-                      <p className="text-xs text-white/75 mt-0.5">
-                        Automatically crafts luminous glass surfaces, ambient glows, and sharp readable contrast.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="color"
-                        aria-label="Pick any theme color"
-                        value={customColor}
-                        onChange={(e) => {
-                          setHexDraft(e.target.value.toUpperCase());
-                          setCustomTheme(e.target.value);
-                        }}
-                        className="w-11 h-11 rounded-xl border border-white/25 bg-transparent cursor-pointer"
-                      />
-                      <input
-                        type="text"
-                        value={hexDraft}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setHexDraft(v);
-                          const norm = normalizeHexColor(v);
-                          if (norm) setCustomTheme(norm);
-                        }}
-                        aria-label="Hex color code"
-                        className="w-24 rounded-xl border border-white/20 bg-white/10 px-2.5 py-2 text-xs font-mono-num text-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-                    {LUXURY_JEWEL_PRESETS.map((preset) => {
-                      const active = theme === 'custom' && customColor === preset.hex;
-                      return (
-                        <button
-                          key={preset.hex}
-                          type="button"
-                          title={preset.name}
-                          onClick={() => {
-                            setHexDraft(preset.hex);
-                            setCustomTheme(preset.hex);
-                          }}
-                          className={`h-10 rounded-xl border flex items-center justify-center transition-transform hover:scale-105 ${
-                            active ? 'border-white ring-2 ring-white/50' : 'border-white/20'
-                          }`}
-                          style={{ backgroundColor: preset.hex }}
-                        >
-                          {active && <Check className="w-4 h-4 text-white" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Curated 7 Signature Themes */}
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-[var(--ck-text-muted)]">Or pick a curated signature atmosphere</p>
-                  <div className="grid sm:grid-cols-2 gap-2.5">
-                    {CHOWKART_THEMES.map((t) => {
-                      const active = theme === t.id;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => setTheme(t.id)}
-                          className={`ck-btn-lift text-left px-3.5 py-3 rounded-2xl border flex items-center justify-between gap-3 ${
-                            active
-                              ? 'border-[var(--ck-primary)] bg-[var(--ck-success-bg)]/55'
-                              : 'border-[var(--ck-border)] bg-[var(--ck-surface)]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="flex -space-x-1 shrink-0">
-                              {t.swatches.slice(0, 3).map((hex) => (
-                                <span
-                                  key={hex}
-                                  className="w-4 h-4 rounded-full border border-black/15"
-                                  style={{ backgroundColor: hex }}
-                                />
-                              ))}
-                            </div>
-                            <span className="font-semibold text-xs truncate">{t.name}</span>
-                          </div>
-                          {active && <Check className="w-4 h-4 text-[var(--ck-primary)] shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex justify-between pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setStep(4)}
-                    className="px-5 py-2.5 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[46px]"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="button"
                     disabled={saving}
                     onClick={() => void handleFinish()}
                     className="ck-btn-lift inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ck-primary)] hover:bg-[var(--ck-primary-hover)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[46px]"
                   >
-                    <span>{saving ? 'Saving Kitchen…' : 'Enter My Kitchen & Plan'}</span>
+                    <span>{saving ? 'Saving…' : 'Build my plan'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
