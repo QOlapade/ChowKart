@@ -30,3 +30,10 @@ export function isMoreActive(pathname: string): boolean {
   const path = normalise(pathname);
   return MORE_ITEMS.some((item) => path === item.to || path.startsWith(`${item.to}/`));
 }
+
+/** Pages that use the whole phone screen: no bottom tab bar (Market Mode in the market). */
+export const FOCUS_PATHS = ['/market-mode'];
+
+export function hidesTabBar(pathname: string): boolean {
+  return FOCUS_PATHS.includes(normalise(pathname));
+}

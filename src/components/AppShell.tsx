@@ -25,7 +25,7 @@ import { usePlan } from '../context/PlanContext';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWA';
 import { ChowKartLogo } from './ChowKartLogo';
 import { PrivacyNoticeModal } from './PrivacyNoticeModal';
-import { MOBILE_TABS, MORE_ITEMS, isMoreActive } from '../lib/mobileNav';
+import { MOBILE_TABS, MORE_ITEMS, hidesTabBar, isMoreActive } from '../lib/mobileNav';
 
 const PRIMARY_NAV = [
   { to: '/home', label: 'Kitchen', icon: Home },
@@ -55,6 +55,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
+  const focusMode = hidesTabBar(pathname);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -515,7 +516,11 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         </div>
       )}
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-12">
+      <main
+        className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 lg:pb-12 ${
+          focusMode ? 'pb-[calc(1.5rem+env(safe-area-inset-bottom))]' : 'pb-[calc(6rem+env(safe-area-inset-bottom))]'
+        }`}
+      >
         {children ?? <Outlet />}
       </main>
 
@@ -577,6 +582,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
         </div>
       )}
 
+      {!focusMode && (
       <nav
         aria-label="Mobile quick navigation"
         className="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--ck-border)] bg-[var(--ck-surface-glass)] backdrop-blur-xl px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-6 gap-0.5"
@@ -611,6 +617,7 @@ export const AppShell: React.FC<{ children?: React.ReactNode }> = ({ children })
           <span>More</span>
         </button>
       </nav>
+      )}
 
       <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>

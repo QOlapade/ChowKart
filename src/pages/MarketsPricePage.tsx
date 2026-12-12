@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgeCheck, Plus, Search, Store, TrendingDown, TrendingUp } from 'lucide-react';
 import { DEFAULT_MARKET_ID, FOOD_CATALOG, NIGERIAN_STATES, NIGERIAN_UNIT_GUIDE } from '../data/nigerianCatalog';
@@ -6,6 +6,7 @@ import { FigureInput } from '../components/FigureInput.js';
 import { MarketFreshness } from '../components/MarketFreshness';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { isOlderThan14Days } from '../lib/marketFreshness';
+import { defaultMarketState } from '../lib/marketArea';
 import { isSamplePrice, MAX_VERIFIED_VENDORS_PER_MARKET } from '../lib/marketPrices';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
@@ -18,7 +19,16 @@ export const MarketsPricePage: React.FC = () => {
   const { user, profile, isGuest } = useAuth();
   const { markets, marketPrices } = usePlan();
 
-  const [stateFilter, setStateFilter] = useState<string>('All');
+  const [stateFilter, setStateFilterRaw] = useState<string>(() => defaultMarketState(profile, markets));
+  // Follow the profile's state until the user picks one; the profile can load after this page.
+  const stateTouched = useRef(false);
+  const setStateFilter = (value: string) => {
+    stateTouched.current = true;
+    setStateFilterRaw(value);
+  };
+  useEffect(() => {
+    if (!stateTouched.current) setStateFilterRaw(defaultMarketState(profile, markets));
+  }, [profile, markets]);
   const [venueFilter, setVenueFilter] = useState<'All' | 'Open Market' | 'Supermarket' | 'Mini-Mart'>('All');
   const [selectedMarketId, setSelectedMarketId] = useState(
     profile?.preferredMarketId || markets[0]?.id || DEFAULT_MARKET_ID
@@ -336,7 +346,7 @@ export const MarketsPricePage: React.FC = () => {
             aria-label="Filter markets by Nigerian State"
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value)}
-            className="rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] px-3.5 py-2 text-xs font-semibold min-h-[40px]"
+            className="rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] px-3.5 py-2 text-sm font-semibold min-h-[44px]"
           >
             <option value="All">All Nigerian States ({markets.length} venues)</option>
             {NIGERIAN_STATES.map((s) => (

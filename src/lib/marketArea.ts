@@ -9,3 +9,18 @@ export function areaAfterMarketPick(currentArea: string, typedByUser: boolean, m
   if (typedByUser || !market?.area?.trim()) return currentArea;
   return market.area;
 }
+
+/**
+ * Which state the Markets page opens on: the user's own state when any market is
+ * listed there, else their preferred market's state, else every state.
+ */
+export function defaultMarketState(
+  profile: { locationState?: string; preferredMarketId?: string } | null | undefined,
+  markets: { id: string; state: string }[]
+): string {
+  const own = profile?.locationState?.trim();
+  if (own && markets.some((m) => m.state === own)) return own;
+  const preferred = markets.find((m) => m.id === profile?.preferredMarketId);
+  if (preferred) return preferred.state;
+  return 'All';
+}
