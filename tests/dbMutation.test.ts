@@ -164,7 +164,7 @@ test('every Supabase update/delete/upsert in src/ and server/ requests affected 
 test('core contexts and pages verify affected rows and roll back optimistic updates on failure', () => {
   const planSrc = readRepoFile('src/context/PlanContext.tsx');
   assert.match(planSrc, /assertDbMutation\(res, 'update', table, \{ exactRows: 1 \}\)/);
-  assert.match(planSrc, /assertDbMutation\(res, 'save', table, \{ exactRows: rows\.length \}\)/);
+  assert.match(planSrc, /assertDbMutation\(res, 'save', table, \{ exactRows: unique\.length \}\)/);
   assert.match(planSrc, /assertDbMutation\(res, 'delete', table, \{ exactRows: uniqueIds\.length \}\)/);
   // Optimistic rollback guards in PlanContext
   assert.match(planSrc, /setGroceryItems\(previousItems\)/);
