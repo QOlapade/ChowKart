@@ -69,6 +69,9 @@ export const MealsPage: React.FC = () => {
     null
   );
   const [busy, setBusy] = useState(false);
+  // Which dish is being swapped in right now, and the error if the save failed.
+  const [swappingId, setSwappingId] = useState<string | null>(null);
+  const [swapError, setSwapError] = useState<string | null>(null);
 
   const days = useMemo(() => {
     if (!activePlan) return [];
@@ -88,6 +91,22 @@ export const MealsPage: React.FC = () => {
 
   const safeActiveDayIdx = clampDayIndex(activeDayIdx, days.length);
 
+  // Dishes already on the same day as the meal being swapped, so a swap can't
+  // put the same dish twice in one day.
+  const sameDayNames = useMemo(() => {
+    if (!replaceModalMeal) return new Set<string>();
+    const target = replaceModalMeal.meal;
+    return new Set(
+      meals.filter((m) => m.id !== target.id && m.dayLabel === target.dayLabel).map((m) => m.name)
+    );
+  }, [replaceModalMeal, meals]);
+
+  const closeSwapModal = () => {
+    if (swappingId) return;
+    setSwapError(null);
+    setReplaceModalMeal(null);
+  };
+
   const alternatives = useMemo(() => {
     if (!replaceModalMeal || !activePlan) return [];
     return getAlternativeMealsForSlot(
@@ -100,9 +119,9 @@ export const MealsPage: React.FC = () => {
       replaceModalMeal.cheaperOnly,
       marketPrices,
       healthConditions
-    );
+    ).filter(({ template }) => !sameDayNames.has(template.name));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- SAMPLE_MEAL_TEMPLATES changes with catalogVersion
-  }, [replaceModalMeal, activePlan, marketPrices, catalogVersion, healthConditions]);
+  }, [replaceModalMeal, activePlan, marketPrices, catalogVersion, healthConditions, sameDayNames]);
 
   const manualCandidates = useMemo(() => {
     const compatible = activePlan
@@ -479,23 +498,45 @@ export const MealsPage: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setReplaceModalMeal(null)}
-                className="px-3 py-1.5 rounded-xl border border-[var(--ck-border)] text-xs font-semibold"
+                onClick={closeSwapModal}
+                disabled={Boolean(swappingId)}
+                className="px-3 py-1.5 rounded-xl border border-[var(--ck-border)] text-xs font-semibold disabled:opacity-50"
               >
                 Close
               </button>
             </div>
+
+            {swapError && (
+              <p
+                role="alert"
+                className="text-xs font-semibold rounded-xl border border-[var(--ck-danger)] text-[var(--ck-danger)] px-3 py-2"
+              >
+                {swapError}
+              </p>
+            )}
 
             <div className="space-y-2.5">
               {alternatives.map(({ template, estMin, estMax }) => (
                 <button
                   key={template.id}
                   type="button"
+                  disabled={Boolean(swappingId)}
+                  aria-busy={swappingId === template.id}
                   onClick={async () => {
-                    await replacePlannedMeal(replaceModalMeal.meal.id, template);
-                    setReplaceModalMeal(null);
+                    setSwapError(null);
+                    setSwappingId(template.id);
+                    try {
+                      await replacePlannedMeal(replaceModalMeal.meal.id, template);
+                      setReplaceModalMeal(null);
+                    } catch {
+                      setSwapError(
+                        "We couldn't save that swap, so your plan and grocery list are unchanged. Check your connection and try again."
+                      );
+                    } finally {
+                      setSwappingId(null);
+                    }
                   }}
-                  className="w-full text-left p-4 rounded-2xl border border-[var(--ck-border)] bg-[var(--ck-bg)] hover:bg-[var(--ck-surface-alt)] flex items-center justify-between gap-3 transition-colors"
+                  className="w-full text-left p-4 rounded-2xl border border-[var(--ck-border)] bg-[var(--ck-bg)] hover:bg-[var(--ck-surface-alt)] flex items-center justify-between gap-3 transition-colors disabled:opacity-60"
                 >
                   <div>
                     <p className="font-semibold text-sm">{template.name}</p>
