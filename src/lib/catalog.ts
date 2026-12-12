@@ -109,9 +109,33 @@ export interface CatalogRecipeRow {
   updatedAt: string;
 }
 
+/** Milk-tin cups in one derica of dry grains, beans, garri or flour. */
+export const CUPS_PER_DERICA = 4;
+
+/**
+ * Dry grains and staples sold by the derica can also be measured in cups
+ * (a small milk tin): 4 cups make 1 derica. Adds `cups` to such a food when it
+ * doesn't already have its own cup size.
+ */
+export function withCupUnit(food: FoodCatalogItem): FoodCatalogItem {
+  if (food.category !== 'Grains & Staples') return food;
+  const hasUnit = (u: string) => food.supportedUnits.some((x) => x.trim().toLowerCase() === u);
+  if (!hasUnit('derica') || hasUnit('cups') || hasUnit('cup')) return food;
+  const derica = food.unitMultipliers.derica ?? (food.defaultUnit === 'derica' ? 1 : undefined);
+  if (!derica) return food;
+  const at = food.supportedUnits.findIndex((x) => x.trim().toLowerCase() === 'derica');
+  const supportedUnits = [...food.supportedUnits];
+  supportedUnits.splice(at + 1, 0, 'cups');
+  return {
+    ...food,
+    supportedUnits,
+    unitMultipliers: { ...food.unitMultipliers, cups: derica / CUPS_PER_DERICA },
+  };
+}
+
 export function foodFromRow(row: CatalogFoodRow): FoodCatalogItem {
   const units = row.supportedUnits.length ? row.supportedUnits : [row.defaultUnit];
-  return {
+  return withCupUnit({
     id: `db_${row.id}`,
     name: row.name,
     localAliases: row.localAliases,
@@ -122,7 +146,7 @@ export function foodFromRow(row: CatalogFoodRow): FoodCatalogItem {
     allergenTags: row.allergenTags,
     dietaryExclusion: row.dietaryExclusion,
     shelfLifeDays: row.shelfLifeDays,
-  };
+  });
 }
 
 export function recipeFromRow(row: CatalogRecipeRow): MealTemplate {
