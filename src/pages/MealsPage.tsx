@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ChefHat, Clock, Plus, RefreshCw, Sparkles, Trash2, UtensilsCrossed } from 'lucide-react';
+import { CheckCircle2, ChefHat, Clock, MoreHorizontal, Plus, RefreshCw, Search, Sparkles, Trash2, UtensilsCrossed } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { useCatalog } from '../context/CatalogContext';
 import { useAuth } from '../context/AuthContext';
@@ -16,6 +16,7 @@ import { isLeftover, leftoverSourceId, potCovers, potStep, servingsNow } from '.
 import { clampDayIndex, formatDayOrdinal } from '../lib/planningDays';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
 import { currentFoodRules } from '../lib/dietarySafety';
+import { filterSwapOptions, SWAP_CHIPS, type SwapChip } from '../lib/swapFilters';
 
 export const MealsPage: React.FC = () => {
   const { profile } = useAuth();
@@ -78,6 +79,43 @@ export const MealsPage: React.FC = () => {
   // Which dish is being swapped in right now, and the error if the save failed.
   const [swappingId, setSwappingId] = useState<string | null>(null);
   const [swapError, setSwapError] = useState<string | null>(null);
+  const [swapQuery, setSwapQuery] = useState('');
+  const [swapChips, setSwapChips] = useState<SwapChip[]>([]);
+  // The last swap, so it can be undone from the toast for a few seconds.
+  const [lastSwap, setLastSwap] = useState<{ mealId: string; from: MealTemplate; fromName: string; toName: string } | null>(
+    null
+  );
+  // Which meal card has its More menu (Cheaper, Remove) open.
+  const [menuMealId, setMenuMealId] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState(false);
+
+  useEffect(() => {
+    if (!lastSwap) return;
+    const t = setTimeout(() => setLastSwap(null), 8000);
+    return () => clearTimeout(t);
+  }, [lastSwap]);
+
+  const openSwap = (meal: PlannedMeal, cheaperOnly: boolean) => {
+    setMenuMealId(null);
+    setSwapQuery('');
+    setSwapChips([]);
+    setReplaceModalMeal({ meal, cheaperOnly });
+  };
+
+  const undoSwap = async () => {
+    if (!lastSwap) return;
+    setUndoing(true);
+    try {
+      await replacePlannedMeal(lastSwap.mealId, lastSwap.from);
+      setLastSwap(null);
+    } catch {
+      setLastSwap(null);
+      setCookNotice("We couldn't undo that swap. Use Swap on the meal to change it back.");
+      setTimeout(() => setCookNotice(null), 5000);
+    } finally {
+      setUndoing(false);
+    }
+  };
 
   const days = useMemo(() => {
     if (!activePlan) return [];
@@ -129,6 +167,11 @@ export const MealsPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- SAMPLE_MEAL_TEMPLATES changes with catalogVersion
   }, [replaceModalMeal, activePlan, marketPrices, catalogVersion, healthConditions, foodRules, sameDayNames]);
 
+  const shownAlternatives = useMemo(
+    () => filterSwapOptions(alternatives, swapQuery, swapChips),
+    [alternatives, swapQuery, swapChips]
+  );
+
   const manualCandidates = useMemo(() => {
     const compatible = activePlan
       ? SAMPLE_MEAL_TEMPLATES.filter((t) =>
@@ -145,8 +188,8 @@ export const MealsPage: React.FC = () => {
   if (!activePlan) {
     return (
       <div className="ck-panel rounded-3xl p-10 text-center space-y-4 max-w-xl mx-auto mt-6">
-        <p className="text-xs font-semibold text-[var(--ck-primary)]">Culinary Menu</p>
-        <h1 className="font-editorial text-3xl font-bold">No meal timetable yet</h1>
+        <p className="text-xs font-semibold text-[var(--ck-primary)]">Meals</p>
+        <h1 className="font-editorial text-3xl font-bold">No meals yet</h1>
         <p className="text-sm text-[var(--ck-text-muted)] max-w-md mx-auto leading-relaxed">
           Your meals show here once a plan is saved. The planner shows each day's meals as you set your budget, and
           they move here when you press Save plan.
@@ -260,7 +303,7 @@ export const MealsPage: React.FC = () => {
               disabled={cookingId === meal.id}
               onClick={() => void toggleCooked(meal)}
               aria-pressed={Boolean(meal.cookedAt)}
-              className={`w-full px-3 py-2 rounded-xl text-xs font-semibold min-h-[40px] inline-flex items-center justify-center gap-1.5 disabled:opacity-60 ${
+              className={`w-full px-3 py-2 rounded-xl text-sm font-semibold min-h-[44px] inline-flex items-center justify-center gap-1.5 disabled:opacity-60 ${
                 meal.cookedAt
                   ? 'bg-[var(--ck-success-bg)] text-[var(--ck-success-text)] border border-[var(--ck-primary)]'
                   : 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)]'
@@ -277,13 +320,14 @@ export const MealsPage: React.FC = () => {
                     : 'Mark as cooked'}
               </span>
             </button>
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between text-sm">
               <span className="text-[var(--ck-text-muted)]">Servings</span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => void updateMealServings(meal.id, meal.servings - 1)}
-                  className="w-8 h-8 rounded-lg border border-[var(--ck-border)] bg-[var(--ck-bg)] font-bold"
+                  aria-label={`One serving fewer of ${meal.name}`}
+                  className="w-11 h-11 rounded-lg border border-[var(--ck-border)] bg-[var(--ck-bg)] font-bold text-base"
                 >
                   −
                 </button>
@@ -291,44 +335,73 @@ export const MealsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void updateMealServings(meal.id, meal.servings + 1)}
-                  className="w-8 h-8 rounded-lg border border-[var(--ck-border)] bg-[var(--ck-bg)] font-bold"
+                  aria-label={`One serving more of ${meal.name}`}
+                  className="w-11 h-11 rounded-lg border border-[var(--ck-border)] bg-[var(--ck-bg)] font-bold text-base"
                 >
                   +
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="flex items-stretch gap-1.5">
               <button
                 type="button"
                 onClick={() => setDetailMeal(meal)}
-                className="px-2.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] text-xs font-semibold min-h-[38px] hover:bg-[var(--ck-surface-alt)]"
+                className="flex-1 px-2.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] text-sm font-semibold min-h-[44px] hover:bg-[var(--ck-surface-alt)]"
               >
                 Recipe
               </button>
               <button
                 type="button"
-                onClick={() => setReplaceModalMeal({ meal, cheaperOnly: false })}
-                className="px-2.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] text-xs font-semibold min-h-[38px] hover:bg-[var(--ck-surface-alt)]"
+                onClick={() => openSwap(meal, false)}
+                className="flex-1 px-2.5 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] text-sm font-semibold min-h-[44px] hover:bg-[var(--ck-surface-alt)]"
               >
                 Swap
               </button>
-              <button
-                type="button"
-                onClick={() => setReplaceModalMeal({ meal, cheaperOnly: true })}
-                className="px-2.5 py-2 rounded-xl border border-[var(--ck-primary)] text-[var(--ck-primary)] text-xs font-semibold min-h-[38px] inline-flex items-center justify-center gap-1 hover:bg-[var(--ck-success-bg)]"
-              >
-                <Sparkles className="w-3 h-3" />
-                <span>Cheaper</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void removePlannedMeal(meal.id)}
-                className="px-2.5 py-2 rounded-xl border border-[var(--ck-border)] text-[var(--ck-danger)] text-xs font-semibold min-h-[38px] inline-flex items-center justify-center gap-1 hover:bg-[var(--ck-danger-bg)]"
-              >
-                <Trash2 className="w-3 h-3" />
-                <span>Remove</span>
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuMealId((id) => (id === meal.id ? null : meal.id))}
+                  aria-label={`More for ${meal.name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menuMealId === meal.id}
+                  className="w-11 h-11 inline-flex items-center justify-center rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] hover:bg-[var(--ck-surface-alt)]"
+                >
+                  <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+                </button>
+                {menuMealId === meal.id && (
+                  <div
+                    role="menu"
+                    aria-label={`More for ${meal.name}`}
+                    className="absolute right-0 bottom-full mb-1.5 z-20 w-48 ck-panel rounded-xl shadow-lg p-1"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setMenuMealId(null);
+                    }}
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openSwap(meal, true)}
+                      className="w-full text-left px-3 rounded-lg text-sm font-semibold min-h-[44px] inline-flex items-center gap-2 text-[var(--ck-primary)] hover:bg-[var(--ck-success-bg)]"
+                    >
+                      <Sparkles className="w-4 h-4" aria-hidden="true" />
+                      <span>Find a cheaper dish</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuMealId(null);
+                        void removePlannedMeal(meal.id);
+                      }}
+                      className="w-full text-left px-3 rounded-lg text-sm font-semibold min-h-[44px] inline-flex items-center gap-2 text-[var(--ck-danger)] hover:bg-[var(--ck-danger-bg)]"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      <span>Remove from plan</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -340,8 +413,8 @@ export const MealsPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="font-editorial text-2xl sm:text-3xl font-bold">Culinary Timetable</h1>
-          <p className="text-xs font-medium text-[var(--ck-text-muted)] mt-1">Swaps update your grocery list for you.</p>
+          <h1 className="font-editorial text-2xl sm:text-3xl font-bold">Your meals</h1>
+          <p className="text-sm font-medium text-[var(--ck-text-muted)] mt-1">Swaps update your grocery list for you.</p>
           <details className="mt-1 text-xs text-[var(--ck-text-muted)]">
             <summary className="cursor-pointer font-semibold text-[var(--ck-primary)]">How swaps and regenerating work</summary>
             <p className="mt-1 leading-relaxed max-w-prose">
@@ -548,7 +621,7 @@ export const MealsPage: React.FC = () => {
                 type="button"
                 onClick={closeSwapModal}
                 disabled={Boolean(swappingId)}
-                className="px-3 py-1.5 rounded-xl border border-[var(--ck-border)] text-xs font-semibold disabled:opacity-50"
+                className="px-3.5 rounded-xl border border-[var(--ck-border)] text-sm font-semibold min-h-[44px] disabled:opacity-50"
               >
                 Close
               </button>
@@ -564,7 +637,53 @@ export const MealsPage: React.FC = () => {
             )}
 
             <div className="space-y-2.5">
-              {alternatives.map(({ template, estMin, estMax }) => (
+              <label className="relative block">
+                <span className="sr-only">Search dishes</span>
+                <Search
+                  className="w-4 h-4 text-[var(--ck-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={swapQuery}
+                  onChange={(e) => setSwapQuery(e.target.value)}
+                  placeholder="Search dishes"
+                  className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] pl-10 pr-3 text-sm min-h-[44px]"
+                />
+              </label>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Narrow the dishes">
+                {SWAP_CHIPS.map((chip) => {
+                  const on = swapChips.includes(chip.id);
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() =>
+                        setSwapChips((cur) => (on ? cur.filter((c) => c !== chip.id) : [...cur, chip.id]))
+                      }
+                      className={`px-3.5 rounded-full border text-sm font-semibold min-h-[44px] ${
+                        on
+                          ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]'
+                          : 'bg-[var(--ck-surface)] border-[var(--ck-border)]'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {shownAlternatives.length === 0 && (
+                <p className="text-sm text-[var(--ck-text-muted)] p-3">
+                  {alternatives.length === 0
+                    ? 'No other dishes fit this meal with your food rules.'
+                    : 'No dishes match. Clear the search or a chip to see more.'}
+                </p>
+              )}
+              {shownAlternatives.map(({ template, estMin, estMax }) => (
                 <button
                   key={template.id}
                   type="button"
@@ -573,9 +692,16 @@ export const MealsPage: React.FC = () => {
                   onClick={async () => {
                     setSwapError(null);
                     setSwappingId(template.id);
+                    const swapped = replaceModalMeal.meal;
+                    const previous = recipeForMeal(swapped);
                     try {
-                      await replacePlannedMeal(replaceModalMeal.meal.id, template);
+                      await replacePlannedMeal(swapped.id, template);
                       setReplaceModalMeal(null);
+                      setLastSwap(
+                        previous
+                          ? { mealId: swapped.id, from: previous, fromName: swapped.name, toName: template.name }
+                          : null
+                      );
                     } catch {
                       setSwapError(
                         "We couldn't save that swap, so your plan and grocery list are unchanged. Check your connection and try again."
@@ -647,6 +773,25 @@ export const MealsPage: React.FC = () => {
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {lastSwap && (
+        <div
+          role="status"
+          className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-6 z-50 mx-auto max-w-md ck-panel rounded-2xl shadow-xl px-4 py-2 flex items-center justify-between gap-3"
+        >
+          <p className="text-sm">
+            Swapped {lastSwap.fromName} for {lastSwap.toName}.
+          </p>
+          <button
+            type="button"
+            disabled={undoing}
+            onClick={() => void undoSwap()}
+            className="px-3.5 rounded-xl text-sm font-bold text-[var(--ck-primary)] min-h-[44px] shrink-0 disabled:opacity-60"
+          >
+            Undo
+          </button>
         </div>
       )}
     </div>

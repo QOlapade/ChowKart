@@ -49,7 +49,7 @@ test('Chowie past chats fold away on phones and Meals opens on the title', () =>
   const chowie = read('src/pages/ChowiePage.tsx');
   assert.match(chowie, /historyOpen \? 'block' : 'hidden'\} lg:block/);
   const meals = read('src/pages/MealsPage.tsx');
-  const title = meals.indexOf('Culinary Timetable</h1>');
+  const title = meals.indexOf('Your meals</h1>');
   const longNote = meals.indexOf('Every swap updates your grocery ledger');
   assert.ok(title > 0 && longNote > title, 'title comes before the long note');
   assert.match(meals, /How swaps and regenerating work<\/summary>/);
