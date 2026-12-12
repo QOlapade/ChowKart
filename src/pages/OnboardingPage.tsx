@@ -149,9 +149,15 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const [customPantryInput, setCustomPantryInput] = useState('');
   const [hexDraft, setHexDraft] = useState(customColor);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const toggleItem = (list: string[], setter: (v: string[]) => void, val: string) => {
-    setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
+  // Functional update: fast taps each see the latest list, so none is lost.
+  const toggleItem = (
+    _list: string[],
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+    val: string
+  ) => {
+    setter((prev) => (prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]));
   };
 
   const toggleWeekday = (day: string) => {
@@ -175,9 +181,9 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const handleAddCustomPantry = () => {
     const trimmed = customPantryInput.trim();
     if (!trimmed) return;
-    if (!pantryItems.some((p) => p.toLowerCase() === trimmed.toLowerCase())) {
-      setPantryItems((prev) => [...prev, trimmed]);
-    }
+    setPantryItems((prev) =>
+      prev.some((p) => p.toLowerCase() === trimmed.toLowerCase()) ? prev : [...prev, trimmed]
+    );
     setCustomPantryInput('');
   };
 
@@ -187,6 +193,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       await saveUserProfile({
         fullName: fullName.trim() || 'ChowKart Shopper',
@@ -212,6 +219,13 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         onboardingCompleted: true,
       });
       navigate('/planner');
+    } catch (err) {
+      // Keep everything they picked on screen and say so, rather than failing silently.
+      setSaveError(
+        err instanceof Error && err.message
+          ? err.message
+          : "We couldn't save your setup. Your choices are still here, so please try again."
+      );
     } finally {
       setSaving(false);
     }
@@ -828,6 +842,11 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
+                {saveError && (
+                  <p role="alert" className="text-sm font-semibold text-[var(--ck-danger)]">
+                    {saveError}
+                  </p>
+                )}
               </div>
             )}
           </div>

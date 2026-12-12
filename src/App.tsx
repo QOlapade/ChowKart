@@ -98,9 +98,11 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 };
 
 const OnboardingRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isGuest, authReady, profileLoading } = useAuth();
+  const { user, isGuest, authReady, profileLoading, profile } = useAuth();
   if (!authReady && !isGuest) return <FullScreenLoader />;
-  if (user && profileLoading) return <FullScreenLoader />;
+  // Only block before the first profile load. Swapping in a loader on a later
+  // reload unmounted the form and wiped the pantry ticks the user had made.
+  if (user && profileLoading && !profile) return <FullScreenLoader />;
   if (!user && !isGuest) return <Navigate to="/welcome" replace />;
   return <Suspense fallback={<FullScreenLoader />}>{children}</Suspense>;
 };

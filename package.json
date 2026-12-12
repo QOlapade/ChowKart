@@ -29,6 +29,7 @@
     "test:support": "tsx --test tests/support.test.ts tests/supportNotify.test.ts",
     "test:chowietyping": "tsx --test tests/chowieTyping.test.ts",
     "test:variety": "tsx --test tests/planVariety.test.ts",
+    "test:pantry": "tsx --test tests/pantryMatch.test.ts",
     "test:listedits": "tsx --test tests/groceryEdits.test.ts",
     "test:marketsplit": "tsx --test tests/marketSplit.test.ts",
     "test:mealimage": "tsx --test tests/mealImage.test.ts",
