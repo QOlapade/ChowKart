@@ -140,6 +140,8 @@ test('swallows (eba, semo, amala, fufu…) only at lunch, so never two heavy mea
     for (const input of [{ ...base, totalBudget: 18000 }, { ...base, totalBudget: 60000 }, { ...base, totalBudget: 120000 }, { ...base, totalBudget: 30000, cookingStyle: 'batch' as const }]) {
       const r = generatePlan(input, undefined, 'p');
       for (const m of r.meals) {
+        // A pot-mode leftover has no recipe of its own; its pot is checked at its own slot.
+        if (!m.recipeId && m.name.startsWith('Leftover: ')) continue;
         const tpl = SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId)!;
         if (isSwallowMeal(tpl)) {
           assert.equal(m.period, 'Lunch', `₦${input.totalBudget}: ${m.name} at ${m.period}`);

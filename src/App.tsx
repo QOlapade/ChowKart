@@ -254,6 +254,9 @@ export default function App() {
                           </ProtectedRoute>
                         }
                       />
+                      {/* Short addresses people type or remember for the one pantry page */}
+                      <Route path="/stock" element={<Navigate to="/kitchen-stock" replace />} />
+                      <Route path="/pantry" element={<Navigate to="/kitchen-stock" replace />} />
                       <Route
                         path="/meals"
                         element={

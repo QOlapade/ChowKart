@@ -16,11 +16,12 @@ import { getSupportedUnitsForItem, usePlan } from '../context/PlanContext';
 import { useStock } from '../context/StockContext';
 import { todayISO } from '../lib/kitchenStock';
 import { listCoverage } from '../lib/listNeeds';
+import { listSpend } from '../lib/listSpend';
 import { CheaperSwapsCard } from '../components/BalancedEating';
 import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
-import { formatNaira, formatQty, formatUnit, qtyStep, recalculateGroceryTotals } from '../lib/plannerEngine';
+import { formatNaira, formatQty, formatUnit, lookupItemPrice, qtyStep, recalculateGroceryTotals } from '../lib/plannerEngine';
 import type { GroceryCategory, GroceryItem } from '../types/chowkart';
 
 const CATEGORIES: Array<'All' | GroceryCategory> = [
@@ -48,6 +49,7 @@ export const GroceryListPage: React.FC = () => {
     toggleMarketPurchase,
     meals,
     planNotice,
+    marketPrices,
   } = usePlan();
   const { stock } = useStock();
   const coverage = useMemo(
@@ -82,6 +84,40 @@ export const GroceryListPage: React.FC = () => {
     if (!activePlan) return null;
     return recalculateGroceryTotals(groceryItems, activePlan.totalBudget);
   }, [activePlan, groceryItems]);
+  const spend = useMemo(
+    () => (activePlan ? listSpend(groceryItems, activePlan.totalBudget) : null),
+    [activePlan, groceryItems]
+  );
+
+  // A food ChowKart knows fills in its usual unit, category and this market's price.
+  const catalogFood = (name: string) => {
+    const key = name.trim().toLowerCase();
+    return key ? FOOD_CATALOG.find((f) => f.name.toLowerCase() === key || f.localAliases.some((a) => a.toLowerCase() === key)) : undefined;
+  };
+  const fillCustomPrice = (foodName: string, unit: string) => {
+    if (!activePlan) return;
+    const price = lookupItemPrice(foodName, activePlan.marketId, unit, marketPrices);
+    customPriceMin.reset(price.unitPriceMin);
+    customPriceMax.reset(Math.max(price.unitPriceMin, price.unitPriceMax));
+  };
+  const handleCustomNameChange = (name: string) => {
+    setCustomName(name);
+    const food = catalogFood(name);
+    if (!food) return;
+    setCustomCategory(food.category);
+    setCustomUnit(food.defaultUnit);
+    fillCustomPrice(food.name, food.defaultUnit);
+  };
+  const handleCustomUnitChange = (unit: string) => {
+    setCustomUnit(unit);
+    const food = catalogFood(customName);
+    if (food) fillCustomPrice(food.name, unit);
+  };
+  // How far over the budget the list would go with this item added, at the top of its price range.
+  const customOverBudget =
+    activePlan && totals && customQty.value && customPriceMax.value
+      ? totals.estimatedMaxTotal + Math.round(customQty.value * customPriceMax.value) - activePlan.totalBudget
+      : 0;
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -308,6 +344,54 @@ export const GroceryListPage: React.FC = () => {
       <section className="ck-panel rounded-3xl overflow-hidden">
         <div className="ck-woven-rule" />
         <div className="p-5 sm:p-6 space-y-5">
+          {spend && (
+            <div className="space-y-2" aria-live="polite">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-[var(--ck-text-muted)]">Spent</p>
+                  <p className="font-mono-num text-xl font-bold mt-1">
+                    {formatNaira(spend.spent)}{' '}
+                    <span className="text-sm font-medium text-[var(--ck-text-muted)]">of {formatNaira(activePlan.totalBudget)}</span>
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-medium text-[var(--ck-text-muted)]">Cash left</p>
+                  <p
+                    className="font-mono-num text-xl font-bold mt-1"
+                    style={{ color: spend.cashLeft < 0 ? 'var(--ck-danger)' : 'var(--ck-primary)' }}
+                  >
+                    {formatNaira(spend.cashLeft)}
+                  </p>
+                </div>
+              </div>
+              <div
+                className="h-3 w-full rounded-full bg-[var(--ck-border)] overflow-hidden flex"
+                role="img"
+                aria-label={`Spent ${formatNaira(spend.spent)} of ${formatNaira(activePlan.totalBudget)}; ${formatNaira(spend.toBuyMin)} to ${formatNaira(spend.toBuyMax)} still to buy`}
+              >
+                <div className="h-full bg-[var(--ck-primary)]" style={{ width: `${spend.spentPct}%` }} />
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${spend.toBuyPct}%`,
+                    backgroundColor: spend.overBy > 0 ? 'var(--ck-danger)' : 'var(--ck-primary)',
+                    opacity: 0.35,
+                  }}
+                />
+              </div>
+              <p className="text-xs text-[var(--ck-text-muted)]">
+                {spend.toBuyMax > 0
+                  ? `Still to buy: ${formatNaira(spend.toBuyMin)}–${formatNaira(spend.toBuyMax)}.`
+                  : 'Everything on the list is bought.'}
+                {spend.overBy > 0 && (
+                  <span className="text-[var(--ck-danger)] font-medium">
+                    {' '}At the top of the price range you could go {formatNaira(spend.overBy)} over budget.
+                  </span>
+                )}
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--ck-border)]">
             <div className="pt-2 lg:pt-0">
               <p className="text-xs font-medium text-[var(--ck-text-muted)]">Total Budget</p>
@@ -627,7 +711,7 @@ export const GroceryListPage: React.FC = () => {
                 type="text"
                 required
                 value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
+                onChange={(e) => handleCustomNameChange(e.target.value)}
                 placeholder="e.g. Locust Beans (Iru)"
                 list="nigerian-food-suggestions"
                 className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3.5 py-2.5 text-sm min-h-[44px]"
@@ -658,10 +742,12 @@ export const GroceryListPage: React.FC = () => {
                 <label className="block text-xs font-semibold mb-1">Unit</label>
                 <select
                   value={customUnit}
-                  onChange={(e) => setCustomUnit(e.target.value)}
+                  onChange={(e) => handleCustomUnitChange(e.target.value)}
                   className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-3 py-2 text-sm min-h-[42px]"
                 >
-                  {['derica', 'mudu', 'paint rubber', 'bunch', 'tuber', 'pieces', 'cups', 'sachet', 'bottle', 'kg', 'grams', 'litre', 'bag', 'half bag', 'keg', 'crate'].map(
+                  {Array.from(
+                    new Set([customUnit, ...(catalogFood(customName)?.supportedUnits ?? []), 'derica', 'mudu', 'paint rubber', 'bunch', 'tuber', 'pieces', 'cups', 'sachet', 'bottle', 'kg', 'grams', 'litre', 'bag', 'half bag', 'keg', 'crate'])
+                  ).map(
                     (u) => (
                       <option key={u} value={u}>
                         {u}
@@ -698,6 +784,13 @@ export const GroceryListPage: React.FC = () => {
                 />
               </div>
             </div>
+
+            {customOverBudget > 0 && activePlan && (
+              <p role="status" className="rounded-xl border border-[var(--ck-danger)] p-3 text-xs font-medium text-[var(--ck-danger)]">
+                Adding this could take your list to {formatNaira(activePlan.totalBudget + customOverBudget)}, which is{' '}
+                {formatNaira(customOverBudget)} over your {formatNaira(activePlan.totalBudget)} budget. You can still add it.
+              </p>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button
