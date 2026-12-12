@@ -59,6 +59,7 @@ import { useAuth } from './AuthContext';
 import { useCatalog } from './CatalogContext';
 import { savedHealthConditions } from '../lib/healthConditions';
 import { recipeIndex } from '../lib/listNeeds';
+import { summariseListSync, type ListSyncSummary } from '../lib/listSync';
 import { recipeForMeal } from '../lib/catalog';
 import { currentFoodRules } from '../lib/dietarySafety';
 import { isMissingPlanChoiceColumn, withoutPlanChoices } from '../lib/planChoices';
@@ -194,6 +195,8 @@ interface PlanContextValue {
   addManualMeal: (dayIndex: number, dayLabel: string, period: PlannedMeal['period'], template: MealTemplate) => Promise<void>;
   regenerateDayMeals: (dayIndex: number) => Promise<void>;
   regenerateEntirePlan: (overrides?: Partial<Omit<PlannerInput, 'userId'>>) => Promise<void>;
+  /** Rebuilds the active list against today's kitchen stock and the staples you always have. */
+  syncListWithStock: () => Promise<ListSyncSummary | null>;
   refreshMarketsAndPrices: () => Promise<void>;
 }
 
@@ -1138,7 +1141,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const syncMealsAndGroceries = useCallback(
-    async (plan: Plan, nextMeals: PlannedMeal[]) => {
+    async (plan: Plan, nextMeals: PlannedMeal[]): Promise<GroceryItem[]> => {
       const acctTicket = planGuardRef.current.captureAccount();
       const previousMeals = meals;
       const previousItems = groceryItems;
@@ -1201,9 +1204,25 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         throw err;
       }
+      return nextItems;
     },
     [catalogLoaded, groceryItems, isGuest, isOnline, marketPrices, meals, persistPlanTotals, plannerStock, user]
   );
+
+  // One pantry: the staples you always have (profile) plus today's kitchen stock
+  // decide what the active list still needs. The plan keeps a copy of the staples,
+  // so it is brought up to date first, then the list is rebuilt from the same meals.
+  const syncListWithStock = useCallback(async (): Promise<ListSyncSummary | null> => {
+    if (!activePlan) return null;
+    const pantryItems = profile?.pantryItems ?? activePlan.pantryItems ?? [];
+    const plan: Plan = { ...activePlan, pantryItems };
+    const before = groceryItems;
+    if (!isGuest && user && isOnline) {
+      await dbUpdate('plans', { id: plan.id, user_id: user.uid }, { pantryItems });
+    }
+    const after = await syncMealsAndGroceries(plan, meals);
+    return summariseListSync(before, after);
+  }, [activePlan, groceryItems, isGuest, isOnline, meals, profile, syncMealsAndGroceries, user]);
 
   const replacePlannedMeal = useCallback(
     async (mealId: string, template: MealTemplate) => {
@@ -1380,6 +1399,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addManualMeal,
         regenerateDayMeals,
         regenerateEntirePlan,
+        syncListWithStock,
         refreshMarketsAndPrices,
       }}
     >

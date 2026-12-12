@@ -1,10 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, LocateFixed, LogOut, Palette, Plus, Sparkles, Tag, Trash2 } from 'lucide-react';
+import { Check, LocateFixed, LogOut, Palette, Sparkles, Tag, Trash2 } from 'lucide-react';
 import {
   CHOWKART_THEMES,
   LUXURY_JEWEL_PRESETS,
-  NIGERIAN_PANTRY_STAPLES,
   NIGERIAN_STATES,
 } from '../data/nigerianCatalog';
 import { AllergyPicker } from '../components/AllergyPicker';
@@ -87,7 +86,7 @@ export const ProfileSettingsPage: React.FC = () => {
 };
 
 const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
-  const { user, isGuest, saveUserProfile, logout, deleteAccount } = useAuth();
+  const { user, profile, isGuest, saveUserProfile, logout, deleteAccount } = useAuth();
   const { theme, customColor, setTheme, setCustomTheme } = useTheme();
   const { plans, activePlan, setActivePlanId } = usePlan();
   const navigate = useNavigate();
@@ -145,8 +144,6 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const [healthConditions, setHealthConditions] = useState<string[]>(seed.healthConditions);
   const [homeCuisines, setHomeCuisines] = useState<string[]>(seed.homeCuisines);
   const [includeHomeCuisines, setIncludeHomeCuisines] = useState(seed.includeHomeCuisines);
-  const [pantryItems, setPantryItems] = useState<string[]>(seed.pantryItems);
-  const [customPantryInput, setCustomPantryInput] = useState('');
   const [hexDraft, setHexDraft] = useState(customColor);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -170,10 +167,6 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
     setSavedMsg(`Custom glossy universe (${norm}) saved to your profile.`);
   };
 
-  const toggleArr = (setter: React.Dispatch<React.SetStateAction<string[]>>, val: string) => {
-    setter((prev) => (prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]));
-  };
-
   const toggleWeekday = (day: string) => {
     let next: string[];
     if (selectedDays.includes(day)) {
@@ -190,15 +183,6 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
   const handleRhythmChange = (nextDays: number) => {
     setDurationDays(nextDays);
     setSelectedDays(dayLabelsFor(nextDays, nextDays <= 7 ? selectedDays : undefined));
-  };
-
-  const handleAddPantry = () => {
-    const trimmed = customPantryInput.trim();
-    if (!trimmed) return;
-    if (!pantryItems.some((p) => p.toLowerCase() === trimmed.toLowerCase())) {
-      setPantryItems((prev) => [...prev, trimmed]);
-    }
-    setCustomPantryInput('');
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -229,12 +213,11 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         healthConditions,
         homeCuisines,
         includeHomeCuisines: includeHomeCuisines && homeCuisines.length > 0,
-        pantryItems,
       });
       setSavedMsg(
         isGuest
           ? 'Updated preview settings. Sign up with email to save history permanently.'
-          : 'Profile, pantry & location preferences saved to your account.'
+          : 'Profile and location preferences saved to your account.'
       );
     } finally {
       setSaving(false);
@@ -472,44 +455,18 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
           </div>
         )}
 
-        <div className="space-y-2.5 pt-2 border-t border-[var(--ck-border)]">
-          <p className="text-xs font-semibold">Saved Kitchen Pantry</p>
-          <div className="flex flex-wrap gap-2">
-            {Array.from(new Set([...NIGERIAN_PANTRY_STAPLES, ...pantryItems])).map((item) => {
-              const active = pantryItems.includes(item);
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => toggleArr(setPantryItems, item)}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-medium min-h-[38px] ${
-                    active
-                      ? 'bg-[var(--ck-success-bg)] border-[var(--ck-primary)] text-[var(--ck-success-text)] font-semibold'
-                      : 'border-[var(--ck-border)] bg-[var(--ck-surface)]'
-                  }`}
-                >
-                  {item.split('(')[0].trim()}
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex gap-2 max-w-md pt-1">
-            <input
-              type="text"
-              value={customPantryInput}
-              onChange={(e) => setCustomPantryInput(e.target.value)}
-              placeholder="Add custom pantry staple…"
-              className="flex-1 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3 py-2 text-xs min-h-[38px]"
-            />
-            <button
-              type="button"
-              onClick={handleAddPantry}
-              className="px-3 py-1.5 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] text-xs font-semibold inline-flex items-center gap-1 min-h-[38px]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add</span>
-            </button>
-          </div>
+        <div className="space-y-1 pt-2 border-t border-[var(--ck-border)]">
+          <p className="text-xs font-semibold">Staples you always have</p>
+          <p className="text-xs text-[var(--ck-text-muted)]">
+            {(profile?.pantryItems || []).length === 0
+              ? 'None yet.'
+              : `${(profile?.pantryItems || []).length} saved.`}{' '}
+            Edit them with your stock amounts in{' '}
+            <Link to="/kitchen-stock" className="underline font-semibold text-[var(--ck-primary)]">
+              Kitchen Stock
+            </Link>
+            , so there is one pantry for plans and your list.
+          </p>
         </div>
 
         <div>

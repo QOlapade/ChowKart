@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Bell, ChevronDown, Minus, Package, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bell, ChevronDown, Minus, Package, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { DEFAULT_MARKET_ID, FOOD_CATALOG } from '../data/nigerianCatalog';
+import { AlwaysHavePicker } from '../components/AlwaysHavePicker';
 import { CookFromStock } from '../components/CookFromStock.js';
 import { BlurCommitFigureInput, FigureInput } from '../components/FigureInput.js';
 import { useAuth } from '../context/AuthContext.js';
@@ -12,6 +13,7 @@ import { useFigureInput } from '../hooks/useFigureInput.js';
 import { clampStockQuantity, FIGURE_LIMITS } from '../lib/figureInput.js';
 import { formatNaira, formatQtyUnit, formatUnit } from '../lib/plannerEngine.js';
 import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
+import { listSyncMessage } from '../lib/listSync';
 import {
   batchStatus,
   canonicalItemName,
@@ -58,7 +60,7 @@ const input =
 
 export const KitchenStockPage: React.FC = () => {
   const { profile } = useAuth();
-  const { marketPrices } = usePlan();
+  const { marketPrices, activePlan, syncListWithStock } = usePlan();
   const { stock, groups, loading, addStock, updateStock, removeStock } = useStock();
   const { version: catalogVersion } = useCatalog();
   const cookFromStock = useMemo(
@@ -84,6 +86,10 @@ export const KitchenStockPage: React.FC = () => {
   const [filter, setFilter] = useState<'all' | 'attention'>('all');
   const [open, setOpen] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  // Set when stock or staples change here, so the sync button can say the list is behind.
+  const [listStale, setListStale] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNote, setSyncNote] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   // Add form
   const [name, setName] = useState('');
@@ -124,10 +130,28 @@ export const KitchenStockPage: React.FC = () => {
     try {
       await fn();
       if (okText) flash('ok', okText);
+      setListStale(true);
       return true;
     } catch (err) {
       flash('error', err instanceof Error ? `Could not save: ${err.message}` : 'Could not save. Please try again.');
       return false;
+    }
+  };
+
+  const handleSyncList = async () => {
+    setSyncing(true);
+    setSyncNote(null);
+    try {
+      const summary = await syncListWithStock();
+      if (summary) setSyncNote({ kind: 'ok', text: listSyncMessage(summary) });
+      setListStale(false);
+    } catch (err) {
+      setSyncNote({
+        kind: 'error',
+        text: err instanceof Error ? `Could not update the list: ${err.message}` : 'Could not update the list. Please try again.',
+      });
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -187,6 +211,48 @@ export const KitchenStockPage: React.FC = () => {
           )}
         </div>
       </header>
+
+      {activePlan && (
+        <section
+          aria-labelledby="sync-list-heading"
+          className={`ck-panel rounded-3xl p-5 space-y-3 ${listStale ? 'border border-[var(--ck-accent)]' : ''}`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 id="sync-list-heading" className="font-editorial font-bold text-lg">
+                Sync stock to list
+              </h2>
+              <p className="text-xs text-[var(--ck-text-muted)] mt-1 max-w-xl">
+                {listStale
+                  ? 'Your stock changed. Sync it so your grocery list stops buying what you already have.'
+                  : 'Takes what you have here and your always-have staples off your current grocery list, and puts back anything you have run out of.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleSyncList()}
+              disabled={syncing}
+              className="ck-btn-lift inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-sm font-semibold min-h-[44px] disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Syncing…' : 'Sync stock to list'}
+            </button>
+          </div>
+          {syncNote && (
+            <p
+              role={syncNote.kind === 'error' ? 'alert' : 'status'}
+              className={`text-xs font-medium ${syncNote.kind === 'error' ? 'text-[var(--ck-danger)]' : 'text-[var(--ck-primary)]'}`}
+            >
+              {syncNote.text}{' '}
+              {syncNote.kind === 'ok' && (
+                <Link to="/grocery-list" className="underline font-semibold">
+                  Open the list
+                </Link>
+              )}
+            </p>
+          )}
+        </section>
+      )}
 
       <CookFromStock result={cookFromStock} budgetLabel={stockBudgetLabel} onStockPage stockLoading={loading} />
 
@@ -394,16 +460,18 @@ export const KitchenStockPage: React.FC = () => {
         </ul>
       )}
 
-      {staples.length > 0 && filter === 'all' && (
-        <section className="space-y-2">
-          <h2 className="text-xs font-semibold text-[var(--ck-text-muted)]">Staples you always keep ({staples.length})</h2>
-          <ul className="flex flex-wrap gap-2">
-            {staples.map((item) => (
-              <li key={item} className="px-3 py-1.5 rounded-xl border border-[var(--ck-border)] text-xs">
-                {item.split('(')[0].trim()}
-              </li>
-            ))}
-          </ul>
+      {filter === 'all' && (
+        <section aria-labelledby="always-have-heading" className="ck-panel rounded-3xl p-5 space-y-3">
+          <div>
+            <h2 id="always-have-heading" className="font-editorial font-bold text-lg">
+              Staples you always have
+            </h2>
+            <p className="text-xs text-[var(--ck-text-muted)] mt-1 max-w-xl">
+              Things you keep topped up without counting, like salt and seasoning. Plans and your grocery list leave them out.
+              {staples.length > 0 && ` ${staples.length} of them aren't counted in the stock above.`}
+            </p>
+          </div>
+          <AlwaysHavePicker onChanged={() => setListStale(true)} />
         </section>
       )}
 

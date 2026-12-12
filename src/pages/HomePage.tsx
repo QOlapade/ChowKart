@@ -1,9 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   CalendarDays,
-  Check,
   ListChecks,
   MessageCircle,
   PackageCheck,
@@ -12,7 +11,7 @@ import {
   Store,
   UtensilsCrossed,
 } from 'lucide-react';
-import { NIGERIAN_BUDGET_TIPS, NIGERIAN_PANTRY_STAPLES } from '../data/nigerianCatalog';
+import { NIGERIAN_BUDGET_TIPS } from '../data/nigerianCatalog';
 import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../context/PlanContext';
 import { StockAlerts } from '../components/StockAlerts';
@@ -21,13 +20,16 @@ import { mealImagePath } from '../lib/mealImage';
 import { formatDayCount } from '../lib/planningDays.js';
 
 export const HomePage: React.FC = () => {
-  const { profile, isGuest, saveUserProfile } = useAuth();
+  const { profile } = useAuth();
   const { activePlan, plans, groceryItems, meals, loadingPlan } = usePlan();
-  const [newPantryItem, setNewPantryItem] = useState('');
-  const [pantryNotice, setPantryNotice] = useState<string | null>(null);
 
   const firstName = profile?.fullName?.split(' ')[0] || 'there';
   const pantryItems = profile?.pantryItems || [];
+  const pantrySummary = (() => {
+    const shown = pantryItems.slice(0, 4).map((p) => p.split('(')[0].trim());
+    const rest = pantryItems.length - shown.length;
+    return rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', ');
+  })();
 
   const totals = useMemo(() => {
     if (!activePlan) return null;
@@ -50,34 +52,6 @@ export const HomePage: React.FC = () => {
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDashOffset = ringCircumference - (allocationPct / 100) * ringCircumference;
 
-  const togglePantryItem = async (item: string) => {
-    const next = pantryItems.includes(item)
-      ? pantryItems.filter((p) => p !== item)
-      : [...pantryItems, item];
-    await saveUserProfile({ pantryItems: next });
-    setPantryNotice(
-      isGuest
-        ? 'Updated in session preview. Sign up with email to save pantry permanently.'
-        : 'Saved to your account pantry.'
-    );
-    setTimeout(() => setPantryNotice(null), 3500);
-  };
-
-  const handleAddPantry = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newPantryItem.trim();
-    if (!trimmed) return;
-    if (!pantryItems.some((p) => p.toLowerCase() === trimmed.toLowerCase())) {
-      await saveUserProfile({ pantryItems: [...pantryItems, trimmed] });
-      setPantryNotice(
-        isGuest
-          ? 'Added to session preview. Sign up with email to save permanently.'
-          : `${trimmed} saved to your kitchen pantry.`
-      );
-      setTimeout(() => setPantryNotice(null), 3500);
-    }
-    setNewPantryItem('');
-  };
 
   return (
     <div className="space-y-8">
@@ -317,72 +291,32 @@ export const HomePage: React.FC = () => {
         </section>
       )}
 
-      {/* Living Kitchen Pantry Card */}
-      <section className="rounded-[24px] ck-panel p-6 lg:p-7 space-y-4">
+      {/* Pantry summary: staples and stock are edited in one place, Kitchen Stock */}
+      <section className="rounded-[24px] ck-panel p-6 lg:p-7 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[var(--ck-success-bg)] text-[var(--ck-success-text)] flex items-center justify-center shrink-0">
               <PackageCheck className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="font-editorial text-xl font-semibold">Living Kitchen Pantry</h2>
+            <div className="min-w-0">
+              <h2 className="font-editorial text-xl font-semibold">Your pantry</h2>
               <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">
-                {isGuest
-                  ? 'Preview only — sign up with your email to keep your pantry saved across visits.'
-                  : 'Tick or add items already in your cupboard so future plans never double-charge you.'}
+                {pantryItems.length === 0
+                  ? 'No always-have staples yet. Add them in Kitchen Stock so plans stop buying them.'
+                  : `You always have ${pantryItems.length === 1 ? '1 staple' : `${pantryItems.length} staples`}: ${pantrySummary}.`}
+              </p>
+              <p className="text-xs text-[var(--ck-text-muted)] mt-0.5">
+                Staples and amounts now live together in Kitchen Stock, where you can sync them to your list.
               </p>
             </div>
           </div>
-          {isGuest && (
-            <Link
-              to="/register"
-              className="ck-btn-lift px-4 py-2 rounded-xl bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] text-xs font-semibold whitespace-nowrap"
-            >
-              Sign up to save pantry
-            </Link>
-          )}
-        </div>
-
-        {pantryNotice && (
-          <p className="text-xs font-semibold text-[var(--ck-primary)]">{pantryNotice}</p>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          {Array.from(new Set([...NIGERIAN_PANTRY_STAPLES, ...pantryItems])).map((item) => {
-            const active = pantryItems.includes(item);
-            return (
-              <button
-                key={item}
-                type="button"
-                onClick={() => void togglePantryItem(item)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium min-h-[38px] transition-colors ${
-                  active
-                    ? 'bg-[var(--ck-success-bg)] border-[var(--ck-primary)] text-[var(--ck-success-text)] font-semibold'
-                    : 'border-[var(--ck-border)] bg-[var(--ck-surface)] hover:bg-[var(--ck-surface-alt)]'
-                }`}
-              >
-                {active && <Check className="w-3.5 h-3.5" />}
-                <span>{item.split('(')[0].trim()}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <form onSubmit={handleAddPantry} className="flex gap-2 pt-1 max-w-lg">
-          <input
-            type="text"
-            value={newPantryItem}
-            onChange={(e) => setNewPantryItem(e.target.value)}
-            placeholder="Add item already in your kitchen (e.g. Ogbono, Curry, Peak Milk)…"
-            className="flex-1 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-3.5 py-2 text-xs min-h-[40px]"
-          />
-          <button
-            type="submit"
-            className="ck-btn-lift px-4 py-2 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] text-xs font-semibold min-h-[40px]"
+          <Link
+            to="/kitchen-stock"
+            className="ck-btn-lift inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] text-xs font-semibold min-h-[40px]"
           >
-            Add Staple
-          </button>
-        </form>
+            Open Kitchen Stock
+          </Link>
+        </div>
       </section>
 
       {/* Upcoming Meals Editorial Trio */}
