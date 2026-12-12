@@ -38,6 +38,8 @@ export interface PlannerInput {
   selectedDays: string[];
   householdAdults: number;
   householdChildren: number;
+  /** Each child's age in years, when the parent gave them (see childPortion). */
+  householdChildAges?: number[];
   locationArea: string;
   marketId: string;
   marketName: string;
@@ -318,14 +320,34 @@ export function mealFieldsFromTemplate(
   };
 }
 
-/** Servings per meal for a household (children count as 0.65 of an adult). */
-export function householdServings(adults: number, children: number): number {
-  return Math.max(1, Math.round(getHouseholdMultiplier(adults, children)));
+/** A child's share of an adult portion when their age isn't known. */
+export const DEFAULT_CHILD_PORTION = 0.65;
+
+/**
+ * A child's share of an adult portion, by age: about 0.4 for toddlers, 0.6 for
+ * ages 4-8, 0.8 for ages 9-13 and a full portion from 14.
+ */
+export function childPortion(age?: number | null): number {
+  if (typeof age !== 'number' || !Number.isFinite(age) || age < 0) return DEFAULT_CHILD_PORTION;
+  if (age < 4) return 0.4;
+  if (age < 9) return 0.6;
+  if (age < 14) return 0.8;
+  return 1;
 }
 
-export function getHouseholdMultiplier(adults: number, children: number): number {
-  const effectivePeople = Math.max(1, adults) + Math.max(0, children) * 0.65;
-  return effectivePeople;
+/** How many adult portions a household eats at one meal (children by age, see childPortion). */
+export function getHouseholdMultiplier(adults: number, children: number, childAges: readonly number[] = []): number {
+  let effectivePeople = Math.max(1, adults);
+  for (let i = 0; i < Math.max(0, children); i += 1) effectivePeople += childPortion(childAges[i]);
+  return Math.round(effectivePeople * 100) / 100;
+}
+
+/**
+ * Servings per meal for a household, rounded up so nobody goes short:
+ * 2 adults and 2 children of unknown age (3.3 portions) cook 4 servings.
+ */
+export function householdServings(adults: number, children: number, childAges: readonly number[] = []): number {
+  return Math.max(1, Math.ceil(getHouseholdMultiplier(adults, children, childAges)));
 }
 
 export function isMealCompatible(

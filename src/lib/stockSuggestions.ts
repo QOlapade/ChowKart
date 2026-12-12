@@ -16,6 +16,7 @@ export interface StockSuggestionInput {
   stock: StockItem[];
   householdAdults: number;
   householdChildren: number;
+  householdChildAges?: number[];
   totalBudget: number;
   marketId: string;
   dietType: DietType;
@@ -256,7 +257,7 @@ function scoreMeal(
 export function suggestMealsFromStock(input: StockSuggestionInput): StockSuggestionResult {
   const today = input.today || todayISO();
   const allPrices = input.allPrices ?? SAMPLE_MARKET_PRICES;
-  const servings = householdServings(input.householdAdults, input.householdChildren);
+  const servings = householdServings(input.householdAdults, input.householdChildren, input.householdChildAges);
   const pantry = pantrySet(input.pantryItems);
   // eslint-disable-next-line react-hooks/rules-of-hooks -- useFirstItems is a pure kitchen-stock helper, not a React hook
   const useFirst = useFirstItems(input.stock, undefined, today);

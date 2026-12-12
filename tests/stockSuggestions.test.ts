@@ -53,7 +53,7 @@ const batch = (itemName: string, quantity: number, unit: string, extra: Partial<
   ...extra,
 });
 
-const HOUSE = { householdAdults: 2, householdChildren: 2 as const }; // 3 servings
+const HOUSE = { householdAdults: 2, householdChildren: 2 as const }; // 3.3 portions, so 4 servings
 
 function baseInput(partial: Partial<StockSuggestionInput> = {}): StockSuggestionInput {
   return {
@@ -149,14 +149,18 @@ test('required quantity scales with household size', () => {
   )!;
   const family = suggestMealsFromStock(baseInput({ stock, ...HOUSE })).suggestions.find((s) => s.mealName === t.name)!;
   assert.equal(one.servings, 1);
-  assert.equal(family.servings, 3);
+  assert.equal(family.servings, 4); // 2 adults + 2 children of unknown age = 3.3 portions, rounded up
   assert.equal(one.noPurchaseNeeded, true);
   assert.equal(one.topUpMax, 0);
   assert.ok(family.missing.length >= 1, 'family needs a top-up');
   assert.ok(family.topUpMax > one.topUpMax);
   const noodleNeed = family.missing.find((m) => m.itemName === NOODLES);
   assert.ok(noodleNeed, 'noodles shortfall scales');
-  assert.equal(noodleNeed!.quantity, 2); // 3 needed, 1 in stock, practical pieces = 2
+  assert.equal(noodleNeed!.quantity, 3); // 4 needed, 1 in stock, practical pieces = 3
+  const toddlers = suggestMealsFromStock(baseInput({ stock, ...HOUSE, householdChildAges: [2, 3] })).suggestions.find(
+    (s) => s.mealName === t.name
+  )!;
+  assert.equal(toddlers.servings, 3); // 2 adults + two toddlers = 2.8 portions
 });
 
 test('the hard budget cap uses the top of the range; unaffordable top-ups are not buyable', () => {

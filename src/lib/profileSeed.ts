@@ -20,6 +20,7 @@ export interface ProfileFormSeed {
   preferredMarketId: string | undefined;
   householdAdults: number;
   householdChildren: number;
+  householdChildAges: number[];
   defaultBudgetNgn: number;
   defaultDurationDays: number;
   defaultSelectedDays: string[];
@@ -66,6 +67,7 @@ export function profileSeedFromProfile(
     preferredMarketId: profile?.preferredMarketId,
     householdAdults: profile?.householdAdults || 1,
     householdChildren: profile?.householdChildren || 0,
+    householdChildAges: profile?.householdChildAges ? [...profile.householdChildAges] : [],
     defaultBudgetNgn: profile?.defaultBudgetNgn || 18000,
     defaultDurationDays: durationDays,
     defaultSelectedDays: dayLabelsFor(durationDays, profile?.defaultSelectedDays),
