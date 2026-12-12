@@ -11,6 +11,7 @@ import {
   findCheapestNearbyMarket,
   prioritizeMarketsByArea,
 } from '../lib/geoLocation.js';
+import { areaAfterMarketPick } from '../lib/marketArea.js';
 
 interface MarketPickerOptions {
   initialState?: string;
@@ -33,8 +34,10 @@ export function useMarketPicker({
 }: MarketPickerOptions = {}) {
   const { markets, marketPrices } = usePlan();
   const [selectedState, setSelectedState] = useState(initialState);
-  const [area, setArea] = useState(initialArea);
-  const [marketId, setMarketId] = useState(initialMarketId || markets[0]?.id || DEFAULT_MARKET_ID);
+  const [area, setAreaState] = useState(initialArea);
+  // True once the person types an area; from then on picking a market leaves it alone.
+  const [areaTyped, setAreaTyped] = useState(false);
+  const [marketId, setMarketIdState] = useState(initialMarketId || markets[0]?.id || DEFAULT_MARKET_ID);
   const [customMarketName, setCustomMarketName] = useState('');
   const [locating, setLocating] = useState(false);
   const [locationStatus, setLocationStatus] = useState<string | null>(null);
@@ -57,18 +60,35 @@ export function useMarketPicker({
     [markets, marketPrices, selectedState, area]
   );
 
+  /** The person typed an area. */
+  const setArea = useCallback((next: string) => {
+    setAreaState(next);
+    setAreaTyped(true);
+  }, []);
+
+  /** The person picked a market: the area follows it unless they typed one. */
+  const setMarketId = useCallback(
+    (nextId: string) => {
+      setMarketIdState(nextId);
+      const market = markets.find((m) => m.id === nextId);
+      setAreaState((current) => areaAfterMarketPick(current, areaTyped, market));
+    },
+    [markets, areaTyped]
+  );
+
   const changeState = useCallback(
     (nextState: string, nextAreaOverride?: string) => {
       setSelectedState(nextState);
+      setAreaTyped(false);
       const firstArea = NIGERIAN_LOCATIONS.find((l) => l.state === nextState);
       const meta = NIGERIAN_STATES.find((s) => s.state === nextState);
       const resolvedNextArea = nextAreaOverride ?? (firstArea?.area || meta?.capitalOrHub || nextState);
-      setArea(resolvedNextArea);
+      setAreaState(resolvedNextArea);
       const { markets: prioritized } = prioritizeMarketsByArea(markets, nextState, resolvedNextArea);
       const firstInState = prioritized.find((m) => m.state === nextState);
-      if (firstInState) setMarketId(firstInState.id);
-      else if (allowCustom) setMarketId(CUSTOM_MARKET_ID);
-      else if (prioritized[0]) setMarketId(prioritized[0].id);
+      if (firstInState) setMarketIdState(firstInState.id);
+      else if (allowCustom) setMarketIdState(CUSTOM_MARKET_ID);
+      else if (prioritized[0]) setMarketIdState(prioritized[0].id);
     },
     [markets, allowCustom]
   );
@@ -104,7 +124,7 @@ export function useMarketPicker({
       `Selected cheapest nearby option: ${cheapestNearby.market.name} (${cheapestNearby.market.type}).`
     );
     return cheapestNearby;
-  }, [cheapestNearby]);
+  }, [cheapestNearby, setMarketId]);
 
   const isCustomMarket = marketId === CUSTOM_MARKET_ID;
   const chosenMarket = isCustomMarket ? undefined : markets.find((m) => m.id === marketId);
