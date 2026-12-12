@@ -48,6 +48,8 @@ export interface UserProfile {
   preferredMarketName: string;
   householdAdults: number;
   householdChildren: number;
+  /** Each child's age in years (0-17), first child first. Shorter than householdChildren when some are unset. */
+  householdChildAges?: number[];
   defaultBudgetNgn: number;
   defaultDurationDays: number;
   defaultSelectedDays?: string[];

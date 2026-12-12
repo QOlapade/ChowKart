@@ -20,6 +20,8 @@ import { useMarketPicker } from '../hooks/useMarketPicker';
 import { useTheme, normalizeHexColor } from '../context/ThemeContext';
 import { useFigureInput } from '../hooks/useFigureInput.js';
 import { FigureInput } from '../components/FigureInput.js';
+import { ChildAgesInput } from '../components/ChildAgesInput';
+import { normalizeChildAges } from '../lib/childAges';
 import { FIGURE_LIMITS } from '../lib/figureInput.js';
 import {
   dayLabelsFor,
@@ -125,6 +127,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
 
   const [adults, setAdults] = useState(seed.householdAdults);
   const [children, setChildren] = useState(seed.householdChildren);
+  const [childAges, setChildAges] = useState<(number | null)[]>(seed.householdChildAges);
   const budget = useFigureInput({
     initial: seed.defaultBudgetNgn,
     ...FIGURE_LIMITS.budgetNgn,
@@ -206,6 +209,7 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
         preferredMarketName: resolvedMarketName,
         householdAdults: adults,
         householdChildren: children,
+        householdChildAges: normalizeChildAges(childAges, children),
         defaultBudgetNgn: budget.value ?? budget.lastValid ?? 18000,
         defaultDurationDays: durationDays,
         defaultSelectedDays: durationDays <= 7 ? selectedDays : [],
@@ -469,6 +473,8 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                     </div>
                   </div>
                 </div>
+
+                <ChildAgesInput count={children} ages={childAges} onChange={setChildAges} idPrefix="onboarding-child-age" />
 
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>

@@ -40,6 +40,24 @@ import {
 } from './plannerEngine.js';
 
 export const MIN_PORTION_GRAMS = 50;
+/** A usual piece of meat or fish per person at lunch or dinner. */
+export const NORMAL_PORTION_GRAMS = 100;
+
+/**
+ * Tells the user when meat and fish portions were cut below a usual piece to fit
+ * the budget, so a small amount of chicken on the list isn't a surprise.
+ */
+export function portionNote(grams: number, mainsWithMeat: number): string | null {
+  // Within a fifth of a usual piece is close enough not to mention.
+  if (mainsWithMeat <= 0 || grams >= NORMAL_PORTION_GRAMS * 0.8) return null;
+  const shown = Math.max(MIN_PORTION_GRAMS, Math.round(grams / 5) * 5);
+  return `Meat and fish portions are about ${shown} g per person, smaller than the usual ${NORMAL_PORTION_GRAMS} g, so the list fits the budget.`;
+}
+
+function joinNotes(...notes: (string | null | undefined)[]): string | null {
+  const kept = notes.filter((n): n is string => Boolean(n));
+  return kept.length ? kept.join(' ') : null;
+}
 export const MAX_PORTION_GRAMS = 150;
 /** Share of the budget meant for meat and fish; used for the first portion guess. */
 export const PROTEIN_BUDGET_SHARE = 0.4;
@@ -551,7 +569,7 @@ export function planWithFoodEngine(
   info?: { cheapest: number }
 ): FoodEnginePlan | null {
   if (days < 1 || pool.length === 0) return null;
-  const servings = householdServings(input.householdAdults, input.householdChildren);
+  const servings = householdServings(input.householdAdults, input.householdChildren, input.householdChildAges);
   const prefer = new Set(input.preferCuisines ?? []);
   const useFirst = new Set(input.useFirst ?? []);
   const usable = pool.filter((t) => !unrealistic(t));
@@ -787,6 +805,7 @@ export function planWithFoodEngine(
       : `To stay within ${formatNaira(budget)}, ${plan.mainsWithMeat} of ${mainMeals.length} lunches and dinners have meat or fish; the rest are beans, egg or meatless dishes` +
         (repeats ? ', and some dishes repeat more than usual' : '') +
         `. About ${formatThousands(minimumSeen)} covers meat in every one. A higher budget gives more variety.`;
+  plan.varietyNote = joinNotes(plan.varietyNote, portionNote(MIN_PORTION_GRAMS, plan.mainsWithMeat));
   return plan;
 
   function finish(meals: PlannedMeal[], grams: number, relaxed: RelaxedRule[], cheapest: number): FoodEnginePlan {
@@ -799,6 +818,7 @@ export function planWithFoodEngine(
     for (const m of meals) if (m.recipeId) recipeUses.set(m.recipeId, (recipeUses.get(m.recipeId) || 0) + 1);
     const overCap = [...recipeUses].some(([id, n]) => n > Math.ceil((days * (templates.get(id)?.staple ? 10 : 7)) / 30));
     if (overCap && !relaxed.some((r) => r.rule === 'dish-caps')) relaxed = [...relaxed, { rule: 'dish-caps', count: 1 } as RelaxedRule];
+    const withMeat = meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m)).length;
     return {
       groceryItems: items,
       meals,
@@ -811,13 +831,16 @@ export function planWithFoodEngine(
       budgetMessage: null,
       cuisineNote: null,
       relaxedRules: relaxed,
-      varietyNote: relaxed.length
-        ? `To stay within ${formatNaira(input.totalBudget)}, some dishes repeat more than usual. A higher budget gives more variety.`
-        : null,
+      varietyNote: joinNotes(
+        relaxed.length
+          ? `To stay within ${formatNaira(input.totalBudget)}, some dishes repeat more than usual. A higher budget gives more variety.`
+          : null,
+        portionNote(grams, withMeat)
+      ),
       durationDays: days,
       selectedDays: dayLabels.slice(0, days),
       portionGrams: grams,
-      mainsWithMeat: meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m)).length,
+      mainsWithMeat: withMeat,
     };
   }
 }

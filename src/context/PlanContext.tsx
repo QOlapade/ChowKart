@@ -621,7 +621,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const uid = user?.uid || 'guest';
       await stockLoaded();
       // Use what's already in the kitchen: buy only the rest, cook food about to expire first.
-      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), ...input, userId: uid }, marketPrices, planId);
+      const generated = generatePlan({ ...plannerStock(), preferCuisines: preferredCuisines(profile), healthConditions: savedHealthConditions(profile), householdChildAges: profile?.householdChildAges, ...input, userId: uid }, marketPrices, planId);
       setPlanNotice([generated.cuisineNote, generated.varietyNote, generated.healthNote].filter(Boolean).join(' ') || null);
       if (generated.noCompatibleMeals) {
         throw new Error(
@@ -1253,7 +1253,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addManualMeal = useCallback(
     async (dayIndex: number, dayLabel: string, period: PlannedMeal['period'], template: MealTemplate) => {
       if (!activePlan) return;
-      const servings = householdServings(activePlan.householdAdults, activePlan.householdChildren);
+      const servings = householdServings(activePlan.householdAdults, activePlan.householdChildren, profile?.householdChildAges);
       const newMeal: PlannedMeal = {
         id: `meal_${activePlan.id}_${dayIndex}_${period.toLowerCase()}_${Date.now()}`,
         planId: activePlan.id,
@@ -1267,7 +1267,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextMeals = [...filtered, newMeal].sort(compareMeals);
       await syncMealsAndGroceries(activePlan, nextMeals);
     },
-    [activePlan, marketPrices, meals, syncMealsAndGroceries]
+    [activePlan, marketPrices, meals, profile?.householdChildAges, syncMealsAndGroceries]
   );
 
   const regenerateDayMeals = useCallback(
@@ -1287,6 +1287,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           selectedDays: [dayLabel],
           householdAdults: activePlan.householdAdults,
           householdChildren: activePlan.householdChildren,
+          householdChildAges: profile?.householdChildAges,
           locationArea: activePlan.locationArea,
           marketId: activePlan.marketId,
           marketName: activePlan.marketName,
@@ -1321,6 +1322,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         selectedDays: overrides?.selectedDays ?? activePlan?.selectedDays ?? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
         householdAdults: overrides?.householdAdults ?? activePlan?.householdAdults ?? profile?.householdAdults ?? 1,
         householdChildren: overrides?.householdChildren ?? activePlan?.householdChildren ?? profile?.householdChildren ?? 0,
+        householdChildAges: overrides?.householdChildAges ?? profile?.householdChildAges,
         locationArea: overrides?.locationArea ?? activePlan?.locationArea ?? profile?.locationArea ?? 'Ikeja / Ojodu / Berger',
         marketId: overrides?.marketId ?? activePlan?.marketId ?? profile?.preferredMarketId ?? markets[0]?.id ?? DEFAULT_MARKET_ID,
         marketName: overrides?.marketName ?? activePlan?.marketName ?? profile?.preferredMarketName ?? markets[0]?.name ?? 'Mile 12 International Market',

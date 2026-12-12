@@ -62,6 +62,7 @@ export const PlannerPage: React.FC = () => {
 
 const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healthConditions: string[] }> = ({ seed, preferCuisines, healthConditions }) => {
   const { user, isGuest } = useAuth();
+  const childAges = seed.childAges;
   const { markets, marketPrices, createAndActivatePlan } = usePlan();
   const { plannerStock, stock, loading: stockLoading } = useStock();
   const navigate = useNavigate();
@@ -183,6 +184,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         ...plannerStock(),
         preferCuisines,
         healthConditions,
+        householdChildAges: childAges,
         ...deferredPreviewArgs,
         locationArea: '',
         marketName: '',
@@ -199,6 +201,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
     plannerStock,
     preferCuisines,
     healthConditions,
+    childAges,
     stock, // re-estimate when kitchen stock changes
   ]);
 
@@ -208,6 +211,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         stock,
         householdAdults: deferredPreviewArgs.householdAdults,
         householdChildren: deferredPreviewArgs.householdChildren,
+        householdChildAges: childAges,
         totalBudget: deferredPreviewArgs.totalBudget,
         marketId: deferredPreviewArgs.marketId,
         dietType: deferredPreviewArgs.dietType,
@@ -217,7 +221,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         pantryItems: deferredPreviewArgs.pantryItems,
         allPrices: marketPrices,
       }),
-    [stock, deferredPreviewArgs, marketPrices, healthConditions]
+    [stock, deferredPreviewArgs, marketPrices, healthConditions, childAges]
   );
 
 

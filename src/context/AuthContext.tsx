@@ -14,6 +14,7 @@ import { createAccountGuard } from '../lib/accountScope';
 import { authRedirectOrigin, shouldMarkProfileLoadingAfterAuth } from '../lib/authHelpers';
 import { clearAllOfflineData } from '../lib/offlineDb';
 import { clearSignedInStorage } from '../lib/signOutCleanup';
+import { isMissingChildAgesColumn } from '../lib/childAges';
 import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
 import type { ThemeId, UserProfile } from '../types/chowkart';
@@ -97,6 +98,7 @@ const PROFILE_KEYS: Array<keyof UserProfile> = [
   'preferredMarketName',
   'householdAdults',
   'householdChildren',
+  'householdChildAges',
   'defaultBudgetNgn',
   'defaultDurationDays',
   'defaultSelectedDays',
@@ -526,7 +528,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         previous = prev;
         return prev && prev.uid === user.uid ? { ...prev, ...clean } : prev;
       });
-      const res = await supabase.from('profiles').update(toRow(clean)).eq('id', user.uid).select('id');
+      let res = await supabase.from('profiles').update(toRow(clean)).eq('id', user.uid).select('id');
+      // Until the child-ages column exists, save everything else rather than failing the whole form.
+      if (res.error && clean.householdChildAges !== undefined && isMissingChildAgesColumn(res.error)) {
+        const rest: Partial<UserProfile> = { ...clean };
+        delete rest.householdChildAges;
+        res = await supabase.from('profiles').update(toRow(rest)).eq('id', user.uid).select('id');
+      }
       try {
         assertDbMutation(res, 'update', 'profiles', { exactRows: 1 });
       } catch (err) {
