@@ -61,6 +61,7 @@ import { savedHealthConditions } from '../lib/healthConditions';
 import { recipeIndex } from '../lib/listNeeds';
 import { recipeForMeal } from '../lib/catalog';
 import { currentFoodRules } from '../lib/dietarySafety';
+import { isMissingPlanChoiceColumn, withoutPlanChoices } from '../lib/planChoices';
 
 
 // ── Database helpers (Supabase) ────────────────────────────────────────────
@@ -661,7 +662,12 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSyncState('syncing');
       try {
         // The plan row must exist before its items and meals (access rules check it).
-        await dbUpsert('plans', [generated.plan], 'id');
+        try {
+          await dbUpsert('plans', [generated.plan], 'id');
+        } catch (err) {
+          if (!isMissingPlanChoiceColumn(err)) throw err;
+          await dbUpsert('plans', [withoutPlanChoices(generated.plan)], 'id');
+        }
         await Promise.all([
           dbUpsert('grocery_items', generated.groceryItems, 'plan_id,id'),
           dbUpsert('meals', generated.meals, 'plan_id,id'),
@@ -1293,6 +1299,9 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           marketName: activePlan.marketName,
           ...currentFoodRules(profile, activePlan),
           pantryItems: activePlan.pantryItems,
+          focusMode: activePlan.focusMode,
+          cookingStyle: activePlan.cookingStyle,
+          mealPeriods: activePlan.mealPeriods,
         },
         marketPrices,
         activePlan.id
@@ -1330,7 +1339,10 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         allergies: overrides?.allergies ?? rules.allergies,
         dislikes: overrides?.dislikes ?? rules.dislikes,
         pantryItems: overrides?.pantryItems ?? activePlan?.pantryItems ?? profile?.pantryItems ?? [],
-        focusMode: overrides?.focusMode ?? 'balanced',
+        // Keep the choices the plan was built with (budget strategy, cooking rhythm, meals a day).
+        focusMode: overrides?.focusMode ?? activePlan?.focusMode ?? 'balanced',
+        cookingStyle: overrides?.cookingStyle ?? activePlan?.cookingStyle ?? 'all',
+        mealPeriods: overrides?.mealPeriods ?? activePlan?.mealPeriods,
       };
       await createAndActivatePlan(base);
     },

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, LocateFixed, Palette, Plus, Sparkles, Tag, Users } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
@@ -30,7 +30,11 @@ import {
   RHYTHM_OPTIONS,
   rhythmLabelFor,
 } from '../lib/planningDays.js';
-import { formatNaira } from '../lib/plannerEngine';
+import { estimateBudgetFloor, formatNaira } from '../lib/plannerEngine';
+import { ALL_MEAL_PERIODS } from '../lib/mealPeriods';
+import { BudgetFloorHint } from '../components/BudgetFloorHint';
+import { usePlan } from '../context/PlanContext';
+import { useDebouncedValue } from '../hooks/useMediaQuery';
 import {
   resolveProfileSeedState,
   type ProfileFormSeed,
@@ -150,6 +154,36 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
     seed.pantryItems.length > 0 ? seed.pantryItems : ['Seasoning Cubes & Salt Pack']
   );
   const [customPantryInput, setCustomPantryInput] = useState('');
+  const { marketPrices } = usePlan();
+  // What breakfast, lunch and dinner for these days and this household cost at the cheapest,
+  // so a budget that is too small is caught here and not after the first plan shrinks.
+  const floorInput = useMemo(
+    () => ({ adults, children, childAges: normalizeChildAges(childAges, children), durationDays, selectedDays, marketId: resolvedMarketId, dietType, allergies, dislikes, healthConditions }),
+    [adults, children, childAges, durationDays, selectedDays, resolvedMarketId, dietType, allergies, dislikes, healthConditions]
+  );
+  const floorArgs = useDebouncedValue(floorInput, 400);
+  const budgetFloor = useMemo(
+    () =>
+      step === 2
+        ? estimateBudgetFloor(
+            {
+              durationDays: floorArgs.durationDays,
+              selectedDays: dayLabelsFor(floorArgs.durationDays, floorArgs.selectedDays),
+              householdAdults: floorArgs.adults,
+              householdChildren: floorArgs.children,
+              householdChildAges: floorArgs.childAges,
+              marketId: floorArgs.marketId,
+              dietType: floorArgs.dietType,
+              allergies: floorArgs.allergies,
+              dislikes: floorArgs.dislikes,
+              healthConditions: floorArgs.healthConditions,
+              pantryItems: [],
+            },
+            marketPrices
+          )
+        : null,
+    [floorArgs, marketPrices, step]
+  );
   const [hexDraft, setHexDraft] = useState(customColor);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -490,6 +524,12 @@ const OnboardingForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
                         ? `${formatNaira(budget.value)} across ${formatDayCount(durationDays)}`
                         : `Enter a budget for ${formatDayCount(durationDays)}`}
                     </p>
+                    <BudgetFloorHint
+                      floor={budgetFloor}
+                      budget={budget.lastValid}
+                      days={floorArgs.durationDays}
+                      periods={ALL_MEAL_PERIODS}
+                    />
                   </div>
 
                   <div>

@@ -65,6 +65,11 @@ await t('B cannot read A plan', true, B, `select * from plans`, (r) => r.rows.le
 await t('B cannot add item to A plan', false, B, `insert into grocery_items (plan_id,id,name,category,quantity,unit) values ('plan_a','i2','Rice','Grains',2,'derica')`);
 await t('B cannot add item posing as A', false, B, `insert into grocery_items (plan_id,id,user_id,name,category,quantity,unit) values ('plan_a','i3','${A}','Rice','Grains',2,'derica')`);
 await t('B creates own plan', true, B, `insert into plans (id,total_budget,duration_days) values ('plan_b',5000,2)`);
+await t('old plans default to three meals, balanced, any pace', true, A, `select meal_periods, focus_mode, cooking_style from plans where id='plan_a'`, (r) => r.rows[0]?.focus_mode === 'balanced' && r.rows[0]?.cooking_style === 'all' && String(r.rows[0]?.meal_periods) === String(['Breakfast', 'Lunch', 'Dinner']));
+await t('A saves plan choices', true, A, `update plans set meal_periods='{Lunch,Dinner}', focus_mode='stretch_budget', cooking_style='quick' where id='plan_a'`, (r) => r.n === 1);
+await t('no plan without a meal', false, A, `update plans set meal_periods='{}' where id='plan_a'`);
+await t('no unknown meal time', false, A, `update plans set meal_periods='{Supper}' where id='plan_a'`);
+await t('no unknown budget strategy', false, A, `update plans set focus_mode='splurge' where id='plan_a'`);
 await t('A cannot move item into B plan', false, A, `update grocery_items set plan_id='plan_b' where id='i1'`);
 await t('A cannot give plan to B', false, A, `update plans set user_id='${B}' where id='plan_a'`);
 await t('A ticks off own item', true, A, `update grocery_items set is_purchased=true where id='i1'`, (r) => r.n === 1);

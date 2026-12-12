@@ -27,6 +27,7 @@ import { mealFamily, mealProtein, type MealFamily } from './mealFamily.js';
 import { mealPlate } from './nutrition.js';
 import { isRecipeCombinationSensible } from './recipeQuality.js';
 import { findBestMarketPrice } from './marketPrices.js';
+import { mainMealsPlural, mainMealsSingular, wantedMealPeriods } from './mealPeriods.js';
 import { isPortionTag, portionTag, type PortionOverride } from './mealPortions.js';
 import {
   buildGroceryFromMeals,
@@ -298,6 +299,10 @@ function pickTimetable(
 ): { slots: Slot[]; relaxed: RelaxedRule[] } {
   const slots: Slot[] = [];
   const relaxed = new Set<RelaxedRule['rule']>();
+  const wanted = wantedMealPeriods(input.mealPeriods);
+  const mainPeriods = (['Lunch', 'Dinner'] as const).filter((p) => wanted.includes(p));
+  // The last main meal of the day is the last chance for protein.
+  const lastMain = mainPeriods[mainPeriods.length - 1];
   const uses = new Map<string, number>();
   const lastDay = new Map<string, number>();
   const kindUses = new Map<ProteinKind, number>(MAIN_KINDS.map((k) => [k, 0]));
@@ -354,7 +359,7 @@ function pickTimetable(
       () => true,
     ];
     let bPool: Dish[] = [];
-    for (const [i, ok] of breakfastTiers.entries()) {
+    for (const [i, ok] of (wanted.includes('Breakfast') ? breakfastTiers : []).entries()) {
       bPool = breakfasts.filter(ok);
       if (bPool.length) {
         if (i > 0) relaxed.add('recipe-rotation');
@@ -392,7 +397,7 @@ function pickTimetable(
     let todaySwallow = false;
     let todayFried = false;
     const yesterdayFried = slots.some((s) => s.dayIndex === day - 1 && s.period !== 'Breakfast' && s.dish.fried);
-    for (const period of ['Lunch', 'Dinner'] as const) {
+    for (const period of mainPeriods) {
       const yesterday = slots.find((s) => s.dayIndex === day - 1 && s.period === period);
       // Hard rules, most important first; each applies only while something still fits.
       const usedToday = new Set(slots.filter((s) => s.dayIndex === day).map((s) => s.dish.t.id));
@@ -435,7 +440,7 @@ function pickTimetable(
       const minKind = Math.min(...[...kindUses.values()]);
       const scored = pool.map((d, i) => {
         // Dinner is the last chance for a protein today: a dish without one gets the meat side.
-        const needProtein = period === 'Dinner' && !dayHasProtein && !d.protein;
+        const needProtein = period === lastMain && !dayHasProtein && !d.protein;
         const side = chooseSide(d, todayKind, needProtein);
         const kind = d.ownKind ?? side?.kind ?? null;
         const z = (mainCost(d, side) - mean) / sd;
@@ -444,7 +449,7 @@ function pickTimetable(
         if (d.useFirst && !(uses.get(d.t.id) || 0) && day <= 1) score += 12;
         if (d.ownGrams > 0) score += 1;
         if (d.limited) score -= 5;
-        if (period === 'Dinner' && !dayHasProtein && (d.protein || side)) score += 3;
+        if (period === lastMain && !dayHasProtein && (d.protein || side)) score += 3;
         // Spread repeats out rather than cycling the same few dishes every few days.
         const last = lastDay.get(d.t.id);
         if (last !== undefined && day - last <= 4) score -= 2.5 - 0.5 * (day - last - 1);
@@ -587,7 +592,9 @@ export function planWithFoodEngine(
       d.family !== 'pap'
   );
   if (mains.length < 4) mains = dishes.filter((d) => d.t.periods.includes('Lunch') || d.t.periods.includes('Dinner'));
-  if (!breakfasts.length || !mains.length) return null;
+  const wanted = wantedMealPeriods(input.mealPeriods);
+  const mainsPerDay = wanted.filter((p) => p !== 'Breakfast').length;
+  if ((wanted.includes('Breakfast') && !breakfasts.length) || (mainsPerDay > 0 && !mains.length)) return null;
 
   const normalSides = allowedSides(SIDES, input, allPrices);
   const cheapSides = allowedSides(CHEAP_SIDES, input, allPrices);
@@ -620,8 +627,8 @@ export function planWithFoodEngine(
   ) =>
     pickTimetable(days, pools.breakfasts, pools.mains, { tilt, sides, portionGuess, varietyLevel, meatShare }, input, allPrices, seededRandom(seed + reroll * 7919));
   const costOf = (slots: Slot[], g: number) => {
-    const complete = slots.length === days * 3 &&
-      dayLabels.slice(0, days).every((_, day) => ['Breakfast', 'Lunch', 'Dinner'].every((period) =>
+    const complete = slots.length === days * wanted.length &&
+      dayLabels.slice(0, days).every((_, day) => wanted.every((period) =>
         slots.some((slot) => slot.dayIndex === day && slot.period === period)
       ));
     const meals = complete ? buildMeals(slots, g, input, planId, dayLabels, servings, allPrices) : [];
@@ -725,11 +732,11 @@ export function planWithFoodEngine(
       return chosen;
     };
     const b = pick(breakfasts, nBreakfast, days);
-    const m = pick(mains, nMain, days * 2);
+    const m = pick(mains, nMain, days * mainsPerDay);
     for (const d of [...breakfasts, ...mains]) {
       if (d.useFirst && !b.includes(d) && !m.includes(d)) (breakfasts.includes(d) ? b : m).push(d);
     }
-    for (const period of ['Lunch', 'Dinner'] as const) {
+    for (const period of (['Lunch', 'Dinner'] as const).filter((p) => wanted.includes(p))) {
       // At least two dishes for each meal time, so lunch and dinner never have to match.
       const spare = [...mains].filter((d) => fitsSlot(d.t, period) && !m.includes(d)).sort((x, y) => servingCost(x) - servingCost(y));
       while (m.filter((d) => fitsSlot(d.t, period)).length < 2 && spare.length) m.push(spare.shift()!);
@@ -745,7 +752,7 @@ export function planWithFoodEngine(
   // Quadri (5 Dec): a small budget mixes meat days and cheaper days, it does not repeat the same
   // few dishes. So the pool never shrinks below what the weekly caps need; if even that does not
   // fit, the caller plans fewer days (kitchen stock often closes the gap).
-  const minMains = Math.ceil((days * 2) / Math.max(1, Math.ceil((days / 7) * VARIETY[2].perWeek - 1e-9)));
+  const minMains = Math.ceil((days * mainsPerDay) / Math.max(1, Math.ceil((days / 7) * VARIETY[2].perWeek - 1e-9)));
   for (const n of [14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3].filter((k) => k >= minMains)) {
     const level: 2 | 3 = 2;
     // Enough breakfasts that none repeats past its cap.
@@ -766,7 +773,7 @@ export function planWithFoodEngine(
   // few dishes all the time. Each rotation's best plan scores one point per main with meat and
   // one per different main for every 14 mains (one week), so a week trades meat for variety one
   // for one and a month weighs variety about four times as much. Ties keep the more varied option.
-  const mainCount = days * 2;
+  const mainCount = days * mainsPerDay;
   const planScore = (f: Fit) =>
     f.withMeat * 5.5 + new Set(f.meals.filter((m) => m.period !== 'Breakfast').map((m) => m.recipeId)).size * (mainCount / 14);
   // The four most varied rotations are enough; trying every one made plans slow to build on phones.
@@ -797,12 +804,11 @@ export function planWithFoodEngine(
   const mainMeals = fit.meals.filter((m) => m.period !== 'Breakfast');
   plan.relaxedRules = [...plan.relaxedRules.filter((r) => r.rule !== 'main-protein'), { rule: 'main-protein', count: mainMeals.length - plan.mainsWithMeat }];
   const repeats = plan.relaxedRules.some((r) => r.rule !== 'main-protein');
-  plan.varietyNote =
-    plan.mainsWithMeat >= mainMeals.length
-      ? `Every lunch and dinner has meat or fish. To stay within ${formatNaira(budget)}, ` +
+  plan.varietyNote = mainMeals.length === 0 ? plan.varietyNote : plan.mainsWithMeat >= mainMeals.length
+      ? `Every ${mainMealsSingular(wanted)} has meat or fish. To stay within ${formatNaira(budget)}, ` +
         (repeats ? 'some dishes repeat more than usual' : 'the dishes are simpler than usual') +
         `; about ${formatThousands(minimumSeen)} gives more variety.`
-      : `To stay within ${formatNaira(budget)}, ${plan.mainsWithMeat} of ${mainMeals.length} lunches and dinners have meat or fish; the rest are beans, egg or meatless dishes` +
+      : `To stay within ${formatNaira(budget)}, ${plan.mainsWithMeat} of ${mainMeals.length} ${mainMealsPlural(wanted)} have meat or fish; the rest are beans, egg or meatless dishes` +
         (repeats ? ', and some dishes repeat more than usual' : '') +
         `. About ${formatThousands(minimumSeen)} covers meat in every one. A higher budget gives more variety.`;
   plan.varietyNote = joinNotes(plan.varietyNote, portionNote(MIN_PORTION_GRAMS, plan.mainsWithMeat));
