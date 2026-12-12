@@ -60,6 +60,7 @@ import { useCatalog } from './CatalogContext';
 import { savedHealthConditions } from '../lib/healthConditions';
 import { recipeIndex } from '../lib/listNeeds';
 import { recipeForMeal } from '../lib/catalog';
+import { currentFoodRules } from '../lib/dietarySafety';
 
 
 // ── Database helpers (Supabase) ────────────────────────────────────────────
@@ -1289,9 +1290,7 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
           locationArea: activePlan.locationArea,
           marketId: activePlan.marketId,
           marketName: activePlan.marketName,
-          dietType: activePlan.dietType,
-          allergies: activePlan.allergies,
-          dislikes: activePlan.dislikes,
+          ...currentFoodRules(profile, activePlan),
           pantryItems: activePlan.pantryItems,
         },
         marketPrices,
@@ -1314,6 +1313,8 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const regenerateEntirePlan = useCallback(
     async (overrides?: Partial<Omit<PlannerInput, 'userId'>>) => {
+      // Profile first: the active plan's copy of allergies and dislikes can be stale.
+      const rules = currentFoodRules(profile, activePlan);
       const base: Omit<PlannerInput, 'userId'> = {
         totalBudget: overrides?.totalBudget ?? activePlan?.totalBudget ?? profile?.defaultBudgetNgn ?? 15000,
         durationDays: overrides?.durationDays ?? activePlan?.durationDays ?? profile?.defaultDurationDays ?? 5,
@@ -1323,9 +1324,9 @@ export const PlanProvider: React.FC<{ children: React.ReactNode }> = ({ children
         locationArea: overrides?.locationArea ?? activePlan?.locationArea ?? profile?.locationArea ?? 'Ikeja / Ojodu / Berger',
         marketId: overrides?.marketId ?? activePlan?.marketId ?? profile?.preferredMarketId ?? markets[0]?.id ?? DEFAULT_MARKET_ID,
         marketName: overrides?.marketName ?? activePlan?.marketName ?? profile?.preferredMarketName ?? markets[0]?.name ?? 'Mile 12 International Market',
-        dietType: overrides?.dietType ?? activePlan?.dietType ?? profile?.dietType ?? 'none',
-        allergies: overrides?.allergies ?? activePlan?.allergies ?? profile?.allergies ?? [],
-        dislikes: overrides?.dislikes ?? activePlan?.dislikes ?? profile?.dislikes ?? [],
+        dietType: overrides?.dietType ?? rules.dietType,
+        allergies: overrides?.allergies ?? rules.allergies,
+        dislikes: overrides?.dislikes ?? rules.dislikes,
         pantryItems: overrides?.pantryItems ?? activePlan?.pantryItems ?? profile?.pantryItems ?? [],
         focusMode: overrides?.focusMode ?? 'balanced',
       };
