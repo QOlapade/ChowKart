@@ -415,7 +415,7 @@ export const MealsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => void regenerateDayMeals(safeActiveDayIdx)}
-            className="text-xs font-semibold text-[var(--ck-primary)] hover:underline"
+            className="inline-flex items-center text-sm font-semibold text-[var(--ck-primary)] hover:underline min-h-[44px] px-2"
           >
             Refresh day
           </button>
