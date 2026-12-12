@@ -43,6 +43,11 @@ const FullScreenLoader: React.FC = () => (
   </div>
 );
 
+/** Quiet placeholder while a public page's code loads: no logo splash. */
+const PublicPageLoader: React.FC = () => (
+  <div className="min-h-screen bg-[var(--ck-bg)]" aria-busy="true" aria-label="Loading" />
+);
+
 const RouteContentLoader: React.FC = () => (
   <div className="ck-panel rounded-3xl p-8 animate-pulse space-y-4">
     <div className="h-6 w-48 bg-[var(--ck-surface-alt)] rounded-lg" />
@@ -68,9 +73,10 @@ const PublicOnlyRoute: React.FC<{ children: React.ReactNode; allowGuest?: boolea
   children,
   allowGuest = false,
 }) => {
-  const { user, isGuest, authReady, profile, profileLoading } = useAuth();
+  const { user, isGuest, profile, profileLoading } = useAuth();
   const { pathname } = useLocation();
-  if (!authReady && !isGuest) return <FullScreenLoader />;
+  // No splash while the session check runs: most visitors here are signed out,
+  // so show the page at once and redirect if a session turns up.
   if (user && profileLoading) return <FullScreenLoader />;
   if (user || (isGuest && !allowGuest)) {
     if (profile && !profile.onboardingCompleted) {
@@ -83,7 +89,7 @@ const PublicOnlyRoute: React.FC<{ children: React.ReactNode; allowGuest?: boolea
   // screen while the new page's code loaded, so the URL changed but the page
   // didn't.
   return (
-    <Suspense key={pathname} fallback={<FullScreenLoader />}>
+    <Suspense key={pathname} fallback={<PublicPageLoader />}>
       {children}
     </Suspense>
   );

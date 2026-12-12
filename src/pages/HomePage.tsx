@@ -113,9 +113,9 @@ export const HomePage: React.FC = () => {
                 </div>
                 <Link
                   to="/grocery-list"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ck-primary)] hover:underline whitespace-nowrap shrink-0 mt-1"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--ck-primary)] hover:underline whitespace-nowrap shrink-0 min-h-[44px] px-1"
                 >
-                  <span>Open ledger</span>
+                  <span>Grocery list</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               </div>

@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChowKartLogo } from '../components/ChowKartLogo';
 import { useAuth } from '../context/AuthContext';
-import { PASSWORD_RULE_HINT, validatePassword } from '../lib/authHelpers';
+import { PasswordField } from '../components/PasswordField';
+import { validatePassword } from '../lib/authHelpers';
 
 /** Where the "reset your password" email link lands (Supabase recovery session). */
 export const ResetPasswordPage: React.FC = () => {
@@ -40,9 +41,6 @@ export const ResetPasswordPage: React.FC = () => {
     }
   };
 
-  const input =
-    'w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-4 py-3 text-sm min-h-[46px]';
-
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md space-y-6">
@@ -67,27 +65,21 @@ export const ResetPasswordPage: React.FC = () => {
             </p>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-3">
-              <label className="block text-xs font-semibold">
-                New password ({PASSWORD_RULE_HINT})
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={8}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={`${input} mt-1.5`}
-                />
-              </label>
-              <label className="block text-xs font-semibold">
-                Type it again
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                  className={`${input} mt-1.5`}
-                />
-              </label>
+              <PasswordField
+                id="reset-password"
+                label="New password"
+                value={password}
+                onChange={setPassword}
+                autoComplete="new-password"
+                showChecklist
+              />
+              <PasswordField
+                id="reset-confirm"
+                label="Type it again"
+                value={confirm}
+                onChange={setConfirm}
+                autoComplete="new-password"
+              />
               {error && (
                 <p role="alert" className="text-xs font-medium text-[var(--ck-danger)]">
                   {error}

@@ -27,7 +27,8 @@ export const ChowieComposer = React.memo(function ChowieComposer({ sending, init
         type="text"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="Ask Chowie (e.g. What can I cook with ₦3,000?)"
+        placeholder="Ask Chowie..."
+        aria-label="Ask Chowie, for example: what can I cook with ₦3,000?"
         className="flex-1 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-bg)] px-4 py-2.5 text-sm min-h-[46px] focus:outline-none focus:border-[var(--ck-primary)]"
       />
       <button

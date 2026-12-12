@@ -115,3 +115,18 @@ export function validatePassword(password: string): string | null {
   }
   return null;
 }
+
+export interface PasswordCheck {
+  id: 'length' | 'letter' | 'number';
+  label: string;
+  met: boolean;
+}
+
+/** Live checklist for the password rule, in the same order as PASSWORD_RULE_HINT. */
+export function passwordChecks(password: string): PasswordCheck[] {
+  return [
+    { id: 'length', label: 'At least 8 characters', met: password.length >= 8 },
+    { id: 'letter', label: 'A letter', met: /[A-Za-z]/.test(password) },
+    { id: 'number', label: 'A number', met: /\d/.test(password) },
+  ];
+}

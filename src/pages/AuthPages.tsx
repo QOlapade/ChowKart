@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Loader2, Lock, Mail, Sparkles } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Loader2, Mail, Sparkles } from 'lucide-react';
 import { ChowKartLogo } from '../components/ChowKartLogo';
+import { PasswordField } from '../components/PasswordField';
 import { PrivacyNoticeTrigger } from '../components/PrivacyNoticeModal';
 import { useAuth } from '../context/AuthContext';
 import { isNativeMobileShell } from '../lib/apiBase';
@@ -9,7 +10,6 @@ import {
   checkGoogleProviderEnabled,
   formatAuthError,
   isEmailNotConfirmedError,
-  PASSWORD_RULE_HINT,
   validatePassword,
 } from '../lib/authHelpers';
 
@@ -205,6 +205,7 @@ export const LoginPage: React.FC = () => {
                     <input
                       id="login-email"
                       type="email"
+                      autoComplete="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -214,32 +215,23 @@ export const LoginPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="login-password" className="text-xs font-semibold">
-                      Password
-                    </label>
+                <PasswordField
+                  id="login-password"
+                  label="Password"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  labelAside={
                     <button
                       type="button"
                       onClick={() => void handleReset()}
-                      className="text-xs font-semibold text-[var(--ck-primary)] hover:underline"
+                      className="text-xs font-semibold text-[var(--ck-primary)] hover:underline min-h-[44px] px-1"
                     >
                       Forgot password?
                     </button>
-                  </div>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-[var(--ck-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      id="login-password"
-                      type="password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter your password"
-                      className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] pl-10 pr-4 py-2.5 text-sm min-h-[46px]"
-                    />
-                  </div>
-                </div>
+                  }
+                />
 
                 <button
                   type="submit"
@@ -454,6 +446,7 @@ export const RegisterPage: React.FC = () => {
                   <input
                     id="reg-name"
                     type="text"
+                    autoComplete="name"
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
@@ -469,6 +462,7 @@ export const RegisterPage: React.FC = () => {
                   <input
                     id="reg-email"
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -477,21 +471,15 @@ export const RegisterPage: React.FC = () => {
                   />
                 </div>
 
-                <div>
-                  <label htmlFor="reg-password" className="block text-xs font-semibold mb-1.5">
-                    Password ({PASSWORD_RULE_HINT})
-                  </label>
-                  <input
-                    id="reg-password"
-                    type="password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Create a secure password"
-                    className="w-full rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] px-4 py-2.5 text-sm min-h-[46px]"
-                  />
-                </div>
+                <PasswordField
+                  id="reg-password"
+                  label="Password"
+                  value={password}
+                  onChange={setPassword}
+                  autoComplete="new-password"
+                  placeholder="Create a secure password"
+                  showChecklist
+                />
 
                 <button
                   type="submit"
