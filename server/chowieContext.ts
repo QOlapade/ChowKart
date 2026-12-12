@@ -16,7 +16,10 @@ import {
   healthTips,
   savedHealthConditions,
 } from '../src/lib/healthConditions.js';
-import { groupStock, todayISO, type StockItem } from '../src/lib/kitchenStock.js';
+import { groupStock, stockOnHand, todayISO, useFirstItems, type StockItem } from '../src/lib/kitchenStock.js';
+import { chowieBudgetCheck } from '../src/lib/chowieBudget.js';
+import { preferredCuisines } from '../src/lib/cuisines.js';
+import { wantedMealPeriods } from '../src/lib/mealPeriods.js';
 import { lineNeeds, mealCounts } from '../src/lib/listNeeds.js';
 import {
   findBestMarketPrice,
@@ -162,7 +165,9 @@ export async function loadChowieContext(
     db.from('profiles').select('*').eq('id', opts.userId).maybeSingle(),
     db
       .from('plans')
-      .select('id,title,status,total_budget,duration_days,selected_days,household_adults,household_children,market_id,market_name,diet_type,allergies,dislikes,pantry_items,location_area,estimated_min_total,estimated_max_total,actual_spent_total,item_count,purchased_count,created_at,updated_at')
+      // All columns: newer ones (meal_periods, focus_mode) may not exist on every database yet,
+      // and naming a missing column would fail the whole query.
+      .select('*')
       .eq('user_id', opts.userId)
       .order('updated_at', { ascending: false })
       .limit(12),
@@ -356,8 +361,54 @@ export async function loadChowieContext(
     (c) => !avoidingCondition([c.itemName], healthConditions)
   );
 
+  // The planner's own budget figures for the active plan (or the usual budget when there is none),
+  // so Chowie quotes the same floor and covered days as the planner instead of its own sums.
+  const planDays = Number(activePlan?.duration_days ?? profile.default_duration_days ?? 7);
+  const planStock = activePlan ? stock.filter((s) => !String(s.sourceRef || '').startsWith(`${activePlan.id}:`)) : stock;
+  const check = chowieBudgetCheck(
+    {
+      totalBudget: Number(activePlan?.total_budget ?? profile.default_budget_ngn ?? 0),
+      durationDays: planDays,
+      selectedDays: Array.isArray(activePlan?.selected_days) ? (activePlan.selected_days as string[]) : undefined,
+      householdAdults: Number(activePlan?.household_adults ?? profile.household_adults ?? 1) || 1,
+      householdChildren: Number(activePlan?.household_children ?? profile.household_children ?? 0) || 0,
+      householdChildAges: Array.isArray(profile.household_child_ages) ? (profile.household_child_ages as number[]) : [],
+      marketId,
+      dietType: diet,
+      allergies,
+      dislikes,
+      pantryItems,
+      stockOnHand: stockOnHand(planStock, today),
+      useFirst: useFirstItems(planStock, undefined, today),
+      preferCuisines: preferredCuisines({
+        homeCuisines: Array.isArray(profile.home_cuisines) ? (profile.home_cuisines as string[]) : [],
+        includeHomeCuisines: Boolean(profile.include_home_cuisines),
+      }),
+      healthConditions,
+      mealPeriods: wantedMealPeriods(activePlan?.meal_periods as string[] | undefined),
+      focusMode: activePlan?.focus_mode,
+      cookingStyle: activePlan?.cooking_style,
+    },
+    prices
+  );
+  const budgetCheck = check
+    ? {
+        for: activePlan ? 'the active plan' : 'their usual budget (no active plan)',
+        budget: naira(check.budget),
+        days: check.days,
+        mealsEachDay: check.mealsEachDay,
+        needsAtLeast: naira(check.floor),
+        coversAllDays: check.coversAllDays,
+        daysThisBudgetCovers: check.fittedDays,
+        shortBy: check.shortBy > 0 ? naira(check.shortBy) : null,
+        note:
+          "These are the planner's own figures (cheapest varied plan for these days, meals and household at the top of the sample price range). Quote them as they are; never work out a floor or covered days yourself.",
+      }
+    : null;
+
   const data: Record<string, unknown> = {
     today,
+    budgetCheck,
     profile: {
       name: profile.full_name || null,
       location: [profile.location_area, profile.location_city, profile.location_state].filter(Boolean).join(', ') || null,
