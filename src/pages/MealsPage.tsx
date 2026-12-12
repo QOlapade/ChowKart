@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ChefHat, Clock, MoreHorizontal, Plus, RefreshCw, Search, Sparkles, Trash2, UtensilsCrossed } from 'lucide-react';
+import { CheckCircle2, ChefHat, Clock, Flame, MoreHorizontal, Plus, RefreshCw, Search, Sparkles, Trash2, UtensilsCrossed } from 'lucide-react';
 import { SAMPLE_MEAL_TEMPLATES } from '../data/nigerianCatalog';
 import { useCatalog } from '../context/CatalogContext';
 import { useAuth } from '../context/AuthContext';
@@ -11,6 +11,7 @@ import { fitsSlot, formatNaira, getAlternativeMealsForSlot, isMealCompatible, is
 import { basketNote } from '../lib/basketNote';
 import { recipeForMeal } from '../lib/catalog';
 import { formatPrepTime } from '../lib/prepTime';
+import { estimateServingNutrition, formatNutrition } from '../lib/mealNutrition';
 import { mealImagePath } from '../lib/mealImage';
 import { isLeftover, leftoverSourceId, potCovers, potStep, servingsNow } from '../lib/potMode';
 import { clampDayIndex, formatDayOrdinal } from '../lib/planningDays';
@@ -277,6 +278,15 @@ export const MealsPage: React.FC = () => {
                 <p className="text-xs font-semibold inline-flex items-center gap-1 text-[var(--ck-text)]">
                   <Clock aria-hidden="true" className="w-3.5 h-3.5" />
                   <span>About {prep} to cook</span>
+                </p>
+              ) : null;
+            })()}
+            {(() => {
+              const est = estimateServingNutrition(recipeForMeal(potSource ?? meal));
+              return est ? (
+                <p className="text-xs inline-flex items-center gap-1 text-[var(--ck-text-muted)]">
+                  <Flame aria-hidden="true" className="w-3.5 h-3.5" />
+                  <span>{formatNutrition(est)} a serving (estimate)</span>
                 </p>
               ) : null;
             })()}
@@ -555,6 +565,15 @@ export const MealsPage: React.FC = () => {
                   })()}
                 </p>
                 <h3 className="font-editorial text-2xl font-bold mt-1">{detailMeal.name}</h3>
+                {(() => {
+                  const est = estimateServingNutrition(recipeForMeal(detailMeal));
+                  return est ? (
+                    <p className="text-xs text-[var(--ck-text-muted)] mt-1">
+                      {formatNutrition(est)} a serving. This is an estimate from typical values for these foods;
+                      the real figure depends on how much goes on the plate and how much oil goes in the pot.
+                    </p>
+                  ) : null;
+                })()}
               </div>
               <button
                 type="button"
