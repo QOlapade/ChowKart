@@ -12,6 +12,7 @@ import { basketNote } from '../lib/basketNote';
 import { recipeForMeal } from '../lib/catalog';
 import { formatPrepTime } from '../lib/prepTime';
 import { mealImagePath } from '../lib/mealImage';
+import { isLeftover, leftoverSourceId, potCovers, potStep, servingsNow } from '../lib/potMode';
 import { clampDayIndex, formatDayOrdinal } from '../lib/planningDays';
 import type { MealPeriod, MealTemplate, PlannedMeal } from '../types/chowkart';
 import { currentFoodRules } from '../lib/dietarySafety';
@@ -183,7 +184,12 @@ export const MealsPage: React.FC = () => {
       );
     }
 
-    const imgPath = mealImagePath(meal);
+    // A leftover shows its pot's dish.
+    const potSource = isLeftover(meal) ? meals.find((m) => m.id === leftoverSourceId(meal)) : undefined;
+    const imgPath = mealImagePath(potSource ?? meal);
+    const keptFor = potCovers(meal)
+      .map((c) => meals.find((m) => m.id === c.mealId))
+      .filter((m): m is PlannedMeal => Boolean(m));
 
     return (
       <article
@@ -231,6 +237,17 @@ export const MealsPage: React.FC = () => {
                 </p>
               ) : null;
             })()}
+            {potSource && (
+              <p className="text-xs font-semibold text-[var(--ck-text)]">
+                From {potSource.dayLabel} {potSource.period.toLowerCase()}'s pot · nothing to buy
+              </p>
+            )}
+            {keptFor.length > 0 && (
+              <p className="text-xs font-semibold text-[var(--ck-text)]">
+                Cook for {meal.servings}: {servingsNow(meal)} now, the rest for{' '}
+                {keptFor.map((m) => `${m.dayLabel} ${m.period.toLowerCase()}`).join(' and ')}
+              </p>
+            )}
             <p className="text-xs text-[var(--ck-text-muted)]">
               {meal.servings} serving(s) · {meal.neededIngredients.length} to buy
               {meal.pantryIngredients.length > 0 ? ` · ${meal.pantryIngredients.length} in pantry` : ''}
@@ -250,7 +267,15 @@ export const MealsPage: React.FC = () => {
               }`}
             >
               {meal.cookedAt ? <CheckCircle2 className="w-3.5 h-3.5" /> : <ChefHat className="w-3.5 h-3.5" />}
-              <span>{meal.cookedAt ? 'Cooked · tap to undo' : 'Mark as cooked'}</span>
+              <span>
+                {potSource
+                  ? meal.cookedAt
+                    ? 'Eaten · tap to undo'
+                    : 'Mark as eaten'
+                  : meal.cookedAt
+                    ? 'Cooked · tap to undo'
+                    : 'Mark as cooked'}
+              </span>
             </button>
             <div className="flex items-center justify-between text-xs">
               <span className="text-[var(--ck-text-muted)]">Servings</span>
@@ -495,7 +520,7 @@ export const MealsPage: React.FC = () => {
               <div className="space-y-2 pt-1">
                 <h4 className="font-editorial font-bold text-base">Kitchen Method</h4>
                 <ol className="list-decimal pl-5 space-y-1.5 text-sm text-[var(--ck-text-muted)] leading-relaxed">
-                  {detailMeal.cookingSteps.map((step, i) => (
+                  {[potStep(detailMeal, meals), ...detailMeal.cookingSteps].filter((step): step is string => Boolean(step)).map((step, i) => (
                     <li key={i}>{step}</li>
                   ))}
                 </ol>

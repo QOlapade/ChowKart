@@ -27,6 +27,7 @@ import { mealFamily, mealProtein, type MealFamily } from './mealFamily.js';
 import { mealPlate } from './nutrition.js';
 import { isRecipeCombinationSensible } from './recipeQuality.js';
 import { findBestMarketPrice } from './marketPrices.js';
+import { isLeftover, leftoverSourceId, makeLeftover, potFriendly, potTag } from './potMode.js';
 import { mainMealsPlural, mainMealsSingular, wantedMealPeriods } from './mealPeriods.js';
 import { isPortionTag, portionTag, type PortionOverride } from './mealPortions.js';
 import {
@@ -161,6 +162,10 @@ interface Slot {
   period: MealPeriod;
   dish: Dish;
   side: SideProtein | null;
+  /** Pot mode: this meal is cooked big enough to cover the next main meal too. */
+  pot?: boolean;
+  /** Pot mode: this meal is the leftover of an earlier pot. */
+  leftoverOf?: Slot;
 }
 
 const BREAKFAST_FAMILIES = new Set<MealFamily>(['bread', 'pap', 'yam', 'sweet-potato', 'plantain', 'beans', 'garri', 'other']);
@@ -243,7 +248,7 @@ function analyse(
     useFirst: names.some((n) => useFirst.has(n)),
     bonus:
       (wantQuick ? ((t.prepMinutes ?? 35) <= 25 ? 12 : -5) : 0) +
-      (input.cookingStyle === 'batch' ? (t.batchFriendly ? 12 : -5) : 0) +
+      (input.cookingStyle === 'batch' ? (potFriendly(t, mealFamily(t)) ? 4 : -3) + (t.batchFriendly ? 2 : 0) : 0) +
       (t.ownRecipe ? 3 : 0) +
       (t.cuisine && preferCuisines.has(t.cuisine) ? 4.5 : 0) +
       (names.some((n) => useFirst.has(n)) ? 2 : 0),
@@ -303,6 +308,7 @@ function pickTimetable(
   const mainPeriods = (['Lunch', 'Dinner'] as const).filter((p) => wanted.includes(p));
   // The last main meal of the day is the last chance for protein.
   const lastMain = mainPeriods[mainPeriods.length - 1];
+  const potMode = input.cookingStyle === 'batch';
   const uses = new Map<string, number>();
   const lastDay = new Map<string, number>();
   const kindUses = new Map<ProteinKind, number>(MAIN_KINDS.map((k) => [k, 0]));
@@ -398,6 +404,19 @@ function pickTimetable(
     let todayFried = false;
     const yesterdayFried = slots.some((s) => s.dayIndex === day - 1 && s.period !== 'Breakfast' && s.dish.fried);
     for (const period of mainPeriods) {
+      // Pot mode: yesterday's pot for this meal covers it today, so cook days and rest days alternate.
+      const pot = potMode ? slots.find((s) => s.dayIndex === day - 1 && s.period === period && s.pot) : undefined;
+      if (pot) {
+        const kind = pot.dish.ownKind ?? pot.side?.kind ?? null;
+        slots.push({ dayIndex: day, period, dish: pot.dish, side: pot.side, leftoverOf: pot });
+        if (kind) kindUses.set(kind, (kindUses.get(kind) || 0) + 1);
+        todayFamily = pot.dish.family;
+        todayKind = kind;
+        dayHasProtein = dayHasProtein || pot.dish.protein || Boolean(pot.side);
+        todaySwallow = todaySwallow || pot.dish.family === 'swallow';
+        todayFried = todayFried || pot.dish.fried;
+        continue;
+      }
       const yesterday = slots.find((s) => s.dayIndex === day - 1 && s.period === period);
       // Hard rules, most important first; each applies only while something still fits.
       const usedToday = new Set(slots.filter((s) => s.dayIndex === day).map((s) => s.dish.t.id));
@@ -450,6 +469,8 @@ function pickTimetable(
         if (d.ownGrams > 0) score += 1;
         if (d.limited) score -= 5;
         if (period === lastMain && !dayHasProtein && (d.protein || side)) score += 3;
+        // Pot mode: a cook-day pot also feeds tomorrow, so it should keep well.
+        if (potMode && day < days - 1) score += potFriendly(d.t, d.family) ? 3 : -3;
         // Spread repeats out rather than cycling the same few dishes every few days.
         const last = lastDay.get(d.t.id);
         if (last !== undefined && day - last <= 4) score -= 2.5 - 0.5 * (day - last - 1);
@@ -468,7 +489,8 @@ function pickTimetable(
       });
       scored.sort((a, b) => b.score - a.score || a.i - b.i);
       const best = scored[0];
-      slots.push({ dayIndex: day, period, dish: best.d, side: best.side });
+      const cookPot = potMode && day < days - 1 && potFriendly(best.d.t, best.d.family);
+      slots.push({ dayIndex: day, period, dish: best.d, side: best.side, ...(cookPot ? { pot: true } : {}) });
       uses.set(best.d.t.id, (uses.get(best.d.t.id) || 0) + 1);
       lastDay.set(best.d.t.id, day);
       if (best.kind) kindUses.set(best.kind, (kindUses.get(best.kind) || 0) + 1);
@@ -503,11 +525,20 @@ function buildMeals(
   servings: number,
   allPrices: MarketPrice[]
 ): PlannedMeal[] {
-  return slots.map((slot) => {
+  const idOf = (slot: Slot) => `meal_${planId}_${slot.dayIndex}_${slot.period.toLowerCase()}`;
+  const covered = new Map<Slot, Slot[]>();
+  for (const slot of slots) {
+    if (slot.leftoverOf) covered.set(slot.leftoverOf, [...(covered.get(slot.leftoverOf) ?? []), slot]);
+  }
+  const cooked = new Map<Slot, PlannedMeal>();
+  const meals = slots.map((slot): PlannedMeal | null => {
+    if (slot.leftoverOf) return null;
+    const leftovers = covered.get(slot) ?? [];
     const tags = portionsFor(slot, grams).map(portionTag);
-    const fields = mealFieldsFromTemplate(slot.dish.t, servings, input.pantryItems, input.marketId, allPrices, tags);
-    return {
-      id: `meal_${planId}_${slot.dayIndex}_${slot.period.toLowerCase()}`,
+    // A pot is cooked for its own meal and every meal it covers.
+    const fields = mealFieldsFromTemplate(slot.dish.t, servings * (1 + leftovers.length), input.pantryItems, input.marketId, allPrices, tags);
+    const meal: PlannedMeal = {
+      id: idOf(slot),
       planId,
       userId: input.userId,
       dayIndex: slot.dayIndex,
@@ -515,7 +546,20 @@ function buildMeals(
       period: slot.period,
       ...fields,
       name: slot.side ? `${slot.dish.t.name} + ${slot.side.label}` : slot.dish.t.name,
+      tags: [...fields.tags, ...leftovers.map((l) => potTag(idOf(l), servings))],
     };
+    cooked.set(slot, meal);
+    return meal;
+  });
+  return slots.map((slot, i) => {
+    const meal = meals[i];
+    if (meal) return meal;
+    const source = cooked.get(slot.leftoverOf!)!;
+    return makeLeftover(
+      source,
+      { id: idOf(slot), dayIndex: slot.dayIndex, dayLabel: dayLabels[slot.dayIndex] || `Day ${slot.dayIndex + 1}`, period: slot.period },
+      servings
+    );
   });
 }
 
@@ -604,7 +648,12 @@ export function planWithFoodEngine(
     templates.set(t.name, t);
   }
 
-  const hasMeatOrFish = (meal: PlannedMeal): boolean => {
+  const hasMeatOrFish = (meal: PlannedMeal, meals: readonly PlannedMeal[]): boolean => {
+    // A leftover has what its pot has.
+    if (isLeftover(meal)) {
+      const source = meals.find((m) => m.id === leftoverSourceId(meal));
+      return source ? hasMeatOrFish(source, meals) : false;
+    }
     if (meal.tags.some(isPortionTag)) return true;
     const template = templates.get(meal.recipeId ?? '');
     return template ? ['poultry', 'meat', 'fish'].includes(mealProtein(template)) : false;
@@ -775,7 +824,7 @@ export function planWithFoodEngine(
   // for one and a month weighs variety about four times as much. Ties keep the more varied option.
   const mainCount = days * mainsPerDay;
   const planScore = (f: Fit) =>
-    f.withMeat * 5.5 + new Set(f.meals.filter((m) => m.period !== 'Breakfast').map((m) => m.recipeId)).size * (mainCount / 14);
+    f.withMeat * 5.5 + new Set(f.meals.filter((m) => m.period !== 'Breakfast').filter((m) => m.recipeId).map((m) => m.recipeId)).size * (mainCount / 14);
   // The four most varied rotations are enough; trying every one made plans slow to build on phones.
   for (const { level, pools, shift = 0 } of fitting.slice(0, 4)) {
     let best = null as Fit | null;
@@ -787,7 +836,7 @@ export function planWithFoodEngine(
       const { slots, relaxed } = tryPlan(-4, cheapest, MIN_PORTION_GRAMS, level, step / 40, reroll + shift, pools);
       const c = costOf(slots, MIN_PORTION_GRAMS);
       if (c.max > budget) continue;
-      const withMeat = c.meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m)).length;
+      const withMeat = c.meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m, c.meals)).length;
       if (!best || withMeat > best.withMeat || (withMeat === best.withMeat && c.max > best.max)) {
         best = { meals: c.meals, relaxed, max: c.max, withMeat };
       }
@@ -824,7 +873,7 @@ export function planWithFoodEngine(
     for (const m of meals) if (m.recipeId) recipeUses.set(m.recipeId, (recipeUses.get(m.recipeId) || 0) + 1);
     const overCap = [...recipeUses].some(([id, n]) => n > Math.ceil((days * (templates.get(id)?.staple ? 10 : 7)) / 30));
     if (overCap && !relaxed.some((r) => r.rule === 'dish-caps')) relaxed = [...relaxed, { rule: 'dish-caps', count: 1 } as RelaxedRule];
-    const withMeat = meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m)).length;
+    const withMeat = meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m, meals)).length;
     return {
       groceryItems: items,
       meals,

@@ -228,8 +228,13 @@ test('#17A: cookingStyle (quick / batch) and focusMode (stretch_budget) influenc
 
   const quickCount = (res: typeof quick) =>
     res.meals.filter((m) => (SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId)?.prepMinutes ?? 35) <= 25).length;
+  // A pot-mode leftover eats its pot's dish (it has no recipe of its own).
+  const recipeIdOf = (res: typeof batch, m: (typeof batch)['meals'][number]) => {
+    const source = m.tags.find((t) => t.startsWith('leftover-of:'))?.slice('leftover-of:'.length);
+    return source ? res.meals.find((x) => x.id === source)?.recipeId : m.recipeId;
+  };
   const batchCount = (res: typeof batch) =>
-    res.meals.filter((m) => Boolean(SAMPLE_MEAL_TEMPLATES.find((t) => t.id === m.recipeId)?.batchFriendly)).length;
+    res.meals.filter((m) => Boolean(SAMPLE_MEAL_TEMPLATES.find((t) => t.id === recipeIdOf(res, m))?.batchFriendly)).length;
 
   assert.ok(
     quickCount(quick) > quickCount(batch),

@@ -802,7 +802,7 @@ function generatePlanUncached(
   }
   let result = engine ?? planListFirst(input, priced, planId, dayLabels, requestedDays, restrictedPool, engineInfo.cheapest);
   let cuisineNote: string | null =
-    engine && restrictedPool !== compatibleMeals && !engine.meals.every((m) => restrictedPool.some((t) => t.id === m.recipeId))
+    engine && restrictedPool !== compatibleMeals && !engine.meals.every((m) => !m.recipeId || restrictedPool.some((t) => t.id === m.recipeId))
       ? CUISINE_FALLBACK_NOTE
       : null;
   if (
