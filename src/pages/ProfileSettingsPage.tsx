@@ -726,64 +726,9 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
           Your household plans, kitchen pantry, custom theme, and Chowie threads are isolated to your account under Nigeria&apos;s NDPA 2023 and never shared with other shoppers.
         </p>
 
-        {!isGuest && user && showDeleteConfirm && (
-          <div
-            className="rounded-2xl border border-[var(--ck-danger)] p-4 space-y-3"
-            style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
-          >
-            <p className="text-xs font-bold">Permanently delete your ChowKart account?</p>
-            <p className="text-xs leading-relaxed">
-              This immediately erases your profile, saved plans, grocery lists, kitchen stock, Chowie history, and cached offline data. This cannot be undone.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={deleteTyped}
-                onChange={(e) => setDeleteTyped(e.target.value)}
-                placeholder="Type DELETE to confirm"
-                aria-label="Type DELETE to confirm account deletion"
-                className="rounded-xl border border-[var(--ck-danger)] bg-[var(--ck-surface)] text-[var(--ck-text)] px-3 py-2 text-xs min-h-[40px]"
-              />
-              <button
-                type="button"
-                disabled={deleting || deleteTyped.trim().toUpperCase() !== 'DELETE'}
-                onClick={() => void handleConfirmDeleteAccount()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ck-danger)] text-white text-xs font-semibold min-h-[40px] disabled:opacity-50"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{deleting ? 'Deleting…' : 'Delete Permanently'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setDeleteTyped('');
-                  setDeleteError(null);
-                }}
-                className="px-3 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text)] text-xs font-semibold min-h-[40px]"
-              >
-                Cancel
-              </button>
-            </div>
-            {deleteError && (
-              <p role="alert" className="text-xs font-semibold">
-                {deleteError}
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--ck-border)]">
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-[var(--ck-border)]">
           {!isGuest && user ? (
             <>
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ck-danger)] hover:underline"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete my account permanently</span>
-              </button>
               <button
                 type="button"
                 onClick={async () => {
@@ -806,6 +751,76 @@ const ProfileSettingsForm: React.FC<{ seed: ProfileFormSeed }> = ({ seed }) => {
           )}
         </div>
       </section>
+
+      {!isGuest && user && (
+        <section
+          aria-labelledby="danger-zone-heading"
+          className="rounded-3xl border-2 border-[var(--ck-danger)] bg-[var(--ck-surface)] p-6 space-y-3"
+        >
+          <h2 id="danger-zone-heading" className="font-editorial text-xl font-bold text-[var(--ck-danger)]">
+            Danger zone
+          </h2>
+          <p className="text-xs text-[var(--ck-text-muted)] leading-relaxed">
+            Deleting your account erases everything ChowKart keeps for you. If you only want to leave for now, use
+            Sign out above instead.
+          </p>
+          {showDeleteConfirm ? (
+            <div
+              className="rounded-2xl border border-[var(--ck-danger)] p-4 space-y-3"
+              style={{ backgroundColor: 'var(--ck-danger-bg)', color: 'var(--ck-danger-text)' }}
+            >
+              <p className="text-xs font-bold">Permanently delete your ChowKart account?</p>
+              <p className="text-xs leading-relaxed">
+                This immediately erases your profile, saved plans, grocery lists, kitchen stock, Chowie history, and cached offline data. This cannot be undone.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={deleteTyped}
+                  onChange={(e) => setDeleteTyped(e.target.value)}
+                  placeholder="Type DELETE to confirm"
+                  aria-label="Type DELETE to confirm account deletion"
+                  className="rounded-xl border border-[var(--ck-danger)] bg-[var(--ck-surface)] text-[var(--ck-text)] px-3 py-2 text-xs min-h-[40px]"
+                />
+                <button
+                  type="button"
+                  disabled={deleting || deleteTyped.trim().toUpperCase() !== 'DELETE'}
+                  onClick={() => void handleConfirmDeleteAccount()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ck-danger)] text-white text-xs font-semibold min-h-[40px] disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{deleting ? 'Deleting…' : 'Delete Permanently'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDeleteConfirm(false);
+                    setDeleteTyped('');
+                    setDeleteError(null);
+                  }}
+                  className="px-3 py-2 rounded-xl border border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text)] text-xs font-semibold min-h-[40px]"
+                >
+                  Cancel
+                </button>
+              </div>
+              {deleteError && (
+                <p role="alert" className="text-xs font-semibold">
+                  {deleteError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowDeleteConfirm(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--ck-danger)] text-[var(--ck-danger)] text-xs font-semibold min-h-[42px]"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete my account…</span>
+            </button>
+          )}
+        </section>
+      )}
     </div>
   );
 };
