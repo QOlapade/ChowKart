@@ -15,6 +15,7 @@ import type {
   MealPeriod,
   MealTemplate,
   Plan,
+  PlanFocusMode,
   PlannedMeal,
 } from '../types/chowkart';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
@@ -27,6 +28,7 @@ import { hasAvoidedFood, healthNote, healthTips } from './healthConditions.js';
 import { findBestMarketPrice, normalizeFoodKey } from './marketPrices.js';
 import { baseDishName, portionTagsOf, withPortions } from './mealPortions.js';
 import { makePantryMatcher } from './pantryMatch.js';
+import { describeMealPeriods, mainMealsPlural, mealCountLabel, wantedMealPeriods } from './mealPeriods.js';
 
 export interface PlannerInput {
   userId: string;
@@ -43,7 +45,7 @@ export interface PlannerInput {
   allergies: string[];
   dislikes: string[];
   pantryItems: string[];
-  focusMode?: 'balanced' | 'stretch_budget' | 'high_protein' | 'quick_student';
+  focusMode?: PlanFocusMode;
   cookingStyle?: CookingStyle;
   includeLogisticsBuffer?: boolean;
   /** Food already in the kitchen, per item, in each food's default unit. Only the rest is bought. */
@@ -54,6 +56,8 @@ export interface PlannerInput {
   preferCuisines?: string[];
   /** Health conditions (see lib/healthConditions.ts): avoided foods are left out, limited dishes are capped. */
   healthConditions?: string[];
+  /** The meals cooked each day (see lib/mealPeriods.ts). Unset means breakfast, lunch and dinner. */
+  mealPeriods?: MealPeriod[];
 }
 
 export interface GeneratedPlanResult {
@@ -657,6 +661,15 @@ export function generatePlan(
   }
 }
 
+/** The choices a plan is built with, kept on the plan so rebuilding it keeps them. */
+function planChoices(input: PlannerInput): Pick<Plan, 'focusMode' | 'cookingStyle' | 'mealPeriods'> {
+  return {
+    focusMode: input.focusMode ?? 'balanced',
+    cookingStyle: input.cookingStyle ?? 'all',
+    mealPeriods: wantedMealPeriods(input.mealPeriods),
+  };
+}
+
 function generatePlanUncached(
   input: PlannerInput,
   allPrices: MarketPrice[],
@@ -692,6 +705,7 @@ function generatePlanUncached(
       allergies: input.allergies,
       dislikes: input.dislikes,
       pantryItems: input.pantryItems,
+      ...planChoices(input),
       status: 'active',
       estimatedMinTotal: 0,
       estimatedMaxTotal: 0,
@@ -731,6 +745,7 @@ function generatePlanUncached(
     planWithFoodEngine(input, priced, planId, dayLabels, requestedDays, compatibleMeals, SAMPLE_MEAL_TEMPLATES, engineInfo);
   // Below the cheapest varied plan for the whole period: the engine plans fewer days
   // (still varied) and says what the whole period needs. The engine plans every budget.
+  const wanted = wantedMealPeriods(input.mealPeriods);
   if (!engine && Number.isFinite(engineInfo.cheapest)) {
     const needed = Math.round(engineInfo.cheapest);
     let d = Math.min(requestedDays - 1, Math.floor((requestedDays * input.totalBudget) / engineInfo.cheapest));
@@ -744,18 +759,18 @@ function generatePlanUncached(
         minimumBudgetNeeded: needed,
         varietyNote:
           shorter.mainsWithMeat < mains.length
-            ? `${shorter.mainsWithMeat} of ${mains.length} lunches and dinners have meat or fish; the rest are beans, egg or meatless dishes` +
+            ? `${shorter.mainsWithMeat} of ${mains.length} ${mainMealsPlural(wanted)} have meat or fish; the rest are beans, egg or meatless dishes` +
               (shorter.relaxedRules.some((r) => r.rule === 'dish-caps') ? ', and some dishes repeat more than usual.' : '.')
             : shorter.varietyNote,
         budgetMessage:
-          `The requested ${requestedDays}-day plan (breakfast, lunch and dinner each day) would need at least ${formatNaira(needed)} at sample prices (upper end of the range). ` +
-          `This plan covers ${d} ${d === 1 ? 'day' : 'days'} with 3 meals each day within your ${formatNaira(input.totalBudget)} instead.`,
+          `The requested ${requestedDays}-day plan (${describeMealPeriods(wanted)} each day) would need at least ${formatNaira(needed)} at sample prices (upper end of the range). ` +
+          `This plan covers ${d} ${d === 1 ? 'day' : 'days'} with ${mealCountLabel(wanted.length)} each day within your ${formatNaira(input.totalBudget)} instead.`,
       };
       break;
     }
     // Not even one full day fits: the list-first planner offers the closest option (fewer meals a day).
   }
-  let result = engine ?? planListFirst(input, priced, planId, dayLabels, requestedDays, restrictedPool);
+  let result = engine ?? planListFirst(input, priced, planId, dayLabels, requestedDays, restrictedPool, engineInfo.cheapest);
   let cuisineNote: string | null =
     engine && restrictedPool !== compatibleMeals && !engine.meals.every((m) => restrictedPool.some((t) => t.id === m.recipeId))
       ? CUISINE_FALLBACK_NOTE
@@ -765,7 +780,7 @@ function generatePlanUncached(
     prefer.length &&
     (result.meals.length === 0 || result.durationDays < requestedDays)
   ) {
-    const open = planListFirst(input, priced, planId, dayLabels, requestedDays, compatibleMeals);
+    const open = planListFirst(input, priced, planId, dayLabels, requestedDays, compatibleMeals, engineInfo.cheapest);
     if (cuisineFallbackNeeded(result, open, requestedDays)) {
       result = open;
       cuisineNote = CUISINE_FALLBACK_NOTE;
@@ -812,6 +827,7 @@ function generatePlanUncached(
     allergies: input.allergies,
     dislikes: input.dislikes,
     pantryItems: input.pantryItems,
+    ...planChoices(input),
     status: 'active',
     estimatedMinTotal: totals.estimatedMinTotal,
     estimatedMaxTotal: totals.estimatedMaxTotal,
@@ -838,106 +854,158 @@ function generatePlanUncached(
   };
 }
 
+/**
+ * The least the cheapest varied plan costs for these days, meals and household at the top of
+ * the sample price range, or null when no dish fits the food rules. This is the figure a
+ * "needs at least" message quotes, so onboarding and the planner can show it before a plan is built.
+ */
+export function estimateBudgetFloor(
+  input: Omit<PlannerInput, 'totalBudget' | 'userId' | 'marketName' | 'locationArea' | 'selectedDays'> &
+    Partial<Pick<PlannerInput, 'selectedDays'>>,
+  allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES
+): number | null {
+  const days = clampPlanDays(input.durationDays);
+  const compatible = SAMPLE_MEAL_TEMPLATES.filter((m) =>
+    isMealCompatible(m, input.dietType, input.allergies, input.dislikes, input.healthConditions)
+  );
+  if (!compatible.length) return null;
+  const labels = Array.from({ length: days }, (_, i) => input.selectedDays?.[i] || `Day ${i + 1}`);
+  const info = { cheapest: Number.POSITIVE_INFINITY };
+  const probe: PlannerInput = {
+    ...input,
+    userId: 'floor',
+    selectedDays: labels,
+    marketName: '',
+    locationArea: '',
+    totalBudget: 0,
+  };
+  planWithFoodEngine(probe, allPrices, 'plan_floor_estimate', labels, days, compatible, SAMPLE_MEAL_TEMPLATES, info);
+  return Number.isFinite(info.cheapest) ? Math.round(info.cheapest) : null;
+}
+
 function withHealthTips(meals: PlannedMeal[], conditions: readonly string[] | undefined): PlannedMeal[] {
   const tips = healthTips(conditions);
   return tips.length ? meals.map((m) => ({ ...m, cookingSteps: [...m.cookingSteps, ...tips] })) : meals;
 }
 
+/** Round a naira figure up to the next ₦500, the way people say a budget. */
+function roundUpBudget(n: number): number {
+  return Math.ceil(n / 500) * 500;
+}
+
+/**
+ * Ways to make a plan that does not fit the budget fit, each priced by building the cheapest
+ * plan it would give. Only choices that change the plan are offered: "stretch" (which keeps
+ * money back) and "shorten the days" (the preview already shows the days that fit) are not.
+ */
 export function computeBudgetRescueOptions(
   input: PlannerInput,
   groceryItems: GroceryItem[],
-  meals: PlannedMeal[],
+  _meals: PlannedMeal[],
   allPrices: MarketPrice[] = SAMPLE_MARKET_PRICES,
   markets: Market[] = SAMPLE_MARKETS,
-  fittedDays?: number
+  _fittedDays?: number
 ): BudgetRescueOption[] {
   const options: BudgetRescueOption[] = [];
+  const days = clampPlanDays(input.durationDays);
+  const wanted = wantedMealPeriods(input.mealPeriods);
+  const floorFor = (changes: Partial<PlannerInput>, prices = allPrices) =>
+    estimateBudgetFloor({ ...input, ...changes }, prices);
+  const current = floorFor({});
+  if (current === null) return options;
+  const budget = input.totalBudget;
+  const coverage = (floor: number) =>
+    floor <= budget
+      ? `Covers all ${formatDayCount(days)} within your ${formatNaira(budget)}.`
+      : `All ${formatDayCount(days)} would still need about ${formatNaira(floor)}.`;
+  const saving = (floor: number) => ({
+    estimatedSavingsMin: Math.max(0, current - floor),
+    estimatedSavingsMax: Math.max(0, current - floor),
+  });
 
-  // 1. Swap chicken / Titus fish for budget proteins or switch strategy to Stretch ₦
-  const expensiveProtein = groceryItems.find(
-    (g) => g.name.includes('Chicken') || g.name.includes('Titus') || g.name.includes('Beef')
-  );
-  if (expensiveProtein && !input.allergies.includes('eggs') && !input.dislikes.includes('eggs')) {
-    const panlaPrice = lookupItemPrice('Panla / Hake Fish (Budget)', input.marketId, 'pieces', allPrices);
-    const estSaveMin = Math.max(500, expensiveProtein.lineTotalMin - panlaPrice.unitPriceMin * 2);
-    const estSaveMax = Math.max(800, expensiveProtein.lineTotalMax - panlaPrice.unitPriceMax * 2);
-    const dislikeTag = expensiveProtein.name.includes('Chicken')
-      ? 'chicken'
-      : expensiveProtein.name.includes('Beef')
-      ? 'beef'
-      : 'titus';
-    options.push({
-      id: 'rescue_swap_protein',
-      title: `Swap ${expensiveProtein.name.split('(')[0].trim()} for budget Panla fish or Eggs`,
-      description: 'Switches to budget-stretch meals and skips pricier proteins immediately.',
-      estimatedSavingsMin: estSaveMin,
-      estimatedSavingsMax: estSaveMax,
-      actionType: 'swap_proteins',
-      payload: {
-        targetItem: expensiveProtein.name,
-        replacement: 'Panla / Hake Fish (Budget)',
-        excludeDislike: dislikeTag,
-        focusMode: 'stretch_budget',
-      },
-    });
-  } else if (input.focusMode !== 'stretch_budget') {
-    const baseBudget = Math.max(1000, input.totalBudget);
-    options.push({
-      id: 'rescue_stretch_budget',
-      title: 'Switch to Stretch ₦ budget strategy',
-      description: 'Prioritizes eggs, beans, garri, and panla meals that stretch every Naira further.',
-      estimatedSavingsMin: Math.round(baseBudget * 0.1),
-      estimatedSavingsMax: Math.round(baseBudget * 0.2),
-      actionType: 'swap_proteins',
-      payload: { focusMode: 'stretch_budget' },
-    });
+  // 1. Fewer meals a day: drop lunch first (breakfast and dinner cost least), then keep one meal.
+  if (wanted.length > 1) {
+    const fewer: MealPeriod[][] = [];
+    const dropLunch = wanted.includes('Lunch') ? wanted.filter((p) => p !== 'Lunch') : wanted.slice(1);
+    fewer.push(dropLunch);
+    if (dropLunch.length > 1) fewer.push([dropLunch.includes('Dinner') ? 'Dinner' : dropLunch[dropLunch.length - 1]]);
+    for (const periods of fewer) {
+      const floor = floorFor({ mealPeriods: periods });
+      if (floor === null || floor >= current) continue;
+      options.push({
+        id: `rescue_meals_${periods.join('_').toLowerCase()}`,
+        title: `Plan ${mealCountLabel(periods.length)} a day: ${describeMealPeriods(periods)}`,
+        description: coverage(floor),
+        ...saving(floor),
+        actionType: 'reduce_meals',
+        payload: { mealPeriods: periods, floor },
+      });
+      if (floor <= budget) break;
+    }
   }
 
-  // 2. Reduce planning duration if > 1 day
-  if (input.durationDays > 1) {
-    const mealDaysCount = fittedDays ?? new Set(meals.map((m) => m.dayIndex)).size;
-    const shorterDays =
-      mealDaysCount >= 1 && mealDaysCount < input.durationDays
-        ? mealDaysCount
-        : Math.max(1, Math.min(input.durationDays - 1, Math.floor(input.durationDays * 0.65)));
-    const currentMin = groceryItems.reduce((s, i) => s + i.lineTotalMin, 0) || input.totalBudget;
-    const currentMax = groceryItems.reduce((s, i) => s + i.lineTotalMax, 0) || input.totalBudget;
-    const ratio = (input.durationDays - shorterDays) / input.durationDays;
-    options.push({
-      id: 'rescue_reduce_days',
-      title: `Shorten plan from ${formatDayCount(input.durationDays)} to ${formatDayCount(shorterDays)}`,
-      description: 'Focuses your budget on fewer days with fuller meals and zero shortfall.',
-      estimatedSavingsMin: Math.round(currentMin * ratio),
-      estimatedSavingsMax: Math.round(currentMax * ratio),
-      actionType: 'reduce_days',
-      payload: { newDurationDays: shorterDays },
-    });
-  }
-
-  // 3. Switch from Supermarket/Mini-Mart to Open Market
+  // 2. Shop at an open market when the chosen market is dearer.
   const selectedMarket = markets.find((m) => m.id === input.marketId);
   if (selectedMarket && selectedMarket.type !== 'Open Market') {
     const openMkt =
       markets.find((m) => m.state === selectedMarket.state && m.area === selectedMarket.area && m.type === 'Open Market') ||
       markets.find((m) => m.state === selectedMarket.state && m.type === 'Open Market') ||
-      markets.find((m) => m.type === 'Open Market') ||
-      markets[0];
-    if (openMkt && openMkt.id !== selectedMarket.id) {
-      const currentMin = groceryItems.reduce((s, i) => s + i.lineTotalMin, 0) || input.totalBudget;
-      const currentMax = groceryItems.reduce((s, i) => s + i.lineTotalMax, 0) || input.totalBudget;
+      markets.find((m) => m.type === 'Open Market');
+    const floor = openMkt && openMkt.id !== selectedMarket.id ? floorFor({ marketId: openMkt.id }) : null;
+    if (openMkt && floor !== null && floor < current) {
       options.push({
         id: 'rescue_switch_market',
-        title: `Switch shopping venue to ${openMkt.name}`,
-        description: 'Open market stalls typically price staples 10%–18% lower than supermarkets.',
-        estimatedSavingsMin: Math.round(currentMin * 0.1),
-        estimatedSavingsMax: Math.round(currentMax * 0.16),
+        title: `Shop at ${openMkt.name}`,
+        description: coverage(floor),
+        ...saving(floor),
         actionType: 'switch_market',
-        payload: { marketId: openMkt.id, marketName: openMkt.name },
+        payload: { marketId: openMkt.id, marketName: openMkt.name, floor },
       });
     }
   }
 
-  return options;
+  // 3. Leave out the dearest protein on the list, if that makes the plan cheaper.
+  const expensiveProtein = groceryItems.find(
+    (g) => g.name.includes('Chicken') || g.name.includes('Titus') || g.name.includes('Beef')
+  );
+  if (expensiveProtein) {
+    const dislikeTag = expensiveProtein.name.includes('Chicken')
+      ? 'chicken'
+      : expensiveProtein.name.includes('Beef')
+      ? 'beef'
+      : 'titus';
+    const floor = input.dislikes.includes(dislikeTag) ? null : floorFor({ dislikes: [...input.dislikes, dislikeTag] });
+    if (floor !== null && floor < current) {
+      options.push({
+        id: 'rescue_swap_protein',
+        title: `Leave out ${dislikeTag === 'titus' ? 'Titus fish' : dislikeTag} for cheaper fish, beans and eggs`,
+        description: coverage(floor),
+        ...saving(floor),
+        actionType: 'swap_proteins',
+        payload: { targetItem: expensiveProtein.name, excludeDislike: dislikeTag, floor },
+      });
+    }
+  }
+
+  // 4. Raise the budget to what the whole plan needs.
+  if (current > budget) {
+    const target = roundUpBudget(current);
+    options.push({
+      id: 'rescue_raise_budget',
+      title: `Raise the budget to ${formatNaira(target)}`,
+      description: `Covers all ${formatDayCount(days)} with ${describeMealPeriods(wanted)} each day at sample prices.`,
+      estimatedSavingsMin: 0,
+      estimatedSavingsMax: 0,
+      actionType: 'raise_budget',
+      payload: { totalBudget: target, floor: current },
+    });
+  }
+
+  // Options that make the whole plan fit come first, then the biggest saving.
+  const fits = (o: BudgetRescueOption) => Number(o.payload.floor) <= budget;
+  return options.sort(
+    (a, b) => Number(fits(b)) - Number(fits(a)) || b.estimatedSavingsMax - a.estimatedSavingsMax
+  );
 }
 
 /**

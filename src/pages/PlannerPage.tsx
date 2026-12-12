@@ -25,12 +25,14 @@ import {
   formatDayCount,
   RHYTHM_OPTIONS,
 } from '../lib/planningDays.js';
-import { formatNaira, generatePlan } from '../lib/plannerEngine';
+import { estimateBudgetFloor, formatNaira, generatePlan } from '../lib/plannerEngine';
+import { ALL_MEAL_PERIODS, wantedMealPeriods } from '../lib/mealPeriods';
+import { BudgetFloorHint } from '../components/BudgetFloorHint';
 import { preferredCuisines } from '../lib/cuisines.js';
 import { nextPlannerSeed, type PlannerSeed } from '../lib/plannerSeed.js';
 import { savedHealthConditions } from '../lib/healthConditions';
 import { suggestMealsFromStock } from '../lib/stockSuggestions.js';
-import type { BudgetRescueOption, CookingStyle, DietType } from '../types/chowkart';
+import type { BudgetRescueOption, CookingStyle, DietType, MealPeriod, PlanFocusMode } from '../types/chowkart';
 
 /**
  * Holds the form back until the profile has loaded, then mounts it once with a
@@ -62,7 +64,7 @@ export const PlannerPage: React.FC = () => {
 
 const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healthConditions: string[] }> = ({ seed, preferCuisines, healthConditions }) => {
   const { user, isGuest } = useAuth();
-  const { markets, marketPrices, createAndActivatePlan } = usePlan();
+  const { markets, marketPrices, createAndActivatePlan, activePlan } = usePlan();
   const { plannerStock, stock, loading: stockLoading } = useStock();
   const navigate = useNavigate();
 
@@ -125,8 +127,16 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
   const [dislikes, setDislikes] = useState<string[]>(seed.dislikes);
   const [pantryItems, setPantryItems] = useState<string[]>(seed.pantryItems);
   const [customPantryInput, setCustomPantryInput] = useState('');
-  const [focusMode, setFocusMode] = useState<'balanced' | 'stretch_budget' | 'high_protein'>('balanced');
-  const [cookingStyle, setCookingStyle] = useState<CookingStyle>('all');
+  // Start from the choices the current plan was built with, so a new plan keeps them.
+  const [focusMode, setFocusMode] = useState<PlanFocusMode>(() => activePlan?.focusMode ?? 'balanced');
+  const [cookingStyle, setCookingStyle] = useState<CookingStyle>(() => activePlan?.cookingStyle ?? 'all');
+  const [mealPeriods, setMealPeriods] = useState<MealPeriod[]>(() => wantedMealPeriods(activePlan?.mealPeriods));
+  const toggleMealPeriod = (period: MealPeriod) => {
+    setMealPeriods((prev) => {
+      if (prev.includes(period)) return prev.length <= 1 ? prev : prev.filter((p) => p !== period);
+      return ALL_MEAL_PERIODS.filter((p) => p === period || prev.includes(p));
+    });
+  };
   const [includeLogisticsBuffer, setIncludeLogisticsBuffer] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -154,6 +164,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
       pantryItems,
       focusMode,
       cookingStyle,
+      mealPeriods,
       includeLogisticsBuffer,
     }),
     [
@@ -170,6 +181,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
       pantryItems,
       focusMode,
       cookingStyle,
+      mealPeriods,
       includeLogisticsBuffer,
     ]
   );
@@ -201,6 +213,17 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
     healthConditions,
     stock, // re-estimate when kitchen stock changes
   ]);
+
+  // The least these days and meals cost, shown under the budget while it is typed.
+  const budgetFloor = useMemo(
+    () =>
+      estimateBudgetFloor(
+        { ...plannerStock(), ...deferredPreviewArgs, preferCuisines, healthConditions },
+        marketPrices
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [deferredPreviewArgs, marketPrices, plannerStock, preferCuisines, healthConditions, stock]
+  );
 
   const cookFromStock = useMemo(
     () =>
@@ -258,6 +281,16 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
   };
 
   const applyRescueOption = (opt: BudgetRescueOption) => {
+    if (opt.actionType === 'reduce_meals') {
+      const next = Array.isArray(opt.payload.mealPeriods) ? wantedMealPeriods(opt.payload.mealPeriods as string[]) : null;
+      if (next) setMealPeriods(next);
+      return;
+    }
+    if (opt.actionType === 'raise_budget') {
+      const next = Number(opt.payload.totalBudget);
+      if (Number.isFinite(next) && next > 0) budget.reset(next);
+      return;
+    }
     if (opt.actionType === 'reduce_days') {
       const nextDays = Number(opt.payload.newDurationDays);
       if (Number.isFinite(nextDays) && nextDays >= 1) {
@@ -272,7 +305,6 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
       return;
     }
     if (opt.actionType === 'swap_proteins') {
-      setFocusMode('stretch_budget');
       const excludeDislike = typeof opt.payload.excludeDislike === 'string' ? opt.payload.excludeDislike : '';
       if (excludeDislike) {
         setDislikes((prev) => (prev.includes(excludeDislike) ? prev : [...prev, excludeDislike]));
@@ -309,6 +341,7 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
         pantryItems,
         focusMode,
         cookingStyle,
+        mealPeriods,
         includeLogisticsBuffer,
         preferCuisines,
       }, planId);
@@ -357,6 +390,12 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                   id="plan-budget"
                   field={budget}
                   className="w-full rounded-xl border border-[var(--ck-border-strong)] bg-[var(--ck-surface)] px-4 py-3 text-base font-mono-num font-bold min-h-[46px]"
+                />
+                <BudgetFloorHint
+                  floor={budgetFloor}
+                  budget={budget.lastValid}
+                  days={deferredPreviewArgs.durationDays}
+                  periods={deferredPreviewArgs.mealPeriods}
                 />
               </div>
 
@@ -570,6 +609,33 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
               </div>
             )}
 
+            <div>
+              <p className="text-xs font-semibold mb-2">Meals each day</p>
+              <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Meals each day">
+                {ALL_MEAL_PERIODS.map((period) => {
+                  const on = mealPeriods.includes(period);
+                  return (
+                    <button
+                      key={period}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleMealPeriod(period)}
+                      className={`px-2.5 py-2.5 rounded-xl border text-xs font-semibold min-h-[42px] transition-colors ${
+                        on
+                          ? 'bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]'
+                          : 'border-[var(--ck-border)] bg-[var(--ck-surface)] text-[var(--ck-text-muted)]'
+                      }`}
+                    >
+                      {period}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-[var(--ck-text-muted)] mt-1">
+                Only the meals you cook at home. Fewer meals make a small budget cover more days.
+              </p>
+            </div>
+
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <p className="text-xs font-semibold mb-2">Budget Strategy</p>
@@ -595,6 +661,11 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                     </button>
                   ))}
                 </div>
+                {focusMode === 'stretch_budget' && (
+                  <p className="text-[11px] text-[var(--ck-text-muted)] mt-1">
+                    Plans to spend about 70 to 80% of your budget and keeps the rest back. It cannot make a budget that is too small cover more.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -845,7 +916,9 @@ const PlannerForm: React.FC<{ seed: PlannerSeed; preferCuisines: string[]; healt
                             <p className="text-[11px] text-[var(--ck-text-muted)] leading-snug">{opt.description}</p>
                             {opt.estimatedSavingsMax > 0 && (
                               <p className="text-[11px] font-mono-num font-semibold text-[var(--ck-primary)]">
-                                Est. save {formatNaira(opt.estimatedSavingsMin)}–{formatNaira(opt.estimatedSavingsMax)}
+                                {opt.estimatedSavingsMin === opt.estimatedSavingsMax
+                                  ? `About ${formatNaira(opt.estimatedSavingsMax)} less`
+                                  : `Est. save ${formatNaira(opt.estimatedSavingsMin)}–${formatNaira(opt.estimatedSavingsMax)}`}
                               </p>
                             )}
                           </div>

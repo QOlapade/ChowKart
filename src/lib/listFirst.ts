@@ -10,6 +10,7 @@ import { isLimitedDish } from './healthConditions.js';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
 import { mealFamily, mealProtein } from './mealFamily.js';
 import { withPortions } from './mealPortions.js';
+import { describeMealPeriods, wantedMealPeriods } from './mealPeriods.js';
 import { describeMissingGroups, mealPlate, planBalance, type PlateGroup } from './nutrition.js';
 import {
   buildGroceryFromMeals,
@@ -74,16 +75,17 @@ export function appendLogistics(
   ];
 }
 
-function periodSets(mealsPerDay: number): MealPeriod[][] {
-  if (mealsPerDay >= 3) return [ALL_PERIODS];
+/** Every way to pick `mealsPerDay` of the meals the household cooks, in day order. */
+function periodSets(mealsPerDay: number, wanted: readonly MealPeriod[] = ALL_PERIODS): MealPeriod[][] {
+  if (mealsPerDay >= wanted.length) return [[...wanted]];
   if (mealsPerDay === 2) {
-    return [
-      ['Breakfast', 'Lunch'],
-      ['Breakfast', 'Dinner'],
-      ['Lunch', 'Dinner'],
-    ];
+    const sets: MealPeriod[][] = [];
+    for (let i = 0; i < wanted.length; i += 1) {
+      for (let j = i + 1; j < wanted.length; j += 1) sets.push([wanted[i], wanted[j]]);
+    }
+    return sets;
   }
-  return [['Breakfast'], ['Lunch'], ['Dinner']];
+  return wanted.map((p) => [p]);
 }
 
 function templatesForPeriod(pool: MealTemplate[], period: MealPeriod): MealTemplate[] {
@@ -336,6 +338,8 @@ interface FastSearchContext {
   wantQuick: boolean;
   wantBatch: boolean;
   wantStretch: boolean;
+  /** The meals the household cooks each day. */
+  wanted: MealPeriod[];
   getPatterns: (periods: MealPeriod[], requireBalanced: boolean) => CompiledPattern[];
   patternByKey: Map<string, CompiledPattern>;
 }
@@ -611,6 +615,7 @@ function buildFastSearchContext(
     wantQuick,
     wantBatch,
     wantStretch,
+    wanted: wantedMealPeriods(input.mealPeriods),
     getPatterns,
     patternByKey,
   };
@@ -698,7 +703,7 @@ function bestConstantMatch(
   useStock: boolean,
   cap: number
 ): FastConstantMatch | null {
-  const periodOptions = periodSets(scope.mealsPerDay);
+  const periodOptions = periodSets(scope.mealsPerDay, ctx.wanted);
   let best: FastConstantMatch | null = null;
   let bestRank = Number.POSITIVE_INFINITY;
 
@@ -1236,19 +1241,21 @@ function buildBudgetMessage(opts: {
   wantedLogistics: boolean;
   includedLogistics: boolean;
   hasMeals: boolean;
+  wanted?: MealPeriod[];
 }): string {
+  const wanted = opts.wanted ?? ALL_PERIODS;
   const parts: string[] = [];
   parts.push(
     `This list stays within your ${formatNaira(opts.budget)} budget at the top of the sample price range.`
   );
   if (opts.minimumBudgetNeeded > 0) {
     parts.push(
-      `The requested ${opts.requestedDays}-day plan (breakfast, lunch and dinner each day) would need at least ${formatNaira(opts.minimumBudgetNeeded)} at sample prices (upper end of the range).`
+      `The requested ${opts.requestedDays}-day plan (${describeMealPeriods(wanted)} each day) would need at least ${formatNaira(opts.minimumBudgetNeeded)} at sample prices (upper end of the range).`
     );
   }
   if (!opts.hasMeals) {
     parts.push('No complete meal could be priced within the budget from the sample prices.');
-  } else if (opts.actualDays !== opts.requestedDays || opts.actualMealsPerDay !== 3) {
+  } else if (opts.actualDays !== opts.requestedDays || opts.actualMealsPerDay !== wanted.length) {
     const dayWord = opts.actualDays === 1 ? 'day' : 'days';
     const mealWord = opts.actualMealsPerDay === 1 ? 'meal' : 'meals';
     parts.push(`This plan covers ${opts.actualDays} ${dayWord} with ${opts.actualMealsPerDay} ${mealWord} each day instead.`);
@@ -1376,7 +1383,12 @@ export function planListFirst(
   planId: string,
   requestedDayLabels: string[],
   requestedDays: number,
-  compatibleMeals: MealTemplate[]
+  compatibleMeals: MealTemplate[],
+  /**
+   * What the food engine's cheapest varied plan for the whole period costs, when it is known.
+   * Quoted as the amount the full plan needs, so every message and option names one figure.
+   */
+  knownFloor?: number
 ): Omit<GeneratedPlanResult, 'plan' | 'healthNote'> & { durationDays: number; selectedDays: string[] } {
   const servings = householdServings(input.householdAdults, input.householdChildren);
   const templateByName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
@@ -1384,10 +1396,11 @@ export function planListFirst(
   const wantLogistics = Boolean(input.includeLogisticsBuffer);
   const hasStock = Object.values(input.stockOnHand || {}).some((q) => (q || 0) > 0);
   const ctx = buildFastSearchContext(compatibleMeals, input, allPrices, servings);
+  const full = ctx.wanted.length;
 
   const minWithLogistics = bestConstantMatch(
     ctx,
-    { days: requestedDays, mealsPerDay: 3, requireBalanced: true, includeLogistics: wantLogistics },
+    { days: requestedDays, mealsPerDay: full, requireBalanced: true, includeLogistics: wantLogistics },
     hasStock,
     Number.POSITIVE_INFINITY
   );
@@ -1395,7 +1408,7 @@ export function planListFirst(
     minWithLogistics ||
     bestConstantMatch(
       ctx,
-      { days: requestedDays, mealsPerDay: 3, requireBalanced: true, includeLogistics: false },
+      { days: requestedDays, mealsPerDay: full, requireBalanced: true, includeLogistics: false },
       hasStock,
       Number.POSITIVE_INFINITY
     );
@@ -1403,24 +1416,29 @@ export function planListFirst(
     minBalanced ||
     bestConstantMatch(
       ctx,
-      { days: requestedDays, mealsPerDay: 3, requireBalanced: false, includeLogistics: wantLogistics },
+      { days: requestedDays, mealsPerDay: full, requireBalanced: false, includeLogistics: wantLogistics },
       hasStock,
       Number.POSITIVE_INFINITY
     ) ||
     bestConstantMatch(
       ctx,
-      { days: requestedDays, mealsPerDay: 3, requireBalanced: false, includeLogistics: false },
+      { days: requestedDays, mealsPerDay: full, requireBalanced: false, includeLogistics: false },
       hasStock,
       Number.POSITIVE_INFINITY
     );
 
-  const minimumBudgetNeeded = minAny ? minAny.maxTotal : 0;
+  const minimumBudgetNeeded =
+    knownFloor !== undefined && Number.isFinite(knownFloor) && knownFloor > 0
+      ? Math.round(knownFloor)
+      : minAny
+        ? minAny.maxTotal
+        : 0;
 
   const bands: Omit<ScopeSearch, 'days'>[] = [];
   const pushBands = (includeLogistics: boolean) => {
-    bands.push({ mealsPerDay: 3, requireBalanced: true, includeLogistics });
-    bands.push({ mealsPerDay: 3, requireBalanced: false, includeLogistics });
-    for (const m of [2, 1] as const) {
+    bands.push({ mealsPerDay: full, requireBalanced: true, includeLogistics });
+    bands.push({ mealsPerDay: full, requireBalanced: false, includeLogistics });
+    for (let m = full - 1; m >= 1; m -= 1) {
       bands.push({ mealsPerDay: m, requireBalanced: true, includeLogistics });
       bands.push({ mealsPerDay: m, requireBalanced: false, includeLogistics });
     }
@@ -1536,9 +1554,9 @@ export function planListFirst(
     .map((d) => ({ dayLabel: d.dayLabel, missing: d.missing }));
   const requestedPlanFits =
     chosen.days === requestedDays &&
-    chosen.mealsPerDay === 3 &&
+    chosen.mealsPerDay === full &&
     dayMissing.length === 0 &&
-    chosen.meals.length === requestedDays * 3 &&
+    chosen.meals.length === requestedDays * full &&
     (!wantLogistics || chosen.includedLogistics) &&
     chosen.maxTotal <= input.totalBudget &&
     minAny !== null &&
@@ -1557,6 +1575,7 @@ export function planListFirst(
         wantedLogistics: wantLogistics,
         includedLogistics: chosen.includedLogistics,
         hasMeals: chosen.meals.length > 0,
+        wanted: ctx.wanted,
       });
 
   return {
