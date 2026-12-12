@@ -13,6 +13,7 @@ import { apiUrl } from '../lib/apiBase';
 import { createAccountGuard } from '../lib/accountScope';
 import { authRedirectOrigin, shouldMarkProfileLoadingAfterAuth } from '../lib/authHelpers';
 import { clearAllOfflineData } from '../lib/offlineDb';
+import { clearSignedInStorage } from '../lib/signOutCleanup';
 import { DEFAULT_MARKET_ID } from '../data/nigerianCatalog';
 import { useTheme } from './ThemeContext';
 import type { ThemeId, UserProfile } from '../types/chowkart';
@@ -459,7 +460,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = useCallback(async () => {
     cancelScheduledProfileLoad();
     authGuardRef.current.setScope(null);
-    const hadUser = Boolean(user);
     setIsGuest(false);
     setUser(null);
     setProfile(null);
@@ -472,8 +472,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     }
-    if (hadUser) await supabase.auth.signOut();
-  }, [cancelScheduledProfileLoad, user]);
+    // Always end the session, even when the app's user state is already empty
+    // (it can be, mid-onboarding), and even when the server call fails: a
+    // stored token must never survive a sign-out on a shared device.
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {
+        // fall through to the manual clean-up below
+      }
+    }
+    clearSignedInStorage();
+    await clearAllOfflineData();
+  }, [cancelScheduledProfileLoad]);
 
   const saveUserProfile = useCallback(
     async (patch: Partial<UserProfile>) => {
