@@ -19,7 +19,7 @@ import type {
   PlannedMeal,
 } from '../types/chowkart';
 import { convertQty, defaultUnitFor } from './kitchenStock.js';
-import { cuisineFallbackNeeded, cuisineRestrictedPool, CUISINE_FALLBACK_NOTE } from './cuisines.js';
+import { cuisineRestrictedPool } from './cuisines.js';
 import { planListFirst, type RelaxedRule } from './listFirst.js';
 import { planWithFoodEngine } from './foodEngine.js';
 import { clampPlanDays, formatDayCount } from './planningDays.js';
@@ -772,9 +772,9 @@ function generatePlanUncached(
   // sized to the budget. If even its cheapest version does not fit, the list-first
   // planner shortens the plan instead.
   const engineInfo = { cheapest: Number.POSITIVE_INFINITY };
-  let engine =
-    planWithFoodEngine(input, priced, planId, dayLabels, requestedDays, restrictedPool, SAMPLE_MEAL_TEMPLATES) ??
-    planWithFoodEngine(input, priced, planId, dayLabels, requestedDays, compatibleMeals, SAMPLE_MEAL_TEMPLATES, engineInfo);
+  let engine = planWithFoodEngine(
+    input, priced, planId, dayLabels, requestedDays, restrictedPool, SAMPLE_MEAL_TEMPLATES, engineInfo
+  );
   // Below the cheapest varied plan for the whole period: the engine plans fewer days
   // (still varied) and says what the whole period needs. The engine plans every budget.
   const wanted = wantedMealPeriods(input.mealPeriods);
@@ -782,7 +782,7 @@ function generatePlanUncached(
     const needed = Math.round(engineInfo.cheapest);
     let d = Math.min(requestedDays - 1, Math.floor((requestedDays * input.totalBudget) / engineInfo.cheapest));
     for (; d >= 1; d -= 1) {
-      const shorter = planWithFoodEngine(input, priced, planId, dayLabels.slice(0, d), d, compatibleMeals, SAMPLE_MEAL_TEMPLATES);
+      const shorter = planWithFoodEngine(input, priced, planId, dayLabels.slice(0, d), d, restrictedPool, SAMPLE_MEAL_TEMPLATES);
       if (!shorter) continue;
       const mains = shorter.meals.filter((m) => m.period !== 'Breakfast');
       engine = {
@@ -802,22 +802,10 @@ function generatePlanUncached(
     }
     // Not even one full day fits: the list-first planner offers the closest option (fewer meals a day).
   }
-  let result = engine ?? planListFirst(input, priced, planId, dayLabels, requestedDays, restrictedPool, engineInfo.cheapest);
-  let cuisineNote: string | null =
-    engine && restrictedPool !== compatibleMeals && !engine.meals.every((m) => !m.recipeId || restrictedPool.some((t) => t.id === m.recipeId))
-      ? CUISINE_FALLBACK_NOTE
-      : null;
-  if (
-    !engine &&
-    prefer.length &&
-    (result.meals.length === 0 || result.durationDays < requestedDays)
-  ) {
-    const open = planListFirst(input, priced, planId, dayLabels, requestedDays, compatibleMeals, engineInfo.cheapest);
-    if (cuisineFallbackNeeded(result, open, requestedDays)) {
-      result = open;
-      cuisineNote = CUISINE_FALLBACK_NOTE;
-    }
-  }
+  const result = engine ?? planListFirst(input, priced, planId, dayLabels, requestedDays, restrictedPool, engineInfo.cheapest);
+  // A selected home cuisine is a hard planning constraint. Budget pressure may
+  // shorten the plan or produce a budget message, but must never add unchosen cuisines.
+  const cuisineNote: string | null = null;
   const totals = recalculateGroceryTotals(result.groceryItems, input.totalBudget);
   const rescueOptions = !result.requestedPlanFits
     ? computeBudgetRescueOptions(
@@ -911,7 +899,7 @@ export function estimateBudgetFloor(
     locationArea: '',
     totalBudget: 0,
   };
-  planWithFoodEngine(probe, allPrices, 'plan_floor_estimate', labels, days, compatible, SAMPLE_MEAL_TEMPLATES, info);
+  planWithFoodEngine(probe, allPrices, 'plan_floor_estimate', labels, days, cuisineRestrictedPool(compatible, input.preferCuisines), SAMPLE_MEAL_TEMPLATES, info);
   return Number.isFinite(info.cheapest) ? Math.round(info.cheapest) : null;
 }
 
