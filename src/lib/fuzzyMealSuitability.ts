@@ -54,7 +54,7 @@ const RULES: readonly Rule[] = [
   { when: { budgetFit: 'low' }, then: 'low' },
   { when: { nutritionFit: 'low', varietyFit: 'low' }, then: 'low' },
   { when: { nutritionFit: 'high', budgetFit: 'high', varietyFit: 'high' }, then: 'high' },
-  { when: { nutritionFit: 'high', preferenceFit: 'high' }, then: 'high' },
+  { when: { nutritionFit: 'high', preferenceFit: 'high', budgetFit: 'medium' }, then: 'high' },
   { when: { varietyFit: 'high', preferenceFit: 'high', budgetFit: 'medium' }, then: 'high' },
   { when: { nutritionFit: 'medium', budgetFit: 'medium', varietyFit: 'medium' }, then: 'moderate' },
   { when: { preferenceFit: 'medium', convenienceFit: 'high', budgetFit: 'high' }, then: 'moderate' },
