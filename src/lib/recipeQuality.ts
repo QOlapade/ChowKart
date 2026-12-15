@@ -1,9 +1,12 @@
 import type { MealIngredientSpec, MealPeriod } from '../types/chowkart';
+import { classifyRecipeIngredients } from './foodOntology';
 
 export interface RecipeQualityInput {
   name: string;
   ingredients: MealIngredientSpec[];
   periods?: MealPeriod[];
+  cookingSteps?: string[];
+  baseServings?: number;
 }
 
 export interface RecipeQualityIssue {
@@ -11,17 +14,39 @@ export interface RecipeQualityIssue {
   message: string;
 }
 
+export type RecipeQualityStatus = 'rejected' | 'needs-review' | 'eligible-for-planning';
+
+export interface RecipeQualityFinding {
+  code:
+    | 'missing-name'
+    | 'missing-ingredients'
+    | 'invalid-quantity'
+    | 'missing-unit'
+    | 'missing-cooking-steps'
+    | 'missing-meal-period'
+    | 'invalid-serving-count'
+    | 'unknown-ingredient'
+    | RecipeQualityIssue['code'];
+  severity: 'blocker' | 'warning';
+  message: string;
+}
+
+export interface RecipeQualityAssessment {
+  status: RecipeQualityStatus;
+  score: number;
+  findings: RecipeQualityFinding[];
+  ontology: ReturnType<typeof classifyRecipeIngredients>;
+}
+
 /**
- * ChowKart's pairing rules describe a complete planned meal, not every
- * ingredient nested inside a composite dish. For example, egg used inside
- * moi moi does not mean pap is being served with a separate boiled egg.
+ * Pairing rules apply to the complete planned meal, not every ingredient
+ * nested inside a composite dish. Egg inside moi moi is not a separate egg side.
  */
 export function recipeQualityIssues(recipe: RecipeQualityInput): RecipeQualityIssue[] {
   const ingredients = recipe.ingredients.map((item) => item.itemName.toLocaleLowerCase());
   const title = recipe.name.toLocaleLowerCase();
   const has = (pattern: RegExp) => ingredients.some((name) => pattern.test(name));
-  const pap = /\b(ogi|akamu|pap)\b/.test(title) ||
-    has(/\b(ogi|akamu|pap)\b/);
+  const pap = /\b(ogi|akamu|pap)\b/.test(title) || has(/\b(ogi|akamu|pap)\b/);
   const compositeBeansCake = /\b(moi\s*moi|moin\s*moi|moin\s*moin|moinmoi|moinmoin)\b/.test(title);
   const explicitlySeparateEgg = /\b(with|and|plus)\s+(a\s+)?(boiled\s+|fried\s+)?eggs?\b|\begg\s+sauce\b/.test(title);
   const egg = has(/\beggs?\b/);
@@ -44,4 +69,55 @@ export function recipeQualityIssues(recipe: RecipeQualityInput): RecipeQualityIs
 
 export function isRecipeCombinationSensible(recipe: RecipeQualityInput): boolean {
   return recipeQualityIssues(recipe).length === 0;
+}
+
+/**
+ * Three-level quality gate:
+ * 1. Structural and pairing blockers reject a recipe.
+ * 2. Missing metadata or unrecognised ingredients require human review.
+ * 3. Only complete, classified and pairing-valid recipes are planning-eligible.
+ *
+ * A high score never overrides a blocker. Unknown ingredients are not guessed.
+ */
+export function assessRecipeQuality(recipe: RecipeQualityInput): RecipeQualityAssessment {
+  const findings: RecipeQualityFinding[] = [];
+  const add = (code: RecipeQualityFinding['code'], severity: RecipeQualityFinding['severity'], message: string) =>
+    findings.push({ code, severity, message });
+
+  if (!recipe.name.trim()) add('missing-name', 'blocker', 'Recipe name is required.');
+  if (!recipe.ingredients.length) add('missing-ingredients', 'blocker', 'At least one ingredient is required.');
+
+  for (const ingredient of recipe.ingredients) {
+    if (!ingredient.itemName.trim()) add('missing-ingredients', 'blocker', 'An ingredient has no name.');
+    if (!Number.isFinite(ingredient.baseQty) || ingredient.baseQty <= 0) {
+      add('invalid-quantity', 'blocker', `${ingredient.itemName || 'An ingredient'} must have a quantity greater than zero.`);
+    }
+    if (!ingredient.unit.trim()) add('missing-unit', 'blocker', `${ingredient.itemName || 'An ingredient'} needs a unit.`);
+  }
+
+  for (const issue of recipeQualityIssues(recipe)) add(issue.code, 'blocker', issue.message);
+
+  if (!recipe.cookingSteps?.some((step) => step.trim())) {
+    add('missing-cooking-steps', 'warning', 'Cooking instructions are missing or incomplete.');
+  }
+  if (!recipe.periods?.length) add('missing-meal-period', 'warning', 'Assign at least one suitable meal period.');
+  if (!Number.isFinite(recipe.baseServings) || (recipe.baseServings ?? 0) <= 0) {
+    add('invalid-serving-count', 'warning', 'A valid base serving count is needed for portion and grocery calculations.');
+  }
+
+  const ontology = classifyRecipeIngredients(recipe.ingredients);
+  for (const name of ontology.unknownIngredients) {
+    add('unknown-ingredient', 'warning', `“${name}” is not yet mapped in the food ontology and needs classification review.`);
+  }
+
+  const blockers = findings.filter((finding) => finding.severity === 'blocker').length;
+  const warnings = findings.filter((finding) => finding.severity === 'warning').length;
+  const score = Math.max(0, 100 - blockers * 35 - warnings * 8);
+  const status: RecipeQualityStatus = blockers > 0
+    ? 'rejected'
+    : warnings > 0
+      ? 'needs-review'
+      : 'eligible-for-planning';
+
+  return { status, score, findings, ontology };
 }
