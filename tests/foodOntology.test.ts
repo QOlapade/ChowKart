@@ -149,3 +149,18 @@ test('malformed recipe rows fail closed instead of crashing the planner gate', (
   assert.ok(result.findings.some((finding) => finding.code === 'missing-unit'));
   assert.ok(result.findings.some((finding) => finding.code === 'missing-ingredients'));
 });
+
+test('meal-period defaults flag a recipe assigned outside its core ingredient slots', () => {
+  const result = assessRecipeQuality({
+    name: 'Bread and tea',
+    ingredients: [
+      { itemName: 'Agege / Sliced Bread (Loaf)', baseQty: 1, unit: 'piece' },
+      { itemName: 'Tea Bags (Lipton, 25-Pack)', baseQty: 1, unit: 'pack' },
+    ],
+    periods: ['Lunch'],
+    cookingSteps: ['Brew the tea and serve with bread.'],
+    baseServings: 1,
+  });
+  assert.equal(result.status, 'needs-review');
+  assert.ok(result.findings.some((finding) => finding.code === 'meal-slot-mismatch'));
+});
