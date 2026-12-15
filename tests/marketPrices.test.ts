@@ -222,3 +222,36 @@ test('PlanContext, chowieContext, and AdminPricesPage wire live price merging wi
   assert.match(adminSrc, /computePriceTrend\(/);
   assert.doesNotMatch(adminSrc, /c\.marketName\.toLowerCase\(\)\)\s*\|\|\s*markets\[0\]/);
 });
+
+test('market price lookup never attributes another market price to the selected market', () => {
+  const otherMarketPrice = makeDbPrice({ marketId: 'mkt_port_harcourt', marketName: 'Mile 1 Market' });
+  assert.equal(
+    findBestMarketPrice('Rice (Local / Long Grain)', DEFAULT_MARKET_ID, 'derica', [otherMarketPrice]),
+    undefined
+  );
+  assert.equal(
+    findBestMarketPrice('Rice (Local / Long Grain)', '', 'derica', [otherMarketPrice]),
+    undefined
+  );
+});
+
+test('market price lookup accepts only exact or catalogue-convertible units', () => {
+  const riceCatalog = FOOD_CATALOG.find((f) => f.name === 'Rice (Local / Long Grain)');
+  const dericaPrice = makeDbPrice({ unit: 'derica' });
+  assert.equal(
+    findBestMarketPrice('Rice (Local / Long Grain)', DEFAULT_MARKET_ID, 'mudu', [dericaPrice], riceCatalog)?.id,
+    dericaPrice.id
+  );
+  assert.equal(
+    findBestMarketPrice('Rice (Local / Long Grain)', DEFAULT_MARKET_ID, 'crate', [dericaPrice], riceCatalog),
+    undefined
+  );
+});
+
+test('lookupItemPrice uses an explicitly labelled sample estimate when selected-market evidence is absent', () => {
+  const otherMarketPrice = makeDbPrice({ marketId: 'mkt_port_harcourt', marketName: 'Mile 1 Market' });
+  const lookedUp = lookupItemPrice('Rice (Local / Long Grain)', DEFAULT_MARKET_ID, 'derica', [otherMarketPrice]);
+  assert.equal(lookedUp.priceSource, 'Sample Price');
+  assert.equal(lookedUp.priceUpdatedAt, '2026-12-11');
+  assert.notEqual(lookedUp.unitPriceMin, otherMarketPrice.priceMin);
+});
