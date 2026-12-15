@@ -459,9 +459,9 @@ function pickTimetable(
           (d) => !recentlyUsed(d, day, variety.window) && (uses.get(d.t.id) || 0) < maxMainUses && !(d.limited && limitedUses >= 2),
           opts.varietyLevel > 0 ? 'recipe-rotation' : null,
         ],
-        [(d) => !recentlyUsed(d, day, 4) && (uses.get(d.t.id) || 0) < maxMainUses + 1, 'recipe-rotation'],
-        [(d) => !recentlyUsed(d, day, 1), 'dish-caps'],
-        [() => true, 'dish-caps'],
+        [(d) => !recentlyUsed(d, day, 4) && (uses.get(d.t.id) || 0) < maxMainUses, 'recipe-rotation'],
+        [(d) => !recentlyUsed(d, day, 1) && (uses.get(d.t.id) || 0) < maxMainUses, 'dish-caps'],
+        [(d) => (uses.get(d.t.id) || 0) < maxMainUses, 'dish-caps'],
       ];
       let pool: Dish[] = [];
       for (const [ok, rule] of tiers) {
@@ -470,6 +470,17 @@ function pickTimetable(
           if (rule) relaxed.add(rule);
           break;
         }
+      }
+      if (homeCuisines.size && behind(
+        day,
+        HOME_DISHES_PER_WEEK,
+        (s) => s.period !== 'Breakfast' && isHomeDish(s.dish)
+      )) {
+        // When a selected home-cuisine dish is eligible under the repeat and meal-slot
+        // constraints, meet the cuisine target before choosing a general Nigerian dish.
+        // If none is eligible, retain the broader compatible pool rather than omitting a meal.
+        const homePool = pool.filter(isHomeDish);
+        if (homePool.length) pool = homePool;
       }
       if (!pool.length) {
         // A period with no eligible recipe is not a valid plan. Do not silently omit the meal.
@@ -810,10 +821,12 @@ export function planWithFoodEngine(
     for (const d of [...breakfasts, ...mains]) {
       if (d.useFirst && !b.includes(d) && !m.includes(d)) (breakfasts.includes(d) ? b : m).push(d);
     }
+    const minimumRecipesPerPeriod = Math.ceil(days / maxUsesPerMain);
     for (const period of (['Lunch', 'Dinner'] as const).filter((p) => wanted.includes(p))) {
-      // At least two dishes for each meal time, so lunch and dinner never have to match.
+      // Keep enough distinct candidates for this meal period to respect the monthly repeat cap.
+      // Two recipes are not sufficient for a 30-day plan capped at seven uses per recipe.
       const spare = [...mains].filter((d) => fitsSlot(d.t, period) && !m.includes(d)).sort((x, y) => servingCost(x) - servingCost(y));
-      while (m.filter((d) => fitsSlot(d.t, period)).length < 2 && spare.length) m.push(spare.shift()!);
+      while (m.filter((d) => fitsSlot(d.t, period)).length < minimumRecipesPerPeriod && spare.length) m.push(spare.shift()!);
     }
     return { breakfasts: b, mains: m };
   };
@@ -826,7 +839,10 @@ export function planWithFoodEngine(
   // Quadri (5 Dec): a small budget mixes meat days and cheaper days, it does not repeat the same
   // few dishes. So the pool never shrinks below what the weekly caps need; if even that does not
   // fit, the caller plans fewer days (kitchen stock often closes the gap).
-  const minMains = Math.ceil((days * mainsPerDay) / Math.max(1, Math.ceil((days / 7) * VARIETY[2].perWeek - 1e-9)));
+  const maxUsesPerMain = Math.max(1, Math.ceil((days / 7) * VARIETY[2].perWeek - 1e-9));
+  const minimumUniqueAcrossAllMains = Math.ceil((days * mainsPerDay) / maxUsesPerMain);
+  const minimumUniquePerMealPeriod = wanted.filter((p) => p !== 'Breakfast').length * Math.ceil(days / maxUsesPerMain);
+  const minMains = Math.max(minimumUniqueAcrossAllMains, minimumUniquePerMealPeriod);
   for (const n of [14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3].filter((k) => k >= minMains)) {
     const level: 2 | 3 = 2;
     // Enough breakfasts that none repeats past its cap.
