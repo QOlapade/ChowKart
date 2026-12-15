@@ -105,7 +105,7 @@ test('starter catalogue recipes are fully mapped and receive explicit quality ou
 });
 
 test('planning eligibility is false for unknown ingredients and known incompatible pairings', () => {
-  const complete = {
+  const complete: Parameters<typeof assessRecipeQuality>[0] = {
     name: 'Rice and beans',
     ingredients: [
       { itemName: 'Rice (Local / Long Grain)', baseQty: 0.2, unit: 'derica' },
