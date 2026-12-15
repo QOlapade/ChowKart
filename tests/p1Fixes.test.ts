@@ -217,7 +217,8 @@ test('#17A: cookingStyle (quick / batch) and focusMode (stretch_budget) influenc
 
   const byName = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.name, t]));
   const balanced = generatePlan({ ...baseInput, focusMode: 'balanced', cookingStyle: 'all' }, undefined, 'p_bal');
-  const stretched = generatePlan({ ...baseInput, focusMode: 'stretch_budget', cookingStyle: 'all' }, undefined, 'p_str');
+  // Use the same plan seed so this comparison isolates focusMode rather than random tie-breaking.
+  const stretched = generatePlan({ ...baseInput, focusMode: 'stretch_budget', cookingStyle: 'all' }, undefined, 'p_bal');
   const quick = generatePlan({ ...baseInput, focusMode: 'balanced', cookingStyle: 'quick' }, undefined, 'p_qck');
   const batch = generatePlan({ ...baseInput, focusMode: 'balanced', cookingStyle: 'batch' }, undefined, 'p_bat');
 
