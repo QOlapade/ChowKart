@@ -1,5 +1,5 @@
 import type { MealIngredientSpec, MealPeriod } from '../types/chowkart';
-import { classifyRecipeIngredients } from './foodOntology';
+import { classifyRecipeIngredients } from './foodOntology.js';
 
 export interface RecipeQualityInput {
   name: string;
@@ -120,4 +120,9 @@ export function assessRecipeQuality(recipe: RecipeQualityInput): RecipeQualityAs
       : 'eligible-for-planning';
 
   return { status, score, findings, ontology };
+}
+
+/** True only when the complete recipe passes every deterministic Phase 1 gate. */
+export function isRecipeEligibleForPlanning(recipe: RecipeQualityInput): boolean {
+  return assessRecipeQuality(recipe).status === 'eligible-for-planning';
 }
