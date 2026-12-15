@@ -101,6 +101,7 @@ export function mergeMarketPrices(
   const sampleByKey = new Map<string, MarketPrice>();
 
   for (const sp of samplePrices) {
+    if (!isUsableMarketPrice(sp)) continue;
     const key = marketPriceKey(sp.marketId, sp.foodItemName);
     const existing = sampleByKey.get(key);
     if (!existing || compareMarketPricePrecedence(sp, existing) > 0) {
@@ -109,7 +110,7 @@ export function mergeMarketPrices(
   }
 
   for (const rp of remotePrices) {
-    if (!isApprovedMarketPrice(rp)) continue;
+    if (!isApprovedMarketPrice(rp) || !isUsableMarketPrice(rp)) continue;
     const key = marketPriceKey(rp.marketId, rp.foodItemName);
     if (isSamplePrice(rp)) {
       // Cached sample rows belong in the sample bucket so real DB rows always win.
@@ -148,6 +149,7 @@ function getPriceIndex(allPrices: MarketPrice[]): PriceIndex {
   const byFood = new Map<string, MarketPrice[]>();
 
   for (const p of allPrices) {
+    if (!isUsableMarketPrice(p)) continue;
     const foodKey = normalizeFoodKey(p.foodItemName);
     const mfKey = `${String(p.marketId || '').trim().toLowerCase()}::${foodKey}`;
 
@@ -311,4 +313,13 @@ export function validatePriceObservation(
     return { valid: false, reason: 'Observation date cannot be in the future.' };
   }
   return { valid: true };
+}
+
+
+/** A shopper-facing price must have a real market/item/unit and a valid dated range. */
+export function isUsableMarketPrice(price: MarketPrice): boolean {
+  if (!String(price.marketId || '').trim() || !String(price.foodItemName || '').trim() || !String(price.unit || '').trim()) {
+    return false;
+  }
+  return validatePriceObservation(price.priceMin, price.priceMax, price.recordedAt).valid;
 }
