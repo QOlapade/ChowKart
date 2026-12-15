@@ -41,7 +41,7 @@ export interface FoodConcept {
  * not by silently guessing from arbitrary user-entered strings.
  */
 export const FOOD_ONTOLOGY: readonly FoodConcept[] = [
-  { id: 'rice', canonicalName: 'Rice', aliases: ['Rice (Local / Long Grain)', 'local rice', 'long grain rice', 'ofada', 'white rice', 'jollof rice'], family: 'rice', roles: ['staple'], nutrientGroups: ['carbohydrate'], suitableMealSlots: ['Breakfast', 'Lunch', 'Dinner'] },
+  { id: 'rice', canonicalName: 'Rice', aliases: ['Rice (Local / Long Grain)', 'Ofada Rice (Local)', 'local rice', 'long grain rice', 'ofada', 'white rice', 'jollof rice'], family: 'rice', roles: ['staple'], nutrientGroups: ['carbohydrate'], suitableMealSlots: ['Breakfast', 'Lunch', 'Dinner'] },
   { id: 'beans', canonicalName: 'Beans', aliases: ['Honey Beans (Oloyin)', 'Black-Eyed Beans (Drum)', 'honey beans', 'oloyin', 'ewa', 'ewa oloyin', 'cowpea', 'black eyed peas', 'baked beans'], family: 'beans', roles: ['staple', 'main-protein'], nutrientGroups: ['carbohydrate', 'protein', 'fibre'], suitableMealSlots: ['Breakfast', 'Lunch', 'Dinner'] },
   { id: 'yam', canonicalName: 'Yam', aliases: ['Yam (Medium Tuber)', 'puna yam', 'isu', 'white yam'], family: 'yam', roles: ['staple'], nutrientGroups: ['carbohydrate'], suitableMealSlots: ['Breakfast', 'Lunch', 'Dinner'] },
   { id: 'cassava', canonicalName: 'Cassava', aliases: ['Garri (Ijebu / Yellow)', 'garri', 'eba', 'akpu', 'fufu', 'fufu / akpu (wet wrap)', 'abacha', 'abacha (dried cassava shreds)', 'cassava flakes', 'starch (usi)'], family: 'cassava', roles: ['staple'], nutrientGroups: ['carbohydrate'], suitableMealSlots: ['Breakfast', 'Lunch', 'Dinner'] },
