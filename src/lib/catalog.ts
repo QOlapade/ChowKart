@@ -29,7 +29,7 @@ import type {
 } from '../types/chowkart';
 import { FOOD_GROUPS, type FoodGroup } from './nutrition';
 import { baseDishName, withPortions } from './mealPortions';
-import { isRecipeCombinationSensible } from './recipeQuality';
+import { isRecipeEligibleForPlanning } from './recipeQuality';
 
 export type CatalogStatus = 'private' | 'submitted' | 'approved' | 'rejected';
 
@@ -294,11 +294,13 @@ export function applyCatalog(foodRows: CatalogFoodRow[], recipeRows: CatalogReci
     if (row.priceMin != null && row.priceMax != null) priced.push(row);
   }
 
-  const recipes = [...CORE_RECIPES];
+  const recipes = CORE_RECIPES.filter(isRecipeEligibleForPlanning);
   for (const row of ordered(recipeRows)) {
+    // Submitted recipes await moderation; private recipes remain usable by their owner only.
+    if (row.status === 'submitted' || row.status === 'rejected') continue;
     const item = { ...recipeFromRow(row), ownRecipe: row.status !== 'approved' || undefined };
-    // Legacy database rows are kept out of recipe pickers until they are corrected.
-    if (!isRecipeCombinationSensible(item)) continue;
+    // Only fully classified, structurally complete and pairing-valid recipes enter any picker.
+    if (!isRecipeEligibleForPlanning(item)) continue;
     const at = recipes.findIndex((r) => r.name.toLowerCase() === row.name.toLowerCase());
     if (at >= 0) {
       if (row.status !== 'approved' || !isCoreRecipe(row.name)) continue;
