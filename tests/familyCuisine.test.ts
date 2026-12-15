@@ -1,7 +1,7 @@
 // Run: npx tsx --test tests/familyCuisine.test.ts
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
+import { DEFAULT_MARKET_ID, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 import { applyCatalog } from '../src/lib/catalog.ts';
 import { isFamilyHousehold } from '../src/lib/foodEngine.ts';
@@ -14,7 +14,7 @@ after(() => applyCatalog([], []));
 
 const input = (over: Partial<PlannerInput>): PlannerInput => ({
   userId: 'u', totalBudget: 60000, durationDays: 7, selectedDays: dayLabelsFor(7),
-  householdAdults: 2, householdChildren: 0, locationArea: 'x', marketId: 'mkt_mile12', marketName: 'M',
+  householdAdults: 2, householdChildren: 0, locationArea: 'x', marketId: DEFAULT_MARKET_ID, marketName: 'Mile 12 International Market',
   dietType: 'none', allergies: [], dislikes: [], pantryItems: [], includeLogisticsBuffer: false, ...over,
 });
 
