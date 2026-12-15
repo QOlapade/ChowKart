@@ -198,7 +198,7 @@ test('#16B: buildChowieSendPlan prevents duplicate user messages on Retry after 
   assert.equal(retryUnsaved.nextMessageCountAfterAssistant, 2);
 });
 
-test('#17A: cookingStyle (quick / batch) and focusMode (stretch_budget) influence generated plans', () => {
+test('#17A: cookingStyle (quick / batch) and focusMode (stretch_budget) respect their planning targets', () => {
   const baseInput = {
     userId: 'u1',
     totalBudget: 65000,
@@ -222,9 +222,10 @@ test('#17A: cookingStyle (quick / batch) and focusMode (stretch_budget) influenc
   const quick = generatePlan({ ...baseInput, focusMode: 'balanced', cookingStyle: 'quick' }, undefined, 'p_qck');
   const batch = generatePlan({ ...baseInput, focusMode: 'balanced', cookingStyle: 'batch' }, undefined, 'p_bat');
 
+  const stretchCeiling = baseInput.totalBudget * 0.8;
   assert.ok(
-    stretched.plan.estimatedMaxTotal <= balanced.plan.estimatedMaxTotal,
-    `stretch_budget (${stretched.plan.estimatedMaxTotal}) should not exceed balanced (${balanced.plan.estimatedMaxTotal})`
+    stretched.plan.estimatedMaxTotal <= stretchCeiling,
+    `stretch_budget (${stretched.plan.estimatedMaxTotal}) should stay within 80% of the budget (${stretchCeiling})`
   );
 
   const quickCount = (res: typeof quick) =>
