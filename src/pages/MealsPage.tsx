@@ -10,6 +10,7 @@ import { DayBalanceStrip } from '../components/BalancedEating';
 import { fitsSlot, formatNaira, getAlternativeMealsForSlot, isMealCompatible, isSwallowMeal } from '../lib/plannerEngine';
 import { basketNote } from '../lib/basketNote';
 import { recipeForMeal } from '../lib/catalog';
+import { isRecipeEligibleForPlanning } from '../lib/recipeQuality';
 import { formatPrepTime } from '../lib/prepTime';
 import { estimateServingNutrition, formatNutrition } from '../lib/mealNutrition';
 import { mealImagePath } from '../lib/mealImage';
@@ -176,9 +177,10 @@ export const MealsPage: React.FC = () => {
   const manualCandidates = useMemo(() => {
     const compatible = activePlan
       ? SAMPLE_MEAL_TEMPLATES.filter((t) =>
+          isRecipeEligibleForPlanning(t) &&
           isMealCompatible(t, foodRules.dietType, foodRules.allergies, foodRules.dislikes, healthConditions)
         )
-      : SAMPLE_MEAL_TEMPLATES;
+      : SAMPLE_MEAL_TEMPLATES.filter(isRecipeEligibleForPlanning);
     if (!addSlot) return compatible;
     const exactPeriod = compatible.filter((t) => fitsSlot(t, addSlot.period));
     if (exactPeriod.length > 0) return exactPeriod;
