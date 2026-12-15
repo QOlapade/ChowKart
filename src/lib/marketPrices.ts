@@ -251,16 +251,9 @@ export function computePriceTrend(
   if (!previous) return { previousPriceAvg: null, priceTrend: 'stable' };
 
   let prevAvg = (Number(previous.priceMin) + Number(previous.priceMax)) / 2;
-  const prevUnit = normalizeUnitKey(previous.unit);
-  const nextUnit = normalizeUnitKey(unit);
-
-  if (prevUnit !== nextUnit && catalogItem) {
-    const prevMult = catalogItem.unitMultipliers[previous.unit];
-    const nextMult = catalogItem.unitMultipliers[unit];
-    if (prevMult && nextMult && prevMult > 0) {
-      prevAvg = prevAvg * (nextMult / prevMult);
-    }
-  }
+  const ratio = marketPriceUnitRatio(catalogItem, previous.unit, unit);
+  if (ratio === null) return { previousPriceAvg: null, priceTrend: 'stable' };
+  prevAvg *= ratio;
 
   const roundedPrev = Math.round(prevAvg);
   if (!Number.isFinite(roundedPrev) || roundedPrev <= 0) {
