@@ -14,6 +14,7 @@ import {
   isSamplePrice,
   MAX_VERIFIED_VENDORS_PER_MARKET,
   normalizeFoodKey,
+  validatePriceObservation,
 } from '../lib/marketPrices';
 import { formatNaira } from '../lib/plannerEngine';
 import type { GroceryCategory, Market, MarketPrice, MarketVendor, PriceContribution } from '../types/chowkart';
@@ -253,6 +254,13 @@ export const AdminPricesPage: React.FC = () => {
     status: 'approved' | 'rejected' | 'flagged'
   ) => {
     try {
+      if (status === 'approved') {
+        const validation = validatePriceObservation(c.priceMin, c.priceMax, c.dateObserved);
+        if (!validation.valid) {
+          setStatusMsg(`Cannot approve ${c.itemName}: ${validation.reason}`);
+          return;
+        }
+      }
       const matchedMarket = status === 'approved' ? findMatchingMarket(c.marketName, markets) : undefined;
       if (status === 'approved' && !matchedMarket) {
         setStatusMsg(
@@ -353,6 +361,11 @@ export const AdminPricesPage: React.FC = () => {
         ? existing.id
         : canonicalMarketPriceId(mkt.id, canonicalName);
     const saveDate = recordedAt || new Date().toISOString().slice(0, 10);
+    const validation = validatePriceObservation(safeMin, safeMax, saveDate);
+    if (!validation.valid) {
+      setStatusMsg(`Cannot save price: ${validation.reason}`);
+      return;
+    }
 
     try {
       const res = await supabase
@@ -416,7 +429,16 @@ export const AdminPricesPage: React.FC = () => {
         return;
       }
 
+      const validation = validatePriceObservation(p.priceMin, p.priceMax, p.recordedAt);
+      if (!validation.valid) {
+        setStatusMsg(`Cannot approve ${p.foodItemName}: ${validation.reason}`);
+        return;
+      }
       const mkt = markets.find((m) => m.id === p.marketId);
+      if (!mkt) {
+        setStatusMsg(`Cannot approve ${p.foodItemName}: its original market is no longer available.`);
+        return;
+      }
       const catalogItem = FOOD_CATALOG.find(
         (f) => normalizeFoodKey(f.name) === normalizeFoodKey(p.foodItemName)
       );
