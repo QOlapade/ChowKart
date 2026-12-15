@@ -236,10 +236,12 @@ export const AdminCatalogPage: React.FC = () => {
   const ReviewButtons: React.FC<{ kind: 'food' | 'recipe'; row: CatalogFoodRow | CatalogRecipeRow }> = ({ kind, row }) => {
     const btn = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]';
     const canReject = row.status !== 'rejected' && row.status !== 'approved' && Boolean(row.ownerId) && row.ownerId !== uid;
+    const recipeAssessment = kind === 'recipe' ? assessRecipeQuality(row as CatalogRecipeRow) : null;
+    const canPublish = kind !== 'recipe' || recipeAssessment?.status === 'eligible-for-planning';
     return (
       <div className="flex flex-wrap gap-2">
         {row.status !== 'approved' && (
-          <button type="button" className={`${btn} bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)]`} onClick={() => void decide(kind, row, 'approved')}>
+          <button type="button" disabled={!canPublish} title={!canPublish ? 'Resolve all recipe quality findings before publishing.' : undefined} className={`${btn} bg-[var(--ck-primary)] text-[var(--ck-primary-fg)] border-[var(--ck-primary)] disabled:opacity-40 disabled:cursor-not-allowed`} onClick={() => void decide(kind, row, 'approved')}>
             <Check className="w-3.5 h-3.5" /> Publish
           </button>
         )}
