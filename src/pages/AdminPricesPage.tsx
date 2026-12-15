@@ -322,13 +322,22 @@ export const AdminPricesPage: React.FC = () => {
     const minOk = priceMin.submit();
     const maxOk = priceMax.submit();
     if (!minOk || !maxOk) return;
-    const mkt = markets.find((m) => m.id === mktId) || markets[0];
-    if (!mkt) return;
+    const mkt = markets.find((m) => m.id === mktId);
+    if (!mkt) {
+      setStatusMsg('Cannot save price: select a valid onboarded market. Prices are never assigned to a different market automatically.');
+      return;
+    }
     const catalogItem = FOOD_CATALOG.find((f) => normalizeFoodKey(f.name) === normalizeFoodKey(trimmedName));
     const canonicalName = catalogItem?.name || trimmedName;
-    const existing =
-      (editingPriceId ? marketPrices.find((p) => p.id === editingPriceId) : undefined) ||
-      findExistingPriceForMarket(mkt.id, canonicalName);
+    const editingExisting = editingPriceId ? marketPrices.find((p) => p.id === editingPriceId) : undefined;
+    if (editingExisting && (
+      editingExisting.marketId !== mkt.id ||
+      normalizeFoodKey(editingExisting.foodItemName) !== normalizeFoodKey(canonicalName)
+    )) {
+      setStatusMsg('Cannot save this edit: the market and food item must match the original price record. Start a new price entry instead.');
+      return;
+    }
+    const existing = editingExisting || findExistingPriceForMarket(mkt.id, canonicalName);
     const safeMin = priceMin.value!;
     const safeMax = Math.max(safeMin, priceMax.value!);
     const { previousPriceAvg, priceTrend } = computePriceTrend(safeMin, safeMax, unit, existing, catalogItem);
