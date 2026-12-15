@@ -257,7 +257,7 @@ function analyse(
   };
 }
 
-function fuzzyAdjustment(dish: Dish, costZ: number, useCount: number, repeatedFamily: boolean, preferred: boolean): number {
+function fuzzyAdjustment(dish: Dish, costZ: number, useCount: number, repeatedFamily: boolean, preferred: boolean, budgetPriority = false): number {
   const clamp = (value: number) => Math.max(0, Math.min(100, value));
   const prep = dish.t.prepMinutes;
   const result = inferMealSuitability({
@@ -267,7 +267,10 @@ function fuzzyAdjustment(dish: Dish, costZ: number, useCount: number, repeatedFa
     preferenceFit: preferred ? 90 : dish.t.ownRecipe ? 70 : 50,
     convenienceFit: prep == null ? 50 : clamp(100 - Math.max(0, prep - 15) * 1.5),
   });
-  return mealSuitabilityAdjustment(result.score);
+  const adjustment = mealSuitabilityAdjustment(result.score);
+  // During a budget-first pass, fuzzy suitability may penalise a costly option,
+  // but must never add a positive bonus that can displace a cheaper meal.
+  return budgetPriority ? Math.min(0, adjustment) : adjustment;
 }
 
 function sidePricePerGram(side: SideProtein, input: PlannerInput, allPrices: MarketPrice[]): number {
@@ -418,7 +421,7 @@ function pickTimetable(
           (uses.get(d.t.id) || 0) * 0.7 +
           (d.useFirst && !(uses.get(d.t.id) || 0) && day <= 1 ? 12 : 0) +
           Math.min(0, opts.tilt) * 1.2 * z +
-          fuzzyAdjustment(d, z, uses.get(d.t.id) || 0, prevB.includes(d.family), Boolean(d.t.cuisine && homeCuisines.has(d.t.cuisine)));
+          fuzzyAdjustment(d, z, uses.get(d.t.id) || 0, prevB.includes(d.family), Boolean(d.t.cuisine && homeCuisines.has(d.t.cuisine)), opts.tilt < 0);
         return { d, score, i };
       });
       scored.sort((a, b) => b.score - a.score || a.i - b.i);
@@ -530,7 +533,8 @@ function pickTimetable(
           z,
           uses.get(d.t.id) || 0,
           todayFamily === d.family || Boolean(yesterday && yesterday.dish.family === d.family),
-          Boolean(d.t.cuisine && homeCuisines.has(d.t.cuisine))
+          Boolean(d.t.cuisine && homeCuisines.has(d.t.cuisine)),
+          opts.tilt < 0
         );
         return { d, side, kind, score, i };
       });
