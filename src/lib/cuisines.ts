@@ -14,16 +14,3 @@ export function cuisineRestrictedPool<T extends { cuisine?: string }>(pool: T[],
   return pool.filter((t) => !t.cuisine || prefer.includes(t.cuisine));
 }
 
-export const CUISINE_FALLBACK_NOTE =
-  'A few dishes from other home cuisines were included so this plan could fit your budget and days.';
-
-/** Relax the exclusion only when the restricted plan cannot meet the requested days or has no meals. */
-export function cuisineFallbackNeeded(
-  restricted: { meals: { length: number }; durationDays: number },
-  open: { meals: { length: number }; durationDays: number },
-  requestedDays: number
-): boolean {
-  if (restricted.meals.length === 0 && open.meals.length > 0) return true;
-  if (restricted.durationDays < requestedDays && open.durationDays > restricted.durationDays) return true;
-  return false;
-}

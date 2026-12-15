@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 import { applyCatalog } from '../src/lib/catalog.ts';
-import { cuisineFallbackNeeded, cuisineRestrictedPool, CUISINE_FALLBACK_NOTE, HOME_CUISINES, preferredCuisines } from '../src/lib/cuisines.ts';
+import { cuisineRestrictedPool, HOME_CUISINES, preferredCuisines } from '../src/lib/cuisines.ts';
 import { dayLabelsFor } from '../src/lib/planningDays.ts';
 import { generatePlan, type PlannerInput } from '../src/lib/plannerEngine.ts';
 import type { MealPeriod } from '../src/types/chowkart';
@@ -74,16 +74,12 @@ test('with the toggle on, unchosen home cuisines are left out and the plan stays
       const tag = by.get(m.recipeId!);
       return tag && tag !== cuisine;
     });
-    if (on.cuisineNote) {
-      assert.equal(on.cuisineNote, CUISINE_FALLBACK_NOTE);
-    } else {
-      assert.equal(unchosen.length, 0, `${cuisine}: ${[...new Set(unchosen.map((m) => m.name))].join(', ')}`);
-    }
-    // Repetition rules and meat in every main outrank cuisine preference, and the cheap protein
-    // dishes are general, so at ₦150k Igbo dishes are a smaller share (most Igbo soups cost more).
-    assert.ok(share(on, cuisine) >= 0.07, `${cuisine}: ${share(on, cuisine)}`);
+    assert.equal(unchosen.length, 0, `${cuisine}: ${[...new Set(unchosen.map((m) => m.name))].join(', ')}`);
+    assert.equal(on.cuisineNote, null);
+    assert.ok(on.meals.length > 0, `${cuisine}: no compatible meals were planned`);
+    assert.ok(share(on, cuisine) > 0, `${cuisine}: no dishes from the selected cuisine`);
     assert.ok(on.plan.estimatedMaxTotal <= base.totalBudget);
-    assert.equal(on.meals.length, 90);
+    assert.ok(on.plan.durationDays <= base.durationDays);
   }
 });
 
@@ -163,11 +159,17 @@ test('unchosen tagged dishes are dropped; untagged dishes stay; empty preference
   assert.deepEqual(cuisineRestrictedPool(pool, []).map((t) => t.name), ['A', 'B', 'C']);
 });
 
-test('cuisine exclusion is relaxed only when the restricted plan cannot meet the days or has no meals', () => {
-  assert.equal(cuisineFallbackNeeded({ meals: { length: 0 }, durationDays: 29 }, { meals: { length: 10 }, durationDays: 29 }, 29), true);
-  assert.equal(cuisineFallbackNeeded({ meals: { length: 80 }, durationDays: 26 }, { meals: { length: 87 }, durationDays: 29 }, 29), true);
-  assert.equal(cuisineFallbackNeeded({ meals: { length: 87 }, durationDays: 29 }, { meals: { length: 87 }, durationDays: 29 }, 29), false);
-  assert.equal(cuisineFallbackNeeded({ meals: { length: 80 }, durationDays: 28 }, { meals: { length: 80 }, durationDays: 28 }, 29), false);
+test('Yoruba-only planning at ₦100k never introduces Hausa, Igbo or other tagged cuisines', () => {
+  const r = generatePlan({ ...quadri, preferCuisines: ['Yoruba'] }, undefined, 'p');
+  const by = new Map(SAMPLE_MEAL_TEMPLATES.map((t) => [t.id, t.cuisine]));
+  const foreign = r.meals.filter((m) => {
+    const cuisine = by.get(m.recipeId!);
+    return cuisine !== undefined && cuisine !== 'Yoruba';
+  });
+  assert.equal(foreign.length, 0, [...new Set(foreign.map((m) => m.name))].join(', '));
+  assert.equal(r.cuisineNote, null);
+  assert.ok(r.meals.some((m) => by.get(m.recipeId!) === 'Yoruba'));
+  assert.ok(r.plan.estimatedMaxTotal <= quadri.totalBudget);
 });
 
 test('Meals, the grocery list and Settings tell you to regenerate the plan, not just refill the list', () => {
