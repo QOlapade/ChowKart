@@ -347,7 +347,7 @@ export const AdminPricesPage: React.FC = () => {
     }
     const existing = editingExisting || findExistingPriceForMarket(mkt.id, canonicalName);
     const safeMin = priceMin.value!;
-    const safeMax = Math.max(safeMin, priceMax.value!);
+    const safeMax = priceMax.value!;
     const { previousPriceAvg, priceTrend } = computePriceTrend(safeMin, safeMax, unit, existing, catalogItem);
     // Keep pending drafts on a separate ID so existing approved shopper prices stay uninterrupted until approved.
     const id =
