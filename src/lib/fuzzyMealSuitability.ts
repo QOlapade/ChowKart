@@ -68,9 +68,13 @@ const INPUT_KEYS: (keyof MealSuitabilityInputs)[] = [
 
 /** Mamdani min-AND, max aggregation and centroid defuzzification. */
 export function inferMealSuitability(input: MealSuitabilityInputs): MealSuitabilityResult {
-  const inputs = Object.fromEntries(
-    INPUT_KEYS.map((key) => [key, clamp(input[key])])
-  ) as MealSuitabilityInputs;
+  const inputs: MealSuitabilityInputs = {
+    nutritionFit: clamp(input.nutritionFit),
+    budgetFit: clamp(input.budgetFit),
+    varietyFit: clamp(input.varietyFit),
+    preferenceFit: clamp(input.preferenceFit),
+    convenienceFit: clamp(input.convenienceFit),
+  };
 
   const output = Array.from({ length: 101 }, (_, i) => i);
   const aggregate = output.map(() => 0);
