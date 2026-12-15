@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { classifyIngredient, classifyRecipeIngredients, normalizeFoodTerm } from '../src/lib/foodOntology.ts';
-import { assessRecipeQuality } from '../src/lib/recipeQuality.ts';
+import { assessRecipeQuality, isRecipeEligibleForPlanning } from '../src/lib/recipeQuality.ts';
+import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
 
 test('food ontology normalises aliases and Nigerian food names', () => {
   assert.equal(normalizeFoodTerm('  OGI / Akamu  '), 'ogi akamu');
@@ -90,4 +91,47 @@ test('complete, mapped and pairing-valid recipe becomes planning-eligible', () =
   });
   assert.equal(result.status, 'eligible-for-planning');
   assert.equal(result.score, 100);
+});
+
+test('starter catalogue recipes are fully mapped and receive explicit quality outcomes', () => {
+  const { recipes } = starterCatalogRows();
+  const unknown = recipes.flatMap((recipe) =>
+    assessRecipeQuality(recipe).ontology.unknownIngredients.map((name) => `${recipe.name}: ${name}`)
+  );
+  assert.deepEqual(unknown, [], `Unmapped starter recipe ingredients:\\n${unknown.join('\\n')}`);
+
+  const rejected = recipes.filter((recipe) => assessRecipeQuality(recipe).status === 'rejected').map((recipe) => recipe.name);
+  assert.deepEqual(rejected, [], `Starter recipes with hard blockers: ${rejected.join(', ')}`);
+});
+
+test('planning eligibility is false for unknown ingredients and known incompatible pairings', () => {
+  const complete = {
+    name: 'Rice and beans',
+    ingredients: [
+      { itemName: 'Rice (Local / Long Grain)', baseQty: 0.2, unit: 'derica' },
+      { itemName: 'Honey Beans (Oloyin)', baseQty: 0.1, unit: 'derica' },
+    ],
+    periods: ['Lunch'] as const,
+    cookingSteps: ['Cook the rice.', 'Cook the beans.'],
+    baseServings: 1,
+  };
+  assert.equal(isRecipeEligibleForPlanning(complete), true);
+  assert.equal(isRecipeEligibleForPlanning({
+    ...complete,
+    name: 'Pap and pawpaw',
+    ingredients: [
+      { itemName: 'Ogi / Akamu (Fresh Pap Wrap)', baseQty: 1, unit: 'sachet' },
+      { itemName: 'Sweet Oranges', baseQty: 1, unit: 'piece' },
+    ],
+  }), false);
+  assert.equal(isRecipeEligibleForPlanning({
+    ...complete,
+    ingredients: [{ itemName: 'Unknown ingredient', baseQty: 1, unit: 'spoon' }],
+  }), false);
+});
+
+test('composite snack and crayfish are classified by their actual ingredient roles', () => {
+  assert.equal(classifyIngredient('Roasted Groundnut & Milk Sachet').concept?.id, 'groundnut-milk-pack');
+  assert.equal(classifyIngredient('Ground Crayfish').concept?.id, 'shellfish');
+  assert.equal(classifyIngredient('Ofada Rice (Local)').concept?.id, 'rice');
 });
