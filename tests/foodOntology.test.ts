@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FOOD_CATALOG } from '../src/data/nigerianCatalog.ts';
+import { FOOD_CATALOG, SAMPLE_MEAL_TEMPLATES } from '../src/data/nigerianCatalog.ts';
 import { classifyIngredient, classifyRecipeIngredients, normalizeFoodTerm } from '../src/lib/foodOntology.ts';
 import { assessRecipeQuality } from '../src/lib/recipeQuality.ts';
 
@@ -17,6 +17,13 @@ test('every built-in food catalogue item has an ontology mapping', () => {
     .filter((food) => !classifyIngredient(food.name).concept)
     .map((food) => food.name);
   assert.deepEqual(unmapped, [], `Unmapped FOOD_CATALOG entries: ${unmapped.join(', ')}`);
+});
+
+test('all built-in recipe ingredients are represented in the ontology', () => {
+  const unmapped = SAMPLE_MEAL_TEMPLATES.flatMap((recipe) =>
+    classifyRecipeIngredients(recipe.ingredients).unknownIngredients.map((name) => `${recipe.name}: ${name}`)
+  );
+  assert.deepEqual(unmapped, [], `Unmapped built-in recipe ingredients:\\n${unmapped.join('\\n')}`);
 });
 
 test('recipe classification distinguishes composite dishes from raw ingredients', () => {
