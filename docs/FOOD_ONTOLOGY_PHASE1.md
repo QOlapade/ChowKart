@@ -1,6 +1,6 @@
 # ChowKart Phase 1: Food ontology and recipe quality foundation
 
-Status: implementation foundation in review; no production database changes.
+Status: Phase 1 implementation complete on its feature branch, pending CI verification and review. No production database changes.
 
 ## Purpose
 
@@ -31,15 +31,15 @@ The score is diagnostic only. It never overrides a blocker and is not a nutritio
 
 ### Administration visibility
 
-The admin catalogue now displays the assessment status, score and individual blockers or review findings for user-submitted and built-in recipes. Existing hard pairing checks remain the publication guard; ontology warnings are surfaced for human review rather than silently treated as known foods.
+The admin catalogue displays the assessment status, diagnostic score and individual findings for user-submitted and built-in recipes. Publishing is blocked unless the recipe is fully eligible. The same check is enforced in the admin save handler, so an alternate editor action cannot bypass the gate.
 
 ## Three-level gate
 
 1. Absolute rejection: structural invalidity and deterministic incompatible pairings.
 2. Recipe quality assessment: completeness, meal period, serving count, cooking instructions and ontology coverage.
-3. Planning eligibility: only recipes classified as `eligible-for-planning` should be admitted by the future unified planning gate.
+3. Planning eligibility: only recipes classified as `eligible-for-planning` enter plan generation, stock suggestions, food-engine ranking, meal-add and meal-swap pickers, or the shared live planner catalogue. Submitted recipes remain outside the planner until moderation; private recipes can be used by their owner only when eligible.
 
-Important integration note: this first commit introduces the assessment API and admin visibility. It does not yet replace every existing planner catalogue filter with the new planning-eligibility gate. That integration is a required Phase 1 follow-up after the ontology has been audited against all built-in and user-submitted recipes.
+The gate is implemented at the shared catalogue boundary and at planner entry points. This defence in depth prevents a recipe from entering selection merely because a caller bypasses the normal catalogue-loading sequence.
 
 ## Governance and limitations
 
@@ -53,6 +53,8 @@ Important integration note: this first commit introduces the assessment API and 
 
 ## Validation
 
-`tests/foodOntology.test.ts` covers normalisation, alias resolution, built-in catalogue coverage, composite dishes, unknown ingredients and the three quality outcomes.
+`tests/foodOntology.test.ts` covers normalisation, alias resolution, core and starter catalogue coverage, composite dishes, unknown ingredients, hard pairing rejection and planning eligibility. The starter catalogue audit requires every ingredient to be classified and rejects any hard-blocked starter recipe.
+
+A read-only audit of the connected ChowKart production catalogue on 15 December 2026 examined 104 recipe rows: 97 approved and 7 private. The ontology expansion resolved the previously unmapped catalogue ingredient names. The audit identified three private recipes blocked by the existing pap/fruit, pap/egg and garri/groundnut rules, plus one approved recipe with missing cooking instructions that remains ineligible for automatic planning. No recipe rows were changed. This snapshot is an operational audit, not a permanent count; the code-level starter catalogue tests provide repeatable regression coverage.
 
 The branch must pass TypeScript, ESLint, the complete test suite and production build before merge. No production database or Supabase migration is included in Phase 1.
