@@ -1072,6 +1072,7 @@ export function getAlternativeMealsForSlot(
   healthConditions: readonly string[] = []
 ): Array<{ template: MealTemplate; estMin: number; estMax: number }> {
   const baseEligible = SAMPLE_MEAL_TEMPLATES.filter((t) => {
+    if (!isRecipeEligibleForPlanning(t)) return false;
     if (t.name === meal.name) return false;
     if (meal.period !== 'Lunch' && isSwallowMeal(t)) return false;
     if (!isMealCompatible(t, dietType, allergies, dislikes, healthConditions)) return false;
