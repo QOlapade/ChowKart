@@ -25,7 +25,7 @@ import { isLimitedDish } from './healthConditions.js';
 import { annotateStockPantry, appendLogistics, type RelaxedRule } from './listFirst.js';
 import { mealFamily, mealProtein, type MealFamily } from './mealFamily.js';
 import { mealPlate } from './nutrition.js';
-import { isRecipeCombinationSensible } from './recipeQuality.js';
+import { isRecipeEligibleForPlanning } from './recipeQuality.js';
 import { findBestMarketPrice } from './marketPrices.js';
 import { isLeftover, leftoverSourceId, makeLeftover, potFriendly, potTag } from './potMode.js';
 import { mainMealsPlural, mainMealsSingular, wantedMealPeriods } from './mealPeriods.js';
@@ -194,7 +194,7 @@ function seededRandom(seed: number): () => number {
 function unrealistic(t: MealTemplate): boolean {
   return UNREALISTIC.test(t.name) ||
     t.ingredients.some((i) => UNREALISTIC.test(i.itemName)) ||
-    !isRecipeCombinationSensible(t);
+    !isRecipeEligibleForPlanning(t);
 }
 
 function analyse(

@@ -39,7 +39,7 @@ test('an admin photo from the database shows on the meal, and a core edit keeps 
   const [core] = coreRecipes().filter((t) => t.imagePath);
   const row = (name: string, imageUrl: string | null): CatalogRecipeRow => ({
     id: name, ownerId: null, status: 'approved', name, periods: ['Lunch'], baseServings: 1,
-    ingredients: [{ itemName: 'Rice (Local / Long Grain)', baseQty: 1, unit: 'derica' }], cookingSteps: [], dietTags: ['none'],
+    ingredients: [{ itemName: 'Rice (Local / Long Grain)', baseQty: 1, unit: 'derica' }], cookingSteps: ['Cook the rice.'], dietTags: ['none'],
     allergenTags: [], dislikeTags: [], budgetTier: 'budget', prepMinutes: 20, batchFriendly: false, region: null,
     imageUrl, notes: null, reviewNote: null, reviewedAt: null, createdAt: '', updatedAt: '',
   });
