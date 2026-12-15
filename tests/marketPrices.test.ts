@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
+  BASELINE_PRICE_DATE,
   DEFAULT_MARKET_ID,
   FOOD_CATALOG,
   SAMPLE_MARKETS,
@@ -259,7 +260,7 @@ test('lookupItemPrice uses an explicitly labelled sample estimate when selected-
   const otherMarketPrice = makeDbPrice({ marketId: 'mkt_port_harcourt', marketName: 'Mile 1 Market' });
   const lookedUp = lookupItemPrice('Rice (Local / Long Grain)', DEFAULT_MARKET_ID, 'derica', [otherMarketPrice]);
   assert.equal(lookedUp.priceSource, 'Sample Price');
-  assert.equal(lookedUp.priceUpdatedAt, '2026-12-11');
+  assert.equal(lookedUp.priceUpdatedAt, BASELINE_PRICE_DATE);
   assert.notEqual(lookedUp.unitPriceMin, otherMarketPrice.priceMin);
 });
 
