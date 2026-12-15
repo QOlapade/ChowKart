@@ -82,7 +82,7 @@ export interface GeneratedPlanResult {
   minimumBudgetNeeded: number;
   /** Factual note when the request does not fit; null otherwise. */
   budgetMessage: string | null;
-  /** Set when unchosen-cuisine dishes had to be used so the plan could fit. */
+  /** Reserved for legacy UI compatibility; strict cuisine filtering keeps this null. */
   cuisineNote: string | null;
   /** Set when meals with foods the person's health conditions limit were still needed. */
   healthNote: string | null;
