@@ -15,6 +15,7 @@ import {
   findBestMarketPrice,
   findMatchingMarket,
   mergeMarketPrices,
+  validatePriceObservation,
 } from '../src/lib/marketPrices.js';
 import { generatePlan, lookupItemPrice } from '../src/lib/plannerEngine.js';
 import type { MarketPrice } from '../src/types/chowkart';
@@ -221,6 +222,8 @@ test('PlanContext, chowieContext, and AdminPricesPage wire live price merging wi
   assert.match(adminSrc, /findMatchingMarket\(c\.marketName, markets\)/);
   assert.match(adminSrc, /computePriceTrend\(/);
   assert.doesNotMatch(adminSrc, /c\.marketName\.toLowerCase\(\)\)\s*\|\|\s*markets\[0\]/);
+  assert.doesNotMatch(adminSrc, /const mkt = markets\.find\(\(m\) => m\.id === mktId\) \|\| markets\[0\]/);
+  assert.match(adminSrc, /validatePriceObservation\(/);
 });
 
 test('market price lookup never attributes another market price to the selected market', () => {
@@ -254,4 +257,15 @@ test('lookupItemPrice uses an explicitly labelled sample estimate when selected-
   assert.equal(lookedUp.priceSource, 'Sample Price');
   assert.equal(lookedUp.priceUpdatedAt, '2026-12-11');
   assert.notEqual(lookedUp.unitPriceMin, otherMarketPrice.priceMin);
+});
+
+
+test('price observation validation rejects impossible values and future or malformed dates', () => {
+  assert.deepEqual(validatePriceObservation(100, 150, '2026-12-15', '2026-12-15'), { valid: true });
+  assert.equal(validatePriceObservation(0, 150, '2026-12-15', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(200, 150, '2026-12-15', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(Number.NaN, 150, '2026-12-15', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(100, 150, '2026-02-30', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(100, 150, 'not-a-date', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(100, 150, '2026-12-16', '2026-12-15').valid, false);
 });
