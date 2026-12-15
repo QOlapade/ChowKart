@@ -43,8 +43,9 @@ export interface RecipeQualityAssessment {
  * nested inside a composite dish. Egg inside moi moi is not a separate egg side.
  */
 export function recipeQualityIssues(recipe: RecipeQualityInput): RecipeQualityIssue[] {
-  const ingredients = recipe.ingredients.map((item) => item.itemName.toLocaleLowerCase());
-  const title = recipe.name.toLocaleLowerCase();
+  const recipeIngredients = Array.isArray(recipe.ingredients) ? recipe.ingredients : [];
+  const ingredients = recipeIngredients.map((item) => String(item?.itemName ?? '').toLocaleLowerCase());
+  const title = String(recipe.name ?? '').toLocaleLowerCase();
   const has = (pattern: RegExp) => ingredients.some((name) => pattern.test(name));
   const pap = /\b(ogi|akamu|pap)\b/.test(title) || has(/\b(ogi|akamu|pap)\b/);
   const compositeBeansCake = /\b(moi\s*moi|moin\s*moi|moin\s*moin|moinmoi|moinmoin)\b/.test(title);
@@ -84,15 +85,19 @@ export function assessRecipeQuality(recipe: RecipeQualityInput): RecipeQualityAs
   const add = (code: RecipeQualityFinding['code'], severity: RecipeQualityFinding['severity'], message: string) =>
     findings.push({ code, severity, message });
 
-  if (!recipe.name.trim()) add('missing-name', 'blocker', 'Recipe name is required.');
-  if (!recipe.ingredients.length) add('missing-ingredients', 'blocker', 'At least one ingredient is required.');
+  const recipeName = String(recipe.name ?? '');
+  const ingredients = Array.isArray(recipe.ingredients) ? recipe.ingredients : [];
+  if (!recipeName.trim()) add('missing-name', 'blocker', 'Recipe name is required.');
+  if (!ingredients.length) add('missing-ingredients', 'blocker', 'At least one ingredient is required.');
 
-  for (const ingredient of recipe.ingredients) {
-    if (!ingredient.itemName.trim()) add('missing-ingredients', 'blocker', 'An ingredient has no name.');
+  for (const ingredient of ingredients) {
+    const itemName = String(ingredient?.itemName ?? '');
+    const unit = String(ingredient?.unit ?? '');
+    if (!itemName.trim()) add('missing-ingredients', 'blocker', 'An ingredient has no name.');
     if (!Number.isFinite(ingredient.baseQty) || ingredient.baseQty <= 0) {
-      add('invalid-quantity', 'blocker', `${ingredient.itemName || 'An ingredient'} must have a quantity greater than zero.`);
+      add('invalid-quantity', 'blocker', `${itemName || 'An ingredient'} must have a quantity greater than zero.`);
     }
-    if (!ingredient.unit.trim()) add('missing-unit', 'blocker', `${ingredient.itemName || 'An ingredient'} needs a unit.`);
+    if (!unit.trim()) add('missing-unit', 'blocker', `${itemName || 'An ingredient'} needs a unit.`);
   }
 
   for (const issue of recipeQualityIssues(recipe)) add(issue.code, 'blocker', issue.message);
@@ -105,7 +110,7 @@ export function assessRecipeQuality(recipe: RecipeQualityInput): RecipeQualityAs
     add('invalid-serving-count', 'warning', 'A valid base serving count is needed for portion and grocery calculations.');
   }
 
-  const ontology = classifyRecipeIngredients(recipe.ingredients);
+  const ontology = classifyRecipeIngredients(ingredients);
   for (const name of ontology.unknownIngredients) {
     add('unknown-ingredient', 'warning', `“${name}” is not yet mapped in the food ontology and needs classification review.`);
   }
