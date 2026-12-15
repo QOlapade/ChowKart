@@ -413,7 +413,7 @@ export function resolveSafeMealTemplate(
 
   for (const candidate of partialMatches) {
     if (!isRecipeEligibleForPlanning(candidate)) {
-      if (!firstQualityReason) firstQualityReason = `\"${candidate.name}\" has unresolved recipe quality findings and cannot be selected.`;
+      if (!firstQualityReason) firstQualityReason = `"${candidate.name}" has unresolved recipe quality findings and cannot be selected.`;
       continue;
     }
     const safety = checkMealSafety(candidate, rawSafety, extraFoods);
