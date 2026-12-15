@@ -284,3 +284,31 @@ export function findMatchingMarket(marketName: string, markets: Market[]): Marke
   if (!target) return undefined;
   return markets.find((m) => normalizeFoodKey(m.name) === target);
 }
+
+
+export type PriceObservationValidation =
+  | { valid: true }
+  | { valid: false; reason: string };
+
+/** Reject malformed, non-positive, inverted, or future-dated price observations. */
+export function validatePriceObservation(
+  priceMin: number,
+  priceMax: number,
+  recordedAt: string,
+  referenceDate = new Date().toISOString().slice(0, 10)
+): PriceObservationValidation {
+  if (!Number.isFinite(priceMin) || !Number.isFinite(priceMax) || priceMin <= 0 || priceMax <= 0) {
+    return { valid: false, reason: 'Prices must be finite amounts greater than zero.' };
+  }
+  if (priceMax < priceMin) {
+    return { valid: false, reason: 'Maximum price cannot be lower than minimum price.' };
+  }
+  const parsed = Date.parse(`${recordedAt}T00:00:00Z`);
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(recordedAt) || !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== recordedAt) {
+    return { valid: false, reason: 'Observation date must be a valid calendar date.' };
+  }
+  if (recordedAt > referenceDate) {
+    return { valid: false, reason: 'Observation date cannot be in the future.' };
+  }
+  return { valid: true };
+}
