@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, Trash2, X, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCatalog, type FoodDraft, type RecipeDraft } from '../context/CatalogContext';
-import { assessRecipeQuality, recipeQualityIssues } from '../lib/recipeQuality';
+import { assessRecipeQuality } from '../lib/recipeQuality';
 import { FoodForm, RecipeForm, inputCls, type SaveAction } from '../components/CatalogForms';
 import { StatusBadge } from './MyFoodsPage';
 import {
@@ -193,9 +193,10 @@ export const AdminCatalogPage: React.FC = () => {
     let note: string | undefined;
     if (kind === 'recipe' && status === 'approved') {
       const recipe = row as CatalogRecipeRow;
-      const issues = recipeQualityIssues(recipe);
-      if (issues.length) {
-        flash(`Cannot publish “${recipe.name}”: ${issues.map((issue) => issue.message).join(' ')}`);
+      const assessment = assessRecipeQuality(recipe);
+      if (assessment.status !== 'eligible-for-planning') {
+        const findings = assessment.findings.map((finding) => finding.message).join(' ');
+        flash(`Cannot publish “${recipe.name}”: resolve all recipe quality findings first. ${findings}`);
         return;
       }
     }
@@ -428,6 +429,13 @@ export const AdminCatalogPage: React.FC = () => {
               actions={adminEditActions(editRecipe)}
               onCancel={() => setEditRecipe(null)}
               onSave={async (draft: RecipeDraft) => {
+                if (draft.status === 'approved') {
+                  const assessment = assessRecipeQuality(draft);
+                  if (assessment.status !== 'eligible-for-planning') {
+                    flash(`Cannot publish “${draft.name}”: resolve all recipe quality findings first. ${assessment.findings.map((finding) => finding.message).join(' ')}`);
+                    return;
+                  }
+                }
                 await saveRecipe(draft, editRecipe === 'new' || !editRecipe.id ? undefined : editRecipe.id);
                 setEditRecipe(null);
                 flash(`Saved “${draft.name}”.`);
