@@ -1,5 +1,5 @@
 import type { MealIngredientSpec, MealPeriod } from '../types/chowkart';
-import { classifyRecipeIngredients } from './foodOntology.js';
+import { classifyIngredient, classifyRecipeIngredients } from './foodOntology.js';
 
 export interface RecipeQualityInput {
   name: string;
@@ -24,6 +24,7 @@ export interface RecipeQualityFinding {
     | 'missing-unit'
     | 'missing-cooking-steps'
     | 'missing-meal-period'
+    | 'meal-slot-mismatch'
     | 'invalid-serving-count'
     | 'unknown-ingredient'
     | RecipeQualityIssue['code'];
@@ -105,7 +106,22 @@ export function assessRecipeQuality(recipe: RecipeQualityInput): RecipeQualityAs
   if (!Array.isArray(recipe.cookingSteps) || !recipe.cookingSteps.some((step) => String(step ?? '').trim())) {
     add('missing-cooking-steps', 'warning', 'Cooking instructions are missing or incomplete.');
   }
-  if (!recipe.periods?.length) add('missing-meal-period', 'warning', 'Assign at least one suitable meal period.');
+  const recipePeriods = Array.isArray(recipe.periods) ? recipe.periods : [];
+  if (!recipePeriods.length) add('missing-meal-period', 'warning', 'Assign at least one suitable meal period.');
+  else {
+    const primaryConcepts = ingredients
+      .map((ingredient) => classifyIngredient(String(ingredient?.itemName ?? '')).concept)
+      .filter((concept) => concept && concept.roles.some((role) =>
+        role === 'staple' || role === 'main-protein' || role === 'composite-dish' || role === 'beverage'
+      ));
+    const mismatched = primaryConcepts.filter((concept) =>
+      !recipePeriods.some((period) => concept!.suitableMealSlots.includes(period))
+    );
+    if (mismatched.length) {
+      const names = [...new Set(mismatched.map((concept) => concept!.canonicalName))];
+      add('meal-slot-mismatch', 'warning', `The assigned meal period does not match the default meal-slot guidance for: ${names.join(', ')}. Review the recipe's intended serving period.`);
+    }
+  }
   if (!Number.isFinite(recipe.baseServings) || (recipe.baseServings ?? 0) <= 0) {
     add('invalid-serving-count', 'warning', 'A valid base serving count is needed for portion and grocery calculations.');
   }
