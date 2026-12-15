@@ -36,7 +36,7 @@ The admin catalogue displays the assessment status, diagnostic score and individ
 ## Three-level gate
 
 1. Absolute rejection: structural invalidity and deterministic incompatible pairings.
-2. Recipe quality assessment: completeness, meal period, serving count, cooking instructions and ontology coverage.
+2. Recipe quality assessment: completeness, meal-period assignment and ontology-based slot suitability, serving count, cooking instructions and ingredient coverage.
 3. Planning eligibility: only recipes classified as `eligible-for-planning` enter plan generation, stock suggestions, food-engine ranking, meal-add and meal-swap pickers, or the shared live planner catalogue. Submitted recipes remain outside the planner until moderation; private recipes can be used by their owner only when eligible.
 
 The gate is implemented at the shared catalogue boundary and at planner entry points. This defence in depth prevents a recipe from entering selection merely because a caller bypasses the normal catalogue-loading sequence.
