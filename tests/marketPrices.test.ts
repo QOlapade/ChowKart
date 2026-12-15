@@ -15,6 +15,7 @@ import {
   findBestMarketPrice,
   findMatchingMarket,
   mergeMarketPrices,
+  isUsableMarketPrice,
   validatePriceObservation,
 } from '../src/lib/marketPrices.js';
 import { generatePlan, lookupItemPrice } from '../src/lib/plannerEngine.js';
@@ -268,4 +269,18 @@ test('price observation validation rejects impossible values and future or malfo
   assert.equal(validatePriceObservation(100, 150, '2026-02-30', '2026-12-15').valid, false);
   assert.equal(validatePriceObservation(100, 150, 'not-a-date', '2026-12-15').valid, false);
   assert.equal(validatePriceObservation(100, 150, '2026-12-16', '2026-12-15').valid, false);
+});
+
+
+test('invalid or future-dated market price rows are excluded from shopper-facing data', () => {
+  const valid = makeDbPrice();
+  const zeroPrice = makeDbPrice({ id: 'mp_zero', priceMin: 0, priceMax: 0 });
+  const inverted = makeDbPrice({ id: 'mp_inverted', priceMin: 2400, priceMax: 2100 });
+  const future = makeDbPrice({ id: 'mp_future', recordedAt: '2099-01-01' });
+  assert.equal(isUsableMarketPrice(valid), true);
+  assert.equal(isUsableMarketPrice(zeroPrice), false);
+  assert.equal(isUsableMarketPrice(inverted), false);
+  assert.equal(isUsableMarketPrice(future), false);
+  const merged = mergeMarketPrices([], [valid, zeroPrice, inverted, future]);
+  assert.deepEqual(merged.map((p) => p.id), [valid.id]);
 });
