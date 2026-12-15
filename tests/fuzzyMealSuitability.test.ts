@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import { inferMealSuitability, mealSuitabilityAdjustment } from '../src/lib/fuzzyMealSuitability.ts';
 
 const balanced = {
-  nutritionFit: 85,
-  budgetFit: 85,
-  varietyFit: 90,
-  preferenceFit: 85,
-  convenienceFit: 80,
+  nutritionFit: 95,
+  budgetFit: 95,
+  varietyFit: 95,
+  preferenceFit: 95,
+  convenienceFit: 95,
 };
 
 test('Mamdani inference is deterministic and returns a bounded, labelled score', () => {
