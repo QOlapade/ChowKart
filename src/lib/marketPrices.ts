@@ -299,7 +299,7 @@ export function validatePriceObservation(
     return { valid: false, reason: 'Maximum price cannot be lower than minimum price.' };
   }
   const parsed = Date.parse(`${recordedAt}T00:00:00Z`);
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(recordedAt) || !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== recordedAt) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(recordedAt) || !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== recordedAt) {
     return { valid: false, reason: 'Observation date must be a valid calendar date.' };
   }
   if (recordedAt > referenceDate) {
