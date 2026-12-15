@@ -26,6 +26,7 @@ import { annotateStockPantry, appendLogistics, type RelaxedRule } from './listFi
 import { mealFamily, mealProtein, type MealFamily } from './mealFamily.js';
 import { mealPlate } from './nutrition.js';
 import { isRecipeEligibleForPlanning } from './recipeQuality.js';
+import { inferMealSuitability, mealSuitabilityAdjustment } from './fuzzyMealSuitability.js';
 import { findBestMarketPrice } from './marketPrices.js';
 import { isLeftover, leftoverSourceId, makeLeftover, potFriendly, potTag } from './potMode.js';
 import { mainMealsPlural, mainMealsSingular, wantedMealPeriods } from './mealPeriods.js';
@@ -256,6 +257,22 @@ function analyse(
   };
 }
 
+function fuzzyAdjustment(dish: Dish, costZ: number, useCount: number, repeatedFamily: boolean, preferred: boolean, budgetPriority = false): number {
+  const clamp = (value: number) => Math.max(0, Math.min(100, value));
+  const prep = dish.t.prepMinutes;
+  const result = inferMealSuitability({
+    nutritionFit: 30 + (dish.protein ? 40 : 0) + (dish.veg ? 30 : 0),
+    budgetFit: clamp(50 - costZ * 25),
+    varietyFit: clamp(100 - useCount * 28 - (repeatedFamily ? 20 : 0)),
+    preferenceFit: preferred ? 90 : dish.t.ownRecipe ? 70 : 50,
+    convenienceFit: prep == null ? 50 : clamp(100 - Math.max(0, prep - 15) * 1.5),
+  });
+  const adjustment = mealSuitabilityAdjustment(result.score);
+  // During a budget-first pass, fuzzy suitability may penalise a costly option,
+  // but must never add a positive bonus that can displace a cheaper meal.
+  return budgetPriority ? Math.min(0, adjustment) : adjustment;
+}
+
 function sidePricePerGram(side: SideProtein, input: PlannerInput, allPrices: MarketPrice[]): number {
   return lookupItemPrice(side.itemName, input.marketId, side.unit, allPrices).unitPriceMax / side.grams;
 }
@@ -403,7 +420,8 @@ function pickTimetable(
           (d.fruit && fruitBreakfasts < 3 ? (d.fruit === lastFruit ? 0.5 : 1.5) : 0) -
           (uses.get(d.t.id) || 0) * 0.7 +
           (d.useFirst && !(uses.get(d.t.id) || 0) && day <= 1 ? 12 : 0) +
-          Math.min(0, opts.tilt) * 1.2 * z;
+          Math.min(0, opts.tilt) * 1.2 * z +
+          fuzzyAdjustment(d, z, uses.get(d.t.id) || 0, prevB.includes(d.family), Boolean(d.t.cuisine && homeCuisines.has(d.t.cuisine)), opts.tilt < 0);
         return { d, score, i };
       });
       scored.sort((a, b) => b.score - a.score || a.i - b.i);
@@ -510,6 +528,14 @@ function pickTimetable(
         if (kind) score -= (opts.varietyLevel >= 2 ? 0.5 : 1.5) * ((kindUses.get(kind) || 0) - minKind);
         if (todaySwallow && d.family === 'swallow') score -= 3;
         score -= (uses.get(d.t.id) || 0) * 0.5;
+        score += fuzzyAdjustment(
+          d,
+          z,
+          uses.get(d.t.id) || 0,
+          todayFamily === d.family || Boolean(yesterday && yesterday.dish.family === d.family),
+          Boolean(d.t.cuisine && homeCuisines.has(d.t.cuisine)),
+          opts.tilt < 0
+        );
         return { d, side, kind, score, i };
       });
       scored.sort((a, b) => b.score - a.score || a.i - b.i);
