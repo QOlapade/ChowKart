@@ -418,7 +418,7 @@ function pickTimetable(
           (uses.get(d.t.id) || 0) * 0.7 +
           (d.useFirst && !(uses.get(d.t.id) || 0) && day <= 1 ? 12 : 0) +
           Math.min(0, opts.tilt) * 1.2 * z +
-          fuzzyAdjustment(d, z, uses.get(d.t.id) || 0, prevB.includes(d.family), Boolean(d.t.cuisine && preferCuisines.has(d.t.cuisine)));
+          fuzzyAdjustment(d, z, uses.get(d.t.id) || 0, prevB.includes(d.family), Boolean(d.t.cuisine && homeCuisines.has(d.t.cuisine)));
         return { d, score, i };
       });
       scored.sort((a, b) => b.score - a.score || a.i - b.i);
@@ -530,7 +530,7 @@ function pickTimetable(
           z,
           uses.get(d.t.id) || 0,
           todayFamily === d.family || Boolean(yesterday && yesterday.dish.family === d.family),
-          Boolean(d.t.cuisine && preferCuisines.has(d.t.cuisine))
+          Boolean(d.t.cuisine && homeCuisines.has(d.t.cuisine))
         );
         return { d, side, kind, score, i };
       });
