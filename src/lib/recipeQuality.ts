@@ -94,7 +94,7 @@ export function assessRecipeQuality(recipe: RecipeQualityInput): RecipeQualityAs
     const itemName = String(ingredient?.itemName ?? '');
     const unit = String(ingredient?.unit ?? '');
     if (!itemName.trim()) add('missing-ingredients', 'blocker', 'An ingredient has no name.');
-    if (!Number.isFinite(ingredient.baseQty) || ingredient.baseQty <= 0) {
+    if (!Number.isFinite(ingredient?.baseQty) || Number(ingredient?.baseQty) <= 0) {
       add('invalid-quantity', 'blocker', `${itemName || 'An ingredient'} must have a quantity greater than zero.`);
     }
     if (!unit.trim()) add('missing-unit', 'blocker', `${itemName || 'An ingredient'} needs a unit.`);
@@ -102,7 +102,7 @@ export function assessRecipeQuality(recipe: RecipeQualityInput): RecipeQualityAs
 
   for (const issue of recipeQualityIssues(recipe)) add(issue.code, 'blocker', issue.message);
 
-  if (!recipe.cookingSteps?.some((step) => step.trim())) {
+  if (!Array.isArray(recipe.cookingSteps) || !recipe.cookingSteps.some((step) => String(step ?? '').trim())) {
     add('missing-cooking-steps', 'warning', 'Cooking instructions are missing or incomplete.');
   }
   if (!recipe.periods?.length) add('missing-meal-period', 'warning', 'Assign at least one suitable meal period.');
@@ -110,7 +110,7 @@ export function assessRecipeQuality(recipe: RecipeQualityInput): RecipeQualityAs
     add('invalid-serving-count', 'warning', 'A valid base serving count is needed for portion and grocery calculations.');
   }
 
-  const ontology = classifyRecipeIngredients(ingredients);
+  const ontology = classifyRecipeIngredients(ingredients.map((ingredient) => ({ itemName: String(ingredient?.itemName ?? '') })));
   for (const name of ontology.unknownIngredients) {
     add('unknown-ingredient', 'warning', `“${name}” is not yet mapped in the food ontology and needs classification review.`);
   }
