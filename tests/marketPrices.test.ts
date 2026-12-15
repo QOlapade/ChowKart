@@ -194,6 +194,9 @@ test('computePriceTrend calculates FR-17 increased, reduced, stable, and unit-co
   const converted = computePriceTrend(2300, 2600, 'mudu', prev, riceCatalog);
   assert.equal(converted.previousPriceAvg, 2100);
   assert.equal(converted.priceTrend, 'increased');
+
+  const incompatible = computePriceTrend(2300, 2600, 'crate', prev, riceCatalog);
+  assert.deepEqual(incompatible, { previousPriceAvg: null, priceTrend: 'stable' });
 });
 
 test('findMatchingMarket matches trimmed names and never falls back to Mile 12 on unknown markets', () => {
