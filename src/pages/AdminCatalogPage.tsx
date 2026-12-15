@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Check, EyeOff, Pencil, Plus, Search, ShieldAlert, Trash2, X, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCatalog, type FoodDraft, type RecipeDraft } from '../context/CatalogContext';
-import { recipeQualityIssues } from '../lib/recipeQuality';
+import { assessRecipeQuality, recipeQualityIssues } from '../lib/recipeQuality';
 import { FoodForm, RecipeForm, inputCls, type SaveAction } from '../components/CatalogForms';
 import { StatusBadge } from './MyFoodsPage';
 import {
@@ -282,13 +282,17 @@ export const AdminCatalogPage: React.FC = () => {
       </div>
       {kind === 'recipe' && <MealThumb src={(row as CatalogRecipeRow).imageUrl} />}
       {kind === 'recipe' && (() => {
-        const issues = recipeQualityIssues(row as CatalogRecipeRow);
-        return issues.length > 0 ? (
-          <div role="alert" className="rounded-xl border border-[var(--ck-danger)] bg-[var(--ck-danger-bg)] p-3 text-xs space-y-1">
-            <p className="font-semibold">Recipe quality review required</p>
-            {issues.map((issue) => <p key={issue.code}>{issue.message}</p>)}
+        const assessment = assessRecipeQuality(row as CatalogRecipeRow);
+        return assessment.findings.length > 0 ? (
+          <div role="status" className="rounded-xl border border-[var(--ck-border)] bg-[var(--ck-panel)] p-3 text-xs space-y-1">
+            <p className="font-semibold">Recipe quality: {assessment.status.replaceAll('-', ' ')} · {assessment.score}/100</p>
+            {assessment.findings.map((finding, index) => (
+              <p key={finding.code + index} className={finding.severity === 'blocker' ? 'text-[var(--ck-danger)]' : 'text-[var(--ck-text-muted)]'}>
+                {finding.severity === 'blocker' ? 'Blocker: ' : 'Review: '}{finding.message}
+              </p>
+            ))}
           </div>
-        ) : null;
+        ) : <p className="text-xs text-[var(--ck-text-muted)]">Recipe quality: eligible for planning · 100/100</p>;
       })()}
       {kind === 'food' ? (
         <p className="text-xs text-[var(--ck-text-muted)]">
@@ -441,12 +445,19 @@ export const AdminCatalogPage: React.FC = () => {
                   <h3 className="font-semibold">{t.name}</h3>
                   <MealThumb src={t.imagePath} />
                   <p className="text-xs text-[var(--ck-text-muted)]">{t.periods.join(' · ')} · {t.ingredients.length} ingredients</p>
-                  {recipeQualityIssues(t).length > 0 && (
-                    <div role="alert" className="rounded-xl border border-[var(--ck-danger)] bg-[var(--ck-danger-bg)] p-3 text-xs space-y-1">
-                      <p className="font-semibold">Recipe quality review required</p>
-                      {recipeQualityIssues(t).map((issue) => <p key={issue.code}>{issue.message}</p>)}
-                    </div>
-                  )}
+                  {(() => {
+                    const assessment = assessRecipeQuality(t);
+                    return (
+                      <div role="status" className="rounded-xl border border-[var(--ck-border)] bg-[var(--ck-panel)] p-3 text-xs space-y-1">
+                        <p className="font-semibold">Recipe quality: {assessment.status.replaceAll('-', ' ')} · {assessment.score}/100</p>
+                        {assessment.findings.map((finding, index) => (
+                          <p key={finding.code + index} className={finding.severity === 'blocker' ? 'text-[var(--ck-danger)]' : 'text-[var(--ck-text-muted)]'}>
+                            {finding.severity === 'blocker' ? 'Blocker: ' : 'Review: '}{finding.message}
+                          </p>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <button type="button" onClick={() => setEditRecipe(coreAsRow(t))} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--ck-border)] text-xs font-semibold min-h-[40px]">
                     <Pencil className="w-3.5 h-3.5" /> Edit
                   </button>
