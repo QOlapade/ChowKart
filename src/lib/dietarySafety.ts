@@ -1,6 +1,7 @@
 import { FOOD_CATALOG } from '../data/nigerianCatalog.js';
 import type { DietType, FoodCatalogItem, MealPeriod, MealTemplate } from '../types/chowkart';
 import { avoidingCondition, savedHealthConditions } from './healthConditions.js';
+import { isRecipeEligibleForPlanning } from './recipeQuality.js';
 
 /**
  * Deterministic dietary, allergen, and dislike safety engine shared by the
@@ -407,9 +408,14 @@ export function resolveSafeMealTemplate(
   }
 
   let firstUnsafeReason: string | undefined;
+  let firstQualityReason: string | undefined;
   let periodMismatchMeal: string | undefined;
 
   for (const candidate of partialMatches) {
+    if (!isRecipeEligibleForPlanning(candidate)) {
+      if (!firstQualityReason) firstQualityReason = `\"${candidate.name}\" has unresolved recipe quality findings and cannot be selected.`;
+      continue;
+    }
     const safety = checkMealSafety(candidate, rawSafety, extraFoods);
     if (!safety.safe) {
       if (!firstUnsafeReason) firstUnsafeReason = safety.reason;
@@ -423,6 +429,7 @@ export function resolveSafeMealTemplate(
   }
 
   if (firstUnsafeReason) return { ok: false, reason: firstUnsafeReason };
+  if (firstQualityReason) return { ok: false, reason: firstQualityReason };
   if (periodMismatchMeal && period) {
     return {
       ok: false,
