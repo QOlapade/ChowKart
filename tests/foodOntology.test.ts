@@ -111,7 +111,7 @@ test('planning eligibility is false for unknown ingredients and known incompatib
       { itemName: 'Rice (Local / Long Grain)', baseQty: 0.2, unit: 'derica' },
       { itemName: 'Honey Beans (Oloyin)', baseQty: 0.1, unit: 'derica' },
     ],
-    periods: ['Lunch'] as const,
+    periods: ['Lunch'],
     cookingSteps: ['Cook the rice.', 'Cook the beans.'],
     baseServings: 1,
   };
@@ -134,4 +134,18 @@ test('composite snack and crayfish are classified by their actual ingredient rol
   assert.equal(classifyIngredient('Roasted Groundnut & Milk Sachet').concept?.id, 'groundnut-milk-pack');
   assert.equal(classifyIngredient('Ground Crayfish').concept?.id, 'shellfish');
   assert.equal(classifyIngredient('Ofada Rice (Local)').concept?.id, 'rice');
+});
+
+test('malformed recipe rows fail closed instead of crashing the planner gate', () => {
+  const malformed = {
+    name: 'Incomplete recipe',
+    ingredients: [{ itemName: '', baseQty: 1, unit: '' }, null],
+    periods: ['Lunch'],
+    cookingSteps: [null],
+    baseServings: 1,
+  } as unknown as Parameters<typeof assessRecipeQuality>[0];
+  const result = assessRecipeQuality(malformed);
+  assert.equal(result.status, 'rejected');
+  assert.ok(result.findings.some((finding) => finding.code === 'missing-unit'));
+  assert.ok(result.findings.some((finding) => finding.code === 'missing-ingredients'));
 });
