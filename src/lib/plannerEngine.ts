@@ -29,6 +29,7 @@ import { findBestMarketPrice, normalizeFoodKey } from './marketPrices.js';
 import { baseDishName, portionTagsOf, withPortions } from './mealPortions.js';
 import { makePantryMatcher } from './pantryMatch.js';
 import { describeMealPeriods, mainMealsPlural, mealCountLabel, wantedMealPeriods } from './mealPeriods.js';
+import { isRecipeEligibleForPlanning } from './recipeQuality.js';
 
 export interface PlannerInput {
   userId: string;
@@ -714,6 +715,7 @@ function generatePlanUncached(
       : Array.from({ length: requestedDays }, (_, i) => input.selectedDays[i] || `Day ${i + 1}`);
 
   const compatibleMeals = SAMPLE_MEAL_TEMPLATES.filter((m) =>
+    isRecipeEligibleForPlanning(m) &&
     isMealCompatible(m, input.dietType, input.allergies, input.dislikes, input.healthConditions)
   );
   const noCompatibleMeals = compatibleMeals.length === 0;
