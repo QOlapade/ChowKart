@@ -463,24 +463,25 @@ function pickTimetable(
         [(d) => !recentlyUsed(d, day, 1) && (uses.get(d.t.id) || 0) < maxMainUses, 'dish-caps'],
         [(d) => (uses.get(d.t.id) || 0) < maxMainUses, 'dish-caps'],
       ];
-      let pool: Dish[] = [];
-      for (const [ok, rule] of tiers) {
-        pool = fits.filter(ok);
-        if (pool.length) {
-          if (rule) relaxed.add(rule);
-          break;
-        }
-      }
-      if (homeCuisines.size && behind(
+      const homeTargetBehind = homeCuisines.size > 0 && opts.tilt > -4 && behind(
         day,
         HOME_DISHES_PER_WEEK,
         (s) => s.period !== 'Breakfast' && isHomeDish(s.dish)
-      )) {
-        // When a selected home-cuisine dish is eligible under the repeat and meal-slot
-        // constraints, meet the cuisine target before choosing a general Nigerian dish.
-        // If none is eligible, retain the broader compatible pool rather than omitting a meal.
-        const homePool = pool.filter(isHomeDish);
-        if (homePool.length) pool = homePool;
+      );
+      // Search the selected home cuisine across the permitted relaxation tiers before
+      // considering general Nigerian dishes. This avoids recording a relaxation caused
+      // only by a non-home candidate when an eligible home-cuisine dish was available.
+      const candidateSets = homeTargetBehind ? [fits.filter(isHomeDish), fits] : [fits];
+      let pool: Dish[] = [];
+      for (const candidates of candidateSets) {
+        for (const [ok, rule] of tiers) {
+          pool = candidates.filter(ok);
+          if (pool.length) {
+            if (rule) relaxed.add(rule);
+            break;
+          }
+        }
+        if (pool.length) break;
       }
       if (!pool.length) {
         // A period with no eligible recipe is not a valid plan. Do not silently omit the meal.
@@ -911,7 +912,13 @@ export function planWithFoodEngine(
     const { items } = priceList(meals, input, planId, templates, allPrices, stock);
     // Name the loosened cap whenever a dish goes past 10 (staple) or 7 uses in 30 days.
     const recipeUses = new Map<string, number>();
-    for (const m of meals) if (m.recipeId) recipeUses.set(m.recipeId, (recipeUses.get(m.recipeId) || 0) + 1);
+    // The seven-use monthly cap is a main-meal rule. Breakfast has its own
+    // rotation limit and must not be counted against the lunch/dinner cap.
+    for (const m of meals) {
+      if (m.period !== 'Breakfast' && m.recipeId) {
+        recipeUses.set(m.recipeId, (recipeUses.get(m.recipeId) || 0) + 1);
+      }
+    }
     const overCap = [...recipeUses].some(([id, n]) => n > Math.ceil((days * (templates.get(id)?.staple ? 10 : 7)) / 30));
     if (overCap && !relaxed.some((r) => r.rule === 'dish-caps')) relaxed = [...relaxed, { rule: 'dish-caps', count: 1 } as RelaxedRule];
     const withMeat = meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m, meals)).length;
