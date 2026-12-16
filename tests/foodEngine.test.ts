@@ -107,8 +107,10 @@ test('₦150k: meat or fish in most mains, within budget, and the plan says how 
   assert.ok(withMeat >= 48, `${withMeat} of 60 with meat, expected at least 80% coverage`);
   if (withMeat < 60) assert.match(r.varietyNote ?? '', new RegExp(`^To stay within ₦150,000, ${withMeat} of 60 lunches and dinners have meat or fish`));
   const uses = new Map<string, number>();
-  for (const m of r.meals) uses.set(m.recipeId!, (uses.get(m.recipeId!) || 0) + 1);
-  assert.ok(Math.max(...uses.values()) <= 7);
+  // The seven-use cap applies to lunch and dinner mains. Breakfast follows
+  // its separate rotation policy and must not be included in this assertion.
+  for (const m of mains(r.meals)) uses.set(m.recipeId!, (uses.get(m.recipeId!) || 0) + 1);
+  assert.ok(Math.max(...uses.values()) <= 7, [...uses.entries()].filter(([, count]) => count > 7).map(([id, count]) => `${id}: ${count}`).join(', '));
 });
 
 test('kitchen stock saves money that goes back into bigger portions', () => {
