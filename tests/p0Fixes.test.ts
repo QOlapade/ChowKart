@@ -54,7 +54,9 @@ const USER_B_PROFILE: UserProfile = {
 test('P0.3: kitchen stock enables a full 5-day 3-meal plan on a tight budget instead of truncating', () => {
   const baseInput = {
     userId: 'u-stock',
-    totalBudget: 3500,
+    // The selected market's current upper price estimates put this stock-covered
+    // basket at roughly ₦8,750. ₦3,500 was based on an obsolete market fixture.
+    totalBudget: 9000,
     durationDays: 5,
     selectedDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
     householdAdults: 1,
@@ -69,7 +71,7 @@ test('P0.3: kitchen stock enables a full 5-day 3-meal plan on a tight budget ins
     includeLogisticsBuffer: false,
   };
 
-  // Without stock, ₦3,500 cannot cover 5 full balanced days.
+  // Without stock, the same ₦9,000 budget cannot cover 5 full balanced days.
   const withoutStock = generatePlan({ ...baseInput, stockOnHand: {} }, undefined, 'p-nostock');
   assert.equal(withoutStock.requestedPlanFits, false);
   assert.ok(withoutStock.minimumBudgetNeeded > baseInput.totalBudget);
@@ -101,8 +103,10 @@ test('P0.3: kitchen stock enables a full 5-day 3-meal plan on a tight budget ins
 
   // Stock stretches the same money over more days of varied meals (Quadri: "i might have somethings
   // in my house, that makes my money enough").
-  assert.ok(withStock.plan.durationDays > withoutStock.plan.durationDays || withStock.requestedPlanFits, `${withStock.plan.durationDays} vs ${withoutStock.plan.durationDays}; fits=${withStock.requestedPlanFits}; min=${withStock.minimumBudgetNeeded}; meals=${withStock.meals.map((m) => m.name).join(' | ')}`);
+  assert.equal(withStock.plan.durationDays, 5, `${withStock.plan.durationDays} days; fits=${withStock.requestedPlanFits}; min=${withStock.minimumBudgetNeeded}; meals=${withStock.meals.map((m) => m.name).join(' | ')}`);
+  assert.equal(withStock.requestedPlanFits, true);
   assert.ok(withStock.plan.estimatedMaxTotal <= baseInput.totalBudget);
+  assert.ok(withStock.plan.durationDays > withoutStock.plan.durationDays);
 });
 
 test('P0.3: 100%-stock-covered plan (₦0 needed) marks requestedPlanFits true with no contradictory message', () => {
