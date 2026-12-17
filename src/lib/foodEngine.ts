@@ -389,7 +389,8 @@ function pickTimetable(
     for (const [i, ok] of (wanted.includes('Breakfast') ? breakfastTiers : []).entries()) {
       bPool = breakfasts.filter(ok);
       if (bPool.length) {
-        if (i > 0) relaxed.add('recipe-rotation');
+        // Breakfast has a separate, lighter rotation policy. Do not report its
+        // fallback as a relaxed lunch/dinner main-recipe constraint.
         break;
       }
     }
@@ -470,10 +471,26 @@ function pickTimetable(
         HOME_DISHES_PER_WEEK,
         (s) => s.period !== 'Breakfast' && isHomeDish(s.dish)
       );
-      // Search the selected home cuisine across the permitted relaxation tiers before
-      // considering general Nigerian dishes. This avoids recording a relaxation caused
-      // only by a non-home candidate when an eligible home-cuisine dish was available.
-      const candidateSets = homeTargetBehind ? [fits.filter(isHomeDish), fits] : [fits];
+      const swallowTargetBehind =
+        familyMeals &&
+        period === 'Lunch' &&
+        behind(day, FAMILY_SWALLOWS_PER_WEEK, (s) => s.period === 'Lunch' && isSwallowMeal(s.dish.t));
+      // Treat family swallow lunches and selected home cuisine as candidate priorities,
+      // not merely small scoring bonuses. When both targets are due, prefer a swallow
+      // from the selected cuisine, then another swallow, then a home-cuisine main.
+      // Each priority still passes through the same eligibility and repetition tiers.
+      const priorityPools: Dish[][] = [];
+      if (swallowTargetBehind && homeTargetBehind) {
+        priorityPools.push(fits.filter((d) => isHomeDish(d) && isSwallowMeal(d.t)));
+      }
+      if (swallowTargetBehind) priorityPools.push(fits.filter((d) => isSwallowMeal(d.t)));
+      if (homeTargetBehind) priorityPools.push(fits.filter(isHomeDish));
+      priorityPools.push(fits);
+      const candidateSets = priorityPools.filter((pool, index) =>
+        pool.length > 0 && priorityPools.findIndex((candidate) => candidate.length > 0) === index
+      ).concat(
+        priorityPools.slice(1).filter((pool) => pool.length > 0 && !priorityPools.slice(0, priorityPools.indexOf(pool)).some((prior) => prior.length > 0))
+      );
       let pool: Dish[] = [];
       for (const candidates of candidateSets) {
         for (const [ok, rule] of tiers) {
