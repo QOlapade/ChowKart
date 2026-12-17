@@ -101,6 +101,7 @@ export function mergeMarketPrices(
   const sampleByKey = new Map<string, MarketPrice>();
 
   for (const sp of samplePrices) {
+    if (!isUsableMarketPrice(sp)) continue;
     const key = marketPriceKey(sp.marketId, sp.foodItemName);
     const existing = sampleByKey.get(key);
     if (!existing || compareMarketPricePrecedence(sp, existing) > 0) {
@@ -109,7 +110,7 @@ export function mergeMarketPrices(
   }
 
   for (const rp of remotePrices) {
-    if (!isApprovedMarketPrice(rp)) continue;
+    if (!isApprovedMarketPrice(rp) || !isUsableMarketPrice(rp)) continue;
     const key = marketPriceKey(rp.marketId, rp.foodItemName);
     if (isSamplePrice(rp)) {
       // Cached sample rows belong in the sample bucket so real DB rows always win.
@@ -148,6 +149,7 @@ function getPriceIndex(allPrices: MarketPrice[]): PriceIndex {
   const byFood = new Map<string, MarketPrice[]>();
 
   for (const p of allPrices) {
+    if (!isUsableMarketPrice(p)) continue;
     const foodKey = normalizeFoodKey(p.foodItemName);
     const mfKey = `${String(p.marketId || '').trim().toLowerCase()}::${foodKey}`;
 
@@ -171,15 +173,37 @@ function getPriceIndex(allPrices: MarketPrice[]): PriceIndex {
   return index;
 }
 
-function pickHighestPrecedence(candidates: MarketPrice[], targetUnit: string): MarketPrice | undefined {
-  if (candidates.length === 0) return undefined;
-  if (candidates.length === 1) return candidates[0];
+function unitMultiplier(catalogItem: FoodCatalogItem | undefined, unit: string): number | undefined {
+  if (!catalogItem) return undefined;
+  const key = normalizeUnitKey(unit);
+  const entry = Object.entries(catalogItem.unitMultipliers).find(([name]) => normalizeUnitKey(name) === key);
+  const multiplier = entry?.[1];
+  return typeof multiplier === 'number' && Number.isFinite(multiplier) && multiplier > 0 ? multiplier : undefined;
+}
 
-  const real = candidates.filter((p) => !isSamplePrice(p));
-  const pool = real.length > 0 ? real : candidates;
-  const sameUnit = targetUnit
-    ? pool.filter((p) => normalizeUnitKey(p.unit) === targetUnit)
-    : [];
+/** Convert a price quoted in `fromUnit` into `toUnit`; null means no evidenced conversion. */
+export function marketPriceUnitRatio(
+  catalogItem: FoodCatalogItem | undefined,
+  fromUnit: string,
+  toUnit: string
+): number | null {
+  if (normalizeUnitKey(fromUnit) === normalizeUnitKey(toUnit)) return 1;
+  const from = unitMultiplier(catalogItem, fromUnit);
+  const to = unitMultiplier(catalogItem, toUnit);
+  if (!from || !to) return null;
+  return to / from;
+}
+
+function pickHighestPrecedence(
+  candidates: MarketPrice[],
+  targetUnit: string,
+  catalogItem?: FoodCatalogItem
+): MarketPrice | undefined {
+  const compatible = candidates.filter((p) => marketPriceUnitRatio(catalogItem, p.unit, targetUnit) !== null);
+  if (compatible.length === 0) return undefined;
+  const real = compatible.filter((p) => !isSamplePrice(p));
+  const pool = real.length > 0 ? real : compatible;
+  const sameUnit = pool.filter((p) => normalizeUnitKey(p.unit) === normalizeUnitKey(targetUnit));
   const narrowed = sameUnit.length > 0 ? sameUnit : pool;
 
   let best = narrowed[0];
@@ -190,31 +214,27 @@ function pickHighestPrecedence(candidates: MarketPrice[], targetUnit: string): M
 }
 
 /**
- * Find the best price record for `(itemName, marketId, unit)` across a list of
- * prices, guaranteeing that real DB rows beat sample rows even if the caller
- * passed an unmerged or unsorted array.
+ * Find a price only inside the selected market. Cross-market fallback is
+ * deliberately forbidden: a price from another market is not evidence for
+ * the selected market. Unit conversion is allowed only when the food catalogue
+ * supplies explicit conversion multipliers.
  */
 export function findBestMarketPrice(
   itemName: string,
   marketId: string,
   unit: string,
-  allPrices: MarketPrice[]
+  allPrices: MarketPrice[],
+  catalogItem?: FoodCatalogItem
 ): MarketPrice | undefined {
   const targetName = normalizeFoodKey(itemName);
   const targetMarket = String(marketId || '').trim().toLowerCase();
   const targetUnit = normalizeUnitKey(unit);
   const index = getPriceIndex(allPrices);
 
-  if (targetMarket) {
-    const sameMarket = index.byMarketFood.get(`${targetMarket}::${targetName}`);
-    if (sameMarket && sameMarket.length > 0) {
-      return pickHighestPrecedence(sameMarket, targetUnit);
-    }
-  }
-
-  const anyMarket = index.byFood.get(targetName);
-  if (!anyMarket || anyMarket.length === 0) return undefined;
-  return pickHighestPrecedence(anyMarket, targetUnit);
+  if (!targetMarket) return undefined;
+  const sameMarket = index.byMarketFood.get(`${targetMarket}::${targetName}`);
+  if (!sameMarket || sameMarket.length === 0) return undefined;
+  return pickHighestPrecedence(sameMarket, targetUnit, catalogItem);
 }
 
 /**
@@ -231,16 +251,9 @@ export function computePriceTrend(
   if (!previous) return { previousPriceAvg: null, priceTrend: 'stable' };
 
   let prevAvg = (Number(previous.priceMin) + Number(previous.priceMax)) / 2;
-  const prevUnit = normalizeUnitKey(previous.unit);
-  const nextUnit = normalizeUnitKey(unit);
-
-  if (prevUnit !== nextUnit && catalogItem) {
-    const prevMult = catalogItem.unitMultipliers[previous.unit];
-    const nextMult = catalogItem.unitMultipliers[unit];
-    if (prevMult && nextMult && prevMult > 0) {
-      prevAvg = prevAvg * (nextMult / prevMult);
-    }
-  }
+  const ratio = marketPriceUnitRatio(catalogItem, previous.unit, unit);
+  if (ratio === null) return { previousPriceAvg: null, priceTrend: 'stable' };
+  prevAvg *= ratio;
 
   const roundedPrev = Math.round(prevAvg);
   if (!Number.isFinite(roundedPrev) || roundedPrev <= 0) {
@@ -265,4 +278,41 @@ export function findMatchingMarket(marketName: string, markets: Market[]): Marke
   const target = normalizeFoodKey(marketName);
   if (!target) return undefined;
   return markets.find((m) => normalizeFoodKey(m.name) === target);
+}
+
+
+export type PriceObservationValidation =
+  | { valid: true }
+  | { valid: false; reason: string };
+
+/** Reject malformed, non-positive, inverted, or future-dated price observations. */
+export function validatePriceObservation(
+  priceMin: number,
+  priceMax: number,
+  recordedAt: string,
+  referenceDate = new Date().toISOString().slice(0, 10)
+): PriceObservationValidation {
+  if (!Number.isFinite(priceMin) || !Number.isFinite(priceMax) || priceMin <= 0 || priceMax <= 0) {
+    return { valid: false, reason: 'Prices must be finite amounts greater than zero.' };
+  }
+  if (priceMax < priceMin) {
+    return { valid: false, reason: 'Maximum price cannot be lower than minimum price.' };
+  }
+  const parsed = Date.parse(`${recordedAt}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(recordedAt) || !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== recordedAt) {
+    return { valid: false, reason: 'Observation date must be a valid calendar date.' };
+  }
+  if (recordedAt > referenceDate) {
+    return { valid: false, reason: 'Observation date cannot be in the future.' };
+  }
+  return { valid: true };
+}
+
+
+/** A shopper-facing price must have a real market/item/unit and a valid dated range. */
+export function isUsableMarketPrice(price: MarketPrice): boolean {
+  if (!String(price.marketId || '').trim() || !String(price.foodItemName || '').trim() || !String(price.unit || '').trim()) {
+    return false;
+  }
+  return validatePriceObservation(price.priceMin, price.priceMax, price.recordedAt).valid;
 }

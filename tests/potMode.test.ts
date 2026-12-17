@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { starterCatalogRows } from '../src/data/nigerianStarterCatalog.ts';
-import { SAMPLE_MARKET_PRICES } from '../src/data/nigerianCatalog.ts';
+import { DEFAULT_MARKET_ID, SAMPLE_MARKET_PRICES } from '../src/data/nigerianCatalog.ts';
 import { applyCatalog, recipeForMeal } from '../src/lib/catalog.ts';
 import { dayLabelsFor } from '../src/lib/planningDays.ts';
 import { generatePlan, type PlannerInput } from '../src/lib/plannerEngine.ts';
@@ -33,7 +33,7 @@ const base: PlannerInput = {
   householdAdults: 2,
   householdChildren: 1,
   locationArea: 'Ikeja',
-  marketId: 'mkt_mile12',
+  marketId: DEFAULT_MARKET_ID,
   marketName: 'Mile 12 International Market',
   dietType: 'none',
   allergies: [],

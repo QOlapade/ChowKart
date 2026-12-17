@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
+  BASELINE_PRICE_DATE,
   DEFAULT_MARKET_ID,
   FOOD_CATALOG,
   SAMPLE_MARKETS,
@@ -15,6 +16,8 @@ import {
   findBestMarketPrice,
   findMatchingMarket,
   mergeMarketPrices,
+  isUsableMarketPrice,
+  validatePriceObservation,
 } from '../src/lib/marketPrices.js';
 import { generatePlan, lookupItemPrice } from '../src/lib/plannerEngine.js';
 import type { MarketPrice } from '../src/types/chowkart';
@@ -192,6 +195,9 @@ test('computePriceTrend calculates FR-17 increased, reduced, stable, and unit-co
   const converted = computePriceTrend(2300, 2600, 'mudu', prev, riceCatalog);
   assert.equal(converted.previousPriceAvg, 2100);
   assert.equal(converted.priceTrend, 'increased');
+
+  const incompatible = computePriceTrend(2300, 2600, 'crate', prev, riceCatalog);
+  assert.deepEqual(incompatible, { previousPriceAvg: null, priceTrend: 'stable' });
 });
 
 test('findMatchingMarket matches trimmed names and never falls back to Mile 12 on unknown markets', () => {
@@ -221,4 +227,64 @@ test('PlanContext, chowieContext, and AdminPricesPage wire live price merging wi
   assert.match(adminSrc, /findMatchingMarket\(c\.marketName, markets\)/);
   assert.match(adminSrc, /computePriceTrend\(/);
   assert.doesNotMatch(adminSrc, /c\.marketName\.toLowerCase\(\)\)\s*\|\|\s*markets\[0\]/);
+  assert.doesNotMatch(adminSrc, /const mkt = markets\.find\(\(m\) => m\.id === mktId\) \|\| markets\[0\]/);
+  assert.match(adminSrc, /validatePriceObservation\(/);
+});
+
+test('market price lookup never attributes another market price to the selected market', () => {
+  const otherMarketPrice = makeDbPrice({ marketId: 'mkt_port_harcourt', marketName: 'Mile 1 Market' });
+  assert.equal(
+    findBestMarketPrice('Rice (Local / Long Grain)', DEFAULT_MARKET_ID, 'derica', [otherMarketPrice]),
+    undefined
+  );
+  assert.equal(
+    findBestMarketPrice('Rice (Local / Long Grain)', '', 'derica', [otherMarketPrice]),
+    undefined
+  );
+});
+
+test('market price lookup accepts only exact or catalogue-convertible units', () => {
+  const riceCatalog = FOOD_CATALOG.find((f) => f.name === 'Rice (Local / Long Grain)');
+  const dericaPrice = makeDbPrice({ unit: 'derica' });
+  assert.equal(
+    findBestMarketPrice('Rice (Local / Long Grain)', DEFAULT_MARKET_ID, 'mudu', [dericaPrice], riceCatalog)?.id,
+    dericaPrice.id
+  );
+  assert.equal(
+    findBestMarketPrice('Rice (Local / Long Grain)', DEFAULT_MARKET_ID, 'crate', [dericaPrice], riceCatalog),
+    undefined
+  );
+});
+
+test('lookupItemPrice uses an explicitly labelled sample estimate when selected-market evidence is absent', () => {
+  const otherMarketPrice = makeDbPrice({ marketId: 'mkt_port_harcourt', marketName: 'Mile 1 Market' });
+  const lookedUp = lookupItemPrice('Rice (Local / Long Grain)', DEFAULT_MARKET_ID, 'derica', [otherMarketPrice]);
+  assert.equal(lookedUp.priceSource, 'Sample Price');
+  assert.equal(lookedUp.priceUpdatedAt, BASELINE_PRICE_DATE);
+  assert.notEqual(lookedUp.unitPriceMin, otherMarketPrice.priceMin);
+});
+
+
+test('price observation validation rejects impossible values and future or malformed dates', () => {
+  assert.deepEqual(validatePriceObservation(100, 150, '2026-12-15', '2026-12-15'), { valid: true });
+  assert.equal(validatePriceObservation(0, 150, '2026-12-15', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(200, 150, '2026-12-15', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(Number.NaN, 150, '2026-12-15', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(100, 150, '2026-02-30', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(100, 150, 'not-a-date', '2026-12-15').valid, false);
+  assert.equal(validatePriceObservation(100, 150, '2026-12-16', '2026-12-15').valid, false);
+});
+
+
+test('invalid or future-dated market price rows are excluded from shopper-facing data', () => {
+  const valid = makeDbPrice();
+  const zeroPrice = makeDbPrice({ id: 'mp_zero', priceMin: 0, priceMax: 0 });
+  const inverted = makeDbPrice({ id: 'mp_inverted', priceMin: 2400, priceMax: 2100 });
+  const future = makeDbPrice({ id: 'mp_future', recordedAt: '2099-01-01' });
+  assert.equal(isUsableMarketPrice(valid), true);
+  assert.equal(isUsableMarketPrice(zeroPrice), false);
+  assert.equal(isUsableMarketPrice(inverted), false);
+  assert.equal(isUsableMarketPrice(future), false);
+  const merged = mergeMarketPrices([], [valid, zeroPrice, inverted, future]);
+  assert.deepEqual(merged.map((p) => p.id), [valid.id]);
 });

@@ -25,7 +25,7 @@ import { planWithFoodEngine } from './foodEngine.js';
 import { clampPlanDays, formatDayCount } from './planningDays.js';
 import { checkMealSafety } from './dietarySafety.js';
 import { hasAvoidedFood, healthNote, healthTips } from './healthConditions.js';
-import { findBestMarketPrice, normalizeFoodKey } from './marketPrices.js';
+import { findBestMarketPrice, marketPriceUnitRatio, normalizeFoodKey } from './marketPrices.js';
 import { baseDishName, portionTagsOf, withPortions } from './mealPortions.js';
 import { makePantryMatcher } from './pantryMatch.js';
 import { describeMealPeriods, mainMealsPlural, mealCountLabel, wantedMealPeriods } from './mealPeriods.js';
@@ -403,7 +403,7 @@ export function lookupItemPrice(
 function lookupItemPriceUncached(itemName: string, marketId: string, unit: string, allPrices: MarketPrice[]): ItemPrice {
   const targetName = normalizeFoodKey(itemName);
   const catalogItem = FOOD_CATALOG.find((f) => normalizeFoodKey(f.name) === targetName);
-  const priceRecord = findBestMarketPrice(itemName, marketId, unit, allPrices);
+  const priceRecord = findBestMarketPrice(itemName, marketId, unit, allPrices, catalogItem);
 
   if (!priceRecord) {
     return {
@@ -414,12 +414,14 @@ function lookupItemPriceUncached(itemName: string, marketId: string, unit: strin
     };
   }
 
-  const baseUnit = priceRecord.unit;
-  let ratio = 1;
-  if (catalogItem && unit !== baseUnit) {
-    const baseMult = catalogItem.unitMultipliers[baseUnit] || 1;
-    const targetMult = catalogItem.unitMultipliers[unit] || 1;
-    ratio = targetMult / baseMult;
+  const ratio = marketPriceUnitRatio(catalogItem, priceRecord.unit, unit);
+  if (ratio === null) {
+    return {
+      unitPriceMin: 500,
+      unitPriceMax: 800,
+      priceSource: 'Sample Price',
+      priceUpdatedAt: BASELINE_PRICE_DATE,
+    };
   }
 
   return {

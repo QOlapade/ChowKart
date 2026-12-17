@@ -352,8 +352,10 @@ function pickTimetable(
 
   const variety = VARIETY[opts.varietyLevel];
   const weeksWorth = (days / 7) * variety.perWeek;
-  // Strict variety: at most once a week, so 4 times in 30 days. Relaxed levels round up to stretch a tight budget.
-  const maxMainUses = Math.max(1, variety.perWeek <= 1 ? Math.floor(weeksWorth + 1e-9) : Math.ceil(weeksWorth - 1e-9));
+  // A hard monthly ceiling applies at every budget level. Budget pressure may
+  // relax spacing and cuisine mix, but it must not allow one main recipe to
+  // dominate the month.
+  const maxMainUses = Math.max(1, Math.ceil((days * 7) / 30));
   const maxBreakfastUses = Math.min(6, Math.max(1, Math.ceil(days / 5)));
 
   const sidePrice = new Map(opts.sides.map((s) => [s.itemName, sidePricePerGram(s, input, allPrices)]));
@@ -404,7 +406,8 @@ function pickTimetable(
     for (const [i, ok] of (wanted.includes('Breakfast') ? breakfastTiers : []).entries()) {
       bPool = breakfasts.filter(ok);
       if (bPool.length) {
-        if (i > 0) relaxed.add('recipe-rotation');
+        // Breakfast has a separate, lighter rotation policy. Do not report its
+        // fallback as a relaxed lunch/dinner main-recipe constraint.
         break;
       }
     }
@@ -477,17 +480,41 @@ function pickTimetable(
           (d) => !recentlyUsed(d, day, variety.window) && (uses.get(d.t.id) || 0) < maxMainUses && !(d.limited && limitedUses >= 2),
           opts.varietyLevel > 0 ? 'recipe-rotation' : null,
         ],
-        [(d) => !recentlyUsed(d, day, 4) && (uses.get(d.t.id) || 0) < maxMainUses + 1, 'recipe-rotation'],
-        [(d) => !recentlyUsed(d, day, 1), 'dish-caps'],
-        [() => true, 'dish-caps'],
+        [(d) => !recentlyUsed(d, day, 4) && (uses.get(d.t.id) || 0) < maxMainUses, 'recipe-rotation'],
+        [(d) => !recentlyUsed(d, day, 1) && (uses.get(d.t.id) || 0) < maxMainUses, 'dish-caps'],
+        [(d) => (uses.get(d.t.id) || 0) < maxMainUses, 'dish-caps'],
       ];
+      const homeTargetBehind = homeCuisines.size > 0 && behind(
+        day,
+        HOME_DISHES_PER_WEEK,
+        (s) => s.period !== 'Breakfast' && isHomeDish(s.dish)
+      );
+      const swallowTargetBehind =
+        familyMeals &&
+        period === 'Lunch' &&
+        behind(day, FAMILY_SWALLOWS_PER_WEEK, (s) => s.period === 'Lunch' && isSwallowMeal(s.dish.t));
+      // Treat family swallow lunches and selected home cuisine as candidate priorities,
+      // not merely small scoring bonuses. When both targets are due, prefer a swallow
+      // from the selected cuisine, then another swallow, then a home-cuisine main.
+      // Each priority still passes through the same eligibility and repetition tiers.
+      const priorityPools: Dish[][] = [];
+      if (swallowTargetBehind && homeTargetBehind) {
+        priorityPools.push(fits.filter((d) => isHomeDish(d) && isSwallowMeal(d.t)));
+      }
+      if (swallowTargetBehind) priorityPools.push(fits.filter((d) => isSwallowMeal(d.t)));
+      if (homeTargetBehind) priorityPools.push(fits.filter(isHomeDish));
+      priorityPools.push(fits);
+      const candidateSets = priorityPools.filter((pool) => pool.length > 0);
       let pool: Dish[] = [];
-      for (const [ok, rule] of tiers) {
-        pool = fits.filter(ok);
-        if (pool.length) {
-          if (rule) relaxed.add(rule);
-          break;
+      for (const candidates of candidateSets) {
+        for (const [ok, rule] of tiers) {
+          pool = candidates.filter(ok);
+          if (pool.length) {
+            if (rule) relaxed.add(rule);
+            break;
+          }
         }
+        if (pool.length) break;
       }
       if (!pool.length) {
         // A period with no eligible recipe is not a valid plan. Do not silently omit the meal.
@@ -509,9 +536,9 @@ function pickTimetable(
         // Family soups and swallows: a family household gets a few each week, home cuisine first.
         if (familyMeals && period === 'Lunch' && isSwallowMeal(d.t) && behind(day, FAMILY_SWALLOWS_PER_WEEK, (s) => s.period === 'Lunch' && isSwallowMeal(s.dish.t)))
           score += isHomeDish(d) ? 5 : 3.5;
-        // Home cuisines are weighted, not just allowed: about one main a day comes from them.
-        // At the cheapest step the budget comes first, so the weight gives way before variety does.
-        if (homeCuisines.size && opts.tilt > -4 && isHomeDish(d) && !recentlyUsed(d, day, 7) && behind(day, HOME_DISHES_PER_WEEK, (s) => s.period !== 'Breakfast' && isHomeDish(s.dish))) score += 3;
+        // Keep the selected home cuisine represented even under tight budgets.
+        // Cost ranking still chooses the cheapest feasible dish within that cuisine.
+        if (homeCuisines.size && isHomeDish(d) && !recentlyUsed(d, day, 7) && behind(day, HOME_DISHES_PER_WEEK, (s) => s.period !== 'Breakfast' && isHomeDish(s.dish))) score += 3;
         // Pot mode: a cook-day pot also feeds tomorrow, so it should keep well.
         if (potMode && day < days - 1) score += potFriendly(d.t, d.family) ? 3 : -3;
         // Spread repeats out rather than cycling the same few dishes every few days.
@@ -836,10 +863,12 @@ export function planWithFoodEngine(
     for (const d of [...breakfasts, ...mains]) {
       if (d.useFirst && !b.includes(d) && !m.includes(d)) (breakfasts.includes(d) ? b : m).push(d);
     }
+    const minimumRecipesPerPeriod = Math.ceil(days / maxUsesPerMain);
     for (const period of (['Lunch', 'Dinner'] as const).filter((p) => wanted.includes(p))) {
-      // At least two dishes for each meal time, so lunch and dinner never have to match.
+      // Keep enough distinct candidates for this meal period to respect the monthly repeat cap.
+      // Two recipes are not sufficient for a 30-day plan capped at seven uses per recipe.
       const spare = [...mains].filter((d) => fitsSlot(d.t, period) && !m.includes(d)).sort((x, y) => servingCost(x) - servingCost(y));
-      while (m.filter((d) => fitsSlot(d.t, period)).length < 2 && spare.length) m.push(spare.shift()!);
+      while (m.filter((d) => fitsSlot(d.t, period)).length < minimumRecipesPerPeriod && spare.length) m.push(spare.shift()!);
     }
     return { breakfasts: b, mains: m };
   };
@@ -852,7 +881,10 @@ export function planWithFoodEngine(
   // Quadri (5 Dec): a small budget mixes meat days and cheaper days, it does not repeat the same
   // few dishes. So the pool never shrinks below what the weekly caps need; if even that does not
   // fit, the caller plans fewer days (kitchen stock often closes the gap).
-  const minMains = Math.ceil((days * mainsPerDay) / Math.max(1, Math.ceil((days / 7) * VARIETY[2].perWeek - 1e-9)));
+  const maxUsesPerMain = Math.max(1, Math.ceil((days / 7) * VARIETY[2].perWeek - 1e-9));
+  const minimumUniqueAcrossAllMains = Math.ceil((days * mainsPerDay) / maxUsesPerMain);
+  const minimumUniquePerMealPeriod = wanted.filter((p) => p !== 'Breakfast').length * Math.ceil(days / maxUsesPerMain);
+  const minMains = Math.max(minimumUniqueAcrossAllMains, minimumUniquePerMealPeriod);
   for (const n of [14, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3].filter((k) => k >= minMains)) {
     const level: 2 | 3 = 2;
     // Enough breakfasts that none repeats past its cap.
@@ -919,10 +951,16 @@ export function planWithFoodEngine(
       annotateStockPantry(meals, templates, input.pantryItems, stock, input.marketId, allPrices);
     }
     const { items } = priceList(meals, input, planId, templates, allPrices, stock);
-    // Name the loosened cap whenever a dish goes past 10 (staple) or 7 uses in 30 days.
+    // Name the loosened cap whenever a dish exceeds the hard seven-use monthly ceiling.
     const recipeUses = new Map<string, number>();
-    for (const m of meals) if (m.recipeId) recipeUses.set(m.recipeId, (recipeUses.get(m.recipeId) || 0) + 1);
-    const overCap = [...recipeUses].some(([id, n]) => n > Math.ceil((days * (templates.get(id)?.staple ? 10 : 7)) / 30));
+    // The seven-use monthly cap is a main-meal rule. Breakfast has its own
+    // rotation limit and must not be counted against the lunch/dinner cap.
+    for (const m of meals) {
+      if (m.period !== 'Breakfast' && m.recipeId) {
+        recipeUses.set(m.recipeId, (recipeUses.get(m.recipeId) || 0) + 1);
+      }
+    }
+    const overCap = [...recipeUses].some(([, n]) => n > Math.max(1, Math.ceil((days * 7) / 30)));
     if (overCap && !relaxed.some((r) => r.rule === 'dish-caps')) relaxed = [...relaxed, { rule: 'dish-caps', count: 1 } as RelaxedRule];
     const withMeat = meals.filter((m) => m.period !== 'Breakfast' && hasMeatOrFish(m, meals)).length;
     return {
