@@ -486,11 +486,7 @@ function pickTimetable(
       if (swallowTargetBehind) priorityPools.push(fits.filter((d) => isSwallowMeal(d.t)));
       if (homeTargetBehind) priorityPools.push(fits.filter(isHomeDish));
       priorityPools.push(fits);
-      const candidateSets = priorityPools.filter((pool, index) =>
-        pool.length > 0 && priorityPools.findIndex((candidate) => candidate.length > 0) === index
-      ).concat(
-        priorityPools.slice(1).filter((pool) => pool.length > 0 && !priorityPools.slice(0, priorityPools.indexOf(pool)).some((prior) => prior.length > 0))
-      );
+      const candidateSets = priorityPools.filter((pool) => pool.length > 0);
       let pool: Dish[] = [];
       for (const candidates of candidateSets) {
         for (const [ok, rule] of tiers) {
